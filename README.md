@@ -54,7 +54,11 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.2.0
+## Features in v0.2.0 (unreleased — on main; Latest release is v0.1.0)
+
+> v0.2.0 below is built and tested on `main` but not yet released:
+> the downloadable Latest release is still **v0.1.0** (no voice input,
+> screen attach, or secure key storage in that build).
 
 - **Instant commands, no model** — scroll, next tab, zoom, press keys,
   click, type, open app, again, a little more/less, back/home/recents,
@@ -93,7 +97,7 @@ Run anyway; macOS — right-click → Open.
 - **Screenshot command** — `screenshot` / `screenshot ရိုက်ပါ` always
   asks for confirmation first (safety gate, all surfaces).
 
-## Honest limits (v0.2.0)
+## Honest limits (v0.2.0, unreleased)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows has no native
