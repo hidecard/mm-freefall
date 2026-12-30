@@ -21,6 +21,7 @@ fn commands():
         {"en": "go back", "mm": "နောက်ပြန်", "line": "press alt+left"},
         {"en": "go home", "mm": "အိမ်ပြန်", "line": "open Home"},
         {"en": "click", "mm": "နှိပ်ပါ", "line": "click -1 -1"},
+        {"en": "take a screenshot", "mm": "screenshot ရိုက်ပါ", "line": "screenshot"},
         {"en": "again", "mm": "နောက်တစ်ခါ", "line": "(repeat last action)"},
         {"en": "a little more", "mm": "နည်းနည်းထပ်", "line": "(small step, same direction)"},
         {"en": "a little less", "mm": "နည်းနည်းလျှော့", "line": "(small step back)"}
@@ -60,6 +61,7 @@ fn render():
 assert(lookup("Scroll Down") == "scroll down", "english lookup is case-insensitive")
 assert(lookup("အောက်ဆင်း") == "scroll down", "burmese lookup")
 assert(lookup("အိမ်ပြန်") == "open Home", "burmese home")
+assert(lookup("screenshot ရိုက်ပါ") == "screenshot", "burmese screenshot")
 assert(lookup("book a flight") == "", "planner requests do not match")
 
 say render()

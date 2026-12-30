@@ -1,0 +1,122 @@
+# Mm Freefall — voice + screen pack (Phase 2).
+#
+# Wake/stop phrases, screen-consent rules and the frame change-gate
+# thresholds, mirroring core/rust/src/transcript.rs and frame.rs.
+# The Rust core is what actually runs; this pack is the same rules
+# where a human can read, diff and discuss them. Keep the phrase
+# lists and numbers in sync across Rust, Go, Flutter and here.
+#
+# Run:  zepa run voice-screen.zp
+
+# The agent only acts on speech addressed to it. The wake phrase is
+# stripped before the request is parsed ("Freefall, scroll down"
+# becomes "scroll down").
+fn wake_phrases():
+    return ["freefall", "ဖရီးဖော"]
+
+# Stop phrases halt the current task at once, in any mode. A bare
+# "cancel" is not here: it is the instant command for Escape;
+# "cancel that" is the stop phrase. Note: this pack matches
+# substrings for readability; the Rust core matches English phrases
+# as whole words, so "stopwatch" does not stop anything there.
+fn stop_phrases_en():
+    return ["stop", "cancel that", "never mind", "nevermind", "halt"]
+
+fn stop_phrases_mm():
+    return ["ရပ်ပါ", "ရပ်လိုက်", "တော်ပြီ", "မလုပ်နဲ့"]
+
+fn contains_stop(text):
+    let lowered = lower(text)
+    for phrase in stop_phrases_en():
+        if contains(lowered, phrase):
+            return true
+    for phrase in stop_phrases_mm():
+        if contains(text, phrase):
+            return true
+    return false
+
+# Screen consent: capturing or sharing the screen is never silent.
+fn consent_rules():
+    return [
+        {"en": "A screenshot always needs confirmation first: it captures everything on screen and may be sent to a planner.",
+         "mm": "screenshot က မျက်နှာပြင်ပေါ်က အရာအားလုံးကို ရိုက်ယူပြီး ပို့နိုင်ပါတယ်၊ အရင် အတည်ပြုပေးပါ။"},
+        {"en": "Screen sharing starts only when the user turns it on, and stops the moment they say a stop phrase or turn it off.",
+         "mm": "မျက်နှာပြင် မျှဝေမှုကို အသုံးပြုသူ ဖွင့်မှသာ စတင်ပြီး ရပ်ခိုင်းတာနဲ့ ချက်ချင်း ရပ်ပါတယ်။"},
+        {"en": "Excluded regions (private apps, password managers) are masked before a frame is compared or sent; changes inside them are ignored.",
+         "mm": "ဖယ်ထားတဲ့ နေရာတွေကို frame မပို့ခင် ဖုံးကွယ်ထားပြီး အထဲက ပြောင်းလဲမှုတွေကို လျစ်လျူရှုပါတယ်။"},
+        {"en": "Only changed frames are sent: an unchanged screen is never streamed to a planner.",
+         "mm": "ပြောင်းလဲတဲ့ frame တွေကိုသာ ပို့ပါတယ်၊ မပြောင်းတဲ့ မျက်နှာပြင်ကို မပို့ပါ။"},
+        {"en": "Planning may start while the user is still talking, but nothing executes until the final transcript passes the safety gate.",
+         "mm": "စကားပြောနေတုန်း ကြိုစဉ်းစားနိုင်ပေမဲ့ နောက်ဆုံး စာသားရပြီး စစ်ဆေးပြီးမှသာ လုပ်ဆောင်ပါတယ်။"}
+    ]
+
+# Frame change-gate numbers, same as frame.rs. Zepa numbers here are
+# integers, so the 2.0% threshold is written as 20 permille
+# (parts per thousand) of the 32x18 = 576 signature cells.
+fn change_gate():
+    return {"grid_width": 32, "grid_height": 18, "cells": 576,
+        "cell_change_delta": 16, "threshold_permille": 20,
+        "min_interval_ms": 750}
+
+# Changed cells -> permille, integer arithmetic.
+fn changed_permille(changed_cells):
+    return changed_cells * 1000 / change_gate()["cells"]
+
+# The gate decision for one frame, as readable logic:
+#   first frame            -> send
+#   changed <= threshold   -> skip_unchanged
+#   changed, sent too soon -> skip_too_soon (change is not lost;
+#                             the next frame after the interval sends)
+#   changed, interval over -> send
+fn frame_decision(is_first, changed_cells, ms_since_last_send):
+    if is_first:
+        return "send"
+    if changed_permille(changed_cells) <= change_gate()["threshold_permille"]:
+        return "skip_unchanged"
+    if ms_since_last_send < change_gate()["min_interval_ms"]:
+        return "skip_too_soon"
+    return "send"
+
+# Transcript timing, same as transcript.rs: speculative planning
+# may start after a complete-looking partial is stable 400ms, or
+# any partial is stable 1500ms (the user paused). A stop phrase
+# acts immediately, with no stability wait.
+fn planning_rules():
+    return {"complete_stable_ms": 400, "paused_stable_ms": 1500,
+        "stop_immediate": true}
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall voice + screen rules (Phase 2)")
+    lines = append(lines, "wake phrases: " + join(wake_phrases(), ", "))
+    lines = append(lines, "stop phrases EN: " + join(stop_phrases_en(), ", "))
+    lines = append(lines, "stop phrases MM: " + join(stop_phrases_mm(), ", "))
+    lines = append(lines, "screen consent:")
+    for rule in consent_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    let gate = change_gate()
+    lines = append(lines, "frame change-gate: grid " + str(gate["grid_width"]) + "x" + str(gate["grid_height"]) + " (" + str(gate["cells"]) + " cells), cell delta " + str(gate["cell_change_delta"]) + ", threshold " + str(gate["threshold_permille"]) + " permille (2.0%), minimum interval " + str(gate["min_interval_ms"]) + "ms")
+    lines = append(lines, "  identical frame -> " + frame_decision(false, 0, 5000))
+    lines = append(lines, "  one cell blinks -> " + frame_decision(false, 1, 5000))
+    lines = append(lines, "  half the screen changes -> " + frame_decision(false, 288, 5000))
+    lines = append(lines, "  half changes 200ms after a send -> " + frame_decision(false, 288, 200))
+    let planning = planning_rules()
+    lines = append(lines, "speculative planning: complete partial stable " + str(planning["complete_stable_ms"]) + "ms, paused partial stable " + str(planning["paused_stable_ms"]) + "ms, stop phrase immediate")
+    return join(lines, "\n")
+
+assert(contains_stop("please stop now") == true, "english stop")
+assert(contains_stop("cancel that") == true, "cancel that stops")
+assert(contains_stop("တော်ပြီ") == true, "burmese stop")
+assert(contains_stop("ရပ်ပါ") == true, "burmese stop please")
+assert(contains_stop("scroll down") == false, "ordinary request is not stop")
+assert(frame_decision(true, 0, 0) == "send", "first frame sends")
+assert(frame_decision(false, 0, 5000) == "skip_unchanged", "identical skips")
+assert(frame_decision(false, 1, 5000) == "skip_unchanged", "one cell is below threshold")
+assert(frame_decision(false, 288, 5000) == "send", "half the screen sends")
+assert(frame_decision(false, 288, 200) == "skip_too_soon", "too soon skips")
+assert(frame_decision(false, 288, 750) == "send", "interval reached sends")
+assert(len(consent_rules()) == 5, "five consent rules")
+
+say render()
+say "stop demo: 'တော်ပြီ' -> " + str(contains_stop("တော်ပြီ"))

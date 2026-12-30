@@ -52,8 +52,10 @@ fn policy_lines():
     lines = append(lines, "3. Coordinates outside the screen: REFUSE (the planner is looking at the wrong screen).")
     lines = append(lines, "4. Send/delete/pay/submit/transfer wording on a click, press or type: CONFIRM with the user first.")
     lines = append(lines, "   ဒီလုပ်ဆောင်ချက်က အရေးကြီးနိုင်ပါတယ်၊ မလုပ်ခင် အတည်ပြုပေးပါ။")
-    lines = append(lines, "5. Modes: dry-run and guide never execute; background and drive still obey 1-4.")
-    lines = append(lines, "6. Everything else: SAFE.")
+    lines = append(lines, "5. Screenshot: CONFIRM always. Capturing the screen to show or send can include anything on it.")
+    lines = append(lines, "   screenshot က မျက်နှာပြင်ပေါ်က အရာအားလုံးကို ရိုက်ယူပြီး ပို့နိုင်ပါတယ်၊ အရင် အတည်ပြုပေးပါ။")
+    lines = append(lines, "6. Modes: dry-run and guide never execute; background and drive still obey 1-5.")
+    lines = append(lines, "7. Everything else: SAFE.")
     lines = append(lines, "risky words (" + str(len(risky_words())) + "): " + join(risky_words(), ", "))
     return lines
 
