@@ -41,7 +41,7 @@ Smith's stack:
 5. **Want a model?** Settings → pick OpenAI-compatible or Ollama local,
    set base URL + model + key. Or run the Go brain (below).
 
-First-open warnings are expected in v0.1.0 (unsigned builds):
+First-open warnings are expected (unsigned builds):
 Android — allow unknown sources; Windows SmartScreen — More info →
 Run anyway; macOS — right-click → Open.
 
@@ -54,7 +54,7 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.1.0
+## Features in v0.2.0
 
 - **Instant commands, no model** — scroll, next tab, zoom, press keys,
   click, type, open app, again, a little more/less, back/home/recents,
@@ -79,15 +79,29 @@ Run anyway; macOS — right-click → Open.
   planned / confirmed / executed / refused / failed.
 - **Burmese + English UI**, light/dark follows system, responsive
   phone and desktop layouts, Material icons (no emoji icons).
+- **Voice input (v0.2)** — push-to-talk on Android (SpeechRecognizer)
+  and macOS (SFSpeechRecognizer), Burmese my-MM + English, partials
+  live, final text fills the field for your review (never auto-runs).
+  Windows: typing fallback stated plainly; the Go brain also offers a
+  whisper-local transcribe endpoint (loopback only).
+- **Screen attach (v0.2)** — one-shot capture with consent + thumbnail
+  preview (Android MediaProjection; desktop via Go brain). Sent to a
+  vision model only when you attached it AND the send-screen toggle
+  is ON (default OFF). Demo/instant never capture or send.
+- **Secure key storage (v0.2)** — provider settings + API key in OS
+  secure storage, clear-key button, memory fallback with a note.
+- **Screenshot command** — `screenshot` / `screenshot ရိုက်ပါ` always
+  asks for confirmation first (safety gate, all surfaces).
 
-## Honest limits (v0.1.0)
+## Honest limits (v0.2.0)
 
-- Voice recognition is **not wired yet** — the Talk button and channel
-  exist and say so plainly; typing works fully. (Phase 2)
-- No continuous screen streaming yet — planning is from your request
-  text. Screen frames with consent + per-app exclusion are Phase 2.
-- App API key is memory-only (re-enter after restart); secure OS
-  storage is Phase 2. The Go brain reads keys from the environment.
+- Voice: Android + macOS native recognizers (Burmese availability
+  depends on the device/OS speech service); Windows has no native
+  recognizer wired yet — typing, or whisper-local via the brain.
+- Screen is one-shot attach, not continuous streaming. Per-app
+  exclusion / private mode and the flying companion overlay are
+  Phase 3 (Rust frame change-gate groundwork shipped in v0.2.0).
+- Vision click coordinates are in the downscaled image's pixel space.
 - Builds are unsigned; macOS/Windows executors are CI-built and
   cross-compiled, real-machine verification is in progress.
 - Android named-target finding and typing via accessibility are not
@@ -104,8 +118,10 @@ go run ./cmd/mm-freefall-brain demo --text "အောက်ဆင်း"
 go run ./cmd/mm-freefall-brain serve      # 127.0.0.1:8765
 ```
 
-Endpoints: `GET /health`, `GET /v1/doctor`, `POST /v1/plan`,
-`POST /v1/decide`, `POST /v1/execute`. Keys:
+Endpoints: `GET /health`, `GET /v1/doctor`, `POST /v1/plan`
+(optional vision image), `POST /v1/decide`, `POST /v1/execute`,
+`POST /v1/screen` (consent required), `POST /v1/transcribe`
+(whisper-local, loopback only). Keys:
 `MM_FREEFALL_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY`
 (environment only, never logged or returned). Details:
 [brain/go/README.md](brain/go/README.md).

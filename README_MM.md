@@ -35,7 +35,7 @@ ref ယူပြီး **Flutter + Go + Rust + Zepa** နဲ့ အစကနေ 
 5. Model သုံးချင်ရင် Settings မှာ OpenAI-compatible ဒါမှမဟုတ်
    Ollama local ရွေး၊ base URL + model + key ထည့်ပါ။
 
-v0.1.0 build တွေ unsigned မို့ ပထမအကြိမ် warning ပေါ်မယ် —
+Build တွေ unsigned မို့ ပထမအကြိမ် warning ပေါ်မယ် —
 Android: unknown sources ခွင့်ပြု၊ Windows: More info → Run anyway၊
 macOS: right-click → Open။
 
@@ -48,7 +48,7 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v0.1.0 မှာ ပါတာ
+## v0.2.0 မှာ ပါတာ
 
 - Instant commands English + မြန်မာ၊ model/key/network မလို
 - Offline Demo planner — request ကို step plan အဖြစ် မြင်ရတယ်
@@ -58,13 +58,17 @@ macOS: right-click → Open။
 - Desktop executor (Go brain) — macOS Accessibility, Windows SendKeys
 - Android AccessibilityService — tap/swipe/back/home/recents
 - Step log အပြည့်အစုံ၊ မြန်မာ/English UI၊ light/dark system အတိုင်း
+- **Voice (v0.2)** — Android/macOS push-to-talk၊ မြန်မာ my-MM + English၊
+  ပြောတာ field ထဲ ဝင်တယ်၊ ကိုယ်စစ်ပြီးမှ Run နှိပ်ရတယ် (auto မလုပ်ဘူး)
+- **Screen attach (v0.2)** — consent + preview နဲ့ တစ်ပုံဖမ်းပြီး
+  toggle ON မှ model ဆီ ပို့တယ် (default OFF)
+- **Secure key storage (v0.2)** — API key က OS secure storage ထဲမှာ
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.1.0)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.2.0)
 
-- Voice recognition မချိတ်ရသေးဘူး — Talk ခလုတ်ရှိတယ်၊ အမှန်အတိုင်း
-  ပြောထားတယ်၊ စာရိုက်တာ အပြည့်ရတယ်။ (Phase 2)
-- Screen streaming မပါသေးဘူး — request စာသားကနေ plan ဆွဲတယ်။ (Phase 2)
-- App ထဲက API key က memory ထဲမှာပဲ — ပြန်ဖွင့်ရင် ပြန်ထည့်ရမယ်။
+- Voice က Android + macOS ပဲ (မြန်မာ ရမရက စက်ပေါ်မူတည်)၊
+  Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။
+- Screen က တစ်ပုံချင်း attach ပဲ၊ continuous streaming မဟုတ်သေးဘူး။
 - Build တွေ unsigned ပါ။
 
 Roadmap အပြည့်အစုံ: [docs/PLAN.md](docs/PLAN.md)
