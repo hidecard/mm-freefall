@@ -1,19 +1,42 @@
 import 'package:flutter/material.dart';
 
+import '../engine/settings_store.dart';
 import '../models/action.dart';
 import '../models/strings.dart';
 
-/// Provider settings: Demo / OpenAI-compatible / Ollama local.
-/// The API key is kept in memory only for v0.1.0 (never saved, never logged).
+/// What the settings screen hands back on Save.
+class SettingsResult {
+  const SettingsResult({
+    required this.provider,
+    required this.sendScreenToModel,
+  });
+
+  final ProviderSettings provider;
+  final bool sendScreenToModel;
+}
+
+/// Provider settings: Demo / OpenAI-compatible / Ollama local, plus the
+/// "Send screen to model" opt-in (default OFF).
+///
+/// Since v0.2.0 the settings, including the API key, are saved in OS
+/// secure storage (Android Keystore, macOS Keychain, Windows DPAPI) by
+/// the home screen through [SettingsStore]; the key is never logged.
+/// "Clear saved key" removes the stored key immediately.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.initial,
     required this.strings,
+    this.initialSendScreenToModel = false,
+    this.store,
   });
 
   final ProviderSettings initial;
   final AppStrings strings;
+  final bool initialSendScreenToModel;
+
+  /// Used only for the immediate "Clear saved key" action.
+  final SettingsStore? store;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -24,7 +47,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _baseUrl;
   late final TextEditingController _model;
   late final TextEditingController _apiKey;
+  late bool _sendScreenToModel;
   bool _showKey = false;
+  bool _clearingKey = false;
 
   @override
   void initState() {
@@ -33,6 +58,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _baseUrl = TextEditingController(text: widget.initial.baseUrl);
     _model = TextEditingController(text: widget.initial.model);
     _apiKey = TextEditingController(text: widget.initial.apiKey);
+    _sendScreenToModel = widget.initialSendScreenToModel;
   }
 
   @override
@@ -70,13 +96,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _save() {
     Navigator.of(context).pop(
-      ProviderSettings(
-        kind: _kind,
-        baseUrl: _baseUrl.text.trim(),
-        model: _model.text.trim(),
-        apiKey: _apiKey.text.trim(),
+      SettingsResult(
+        provider: ProviderSettings(
+          kind: _kind,
+          baseUrl: _baseUrl.text.trim(),
+          model: _model.text.trim(),
+          apiKey: _apiKey.text.trim(),
+        ),
+        sendScreenToModel: _sendScreenToModel,
       ),
     );
+  }
+
+  Future<void> _clearSavedKey() async {
+    final s = widget.strings;
+    setState(() => _clearingKey = true);
+    String message;
+    try {
+      await widget.store?.clearSavedKey();
+      _apiKey.clear();
+      message = s.pick(
+        'Saved API key cleared from secure storage.',
+        'သိမ်းထားတဲ့ API key ကို လုံခြုံသိမ်းဆည်းမှုက ရှင်းပြီးပါပြီ။',
+      );
+    } on SettingsStoreException catch (e) {
+      message = e.message;
+    }
+    if (!mounted) return;
+    setState(() => _clearingKey = false);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -103,12 +153,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: kind,
                       title: Text(kind.label),
                       subtitle: Text(switch (kind) {
-                        ProviderKind.demo =>
-                          'Offline rules. No key, nothing leaves the device. Plans are labelled Demo.',
-                        ProviderKind.openAiCompatible =>
-                          'Any service with a /chat/completions endpoint. Your request text is sent to it.',
-                        ProviderKind.ollama =>
-                          'A model running on this device via Ollama. Request text stays on the device.',
+                        ProviderKind.demo => s.pick(
+                          'Offline rules. No key, nothing leaves the device. Plans are labelled Demo. Screen is never captured or sent.',
+                          'Offline စည်းမျဉ်းများ။ key မလို၊ စက်က ဘာမှ မထွက်ပါ။ မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။',
+                        ),
+                        ProviderKind.openAiCompatible => s.pick(
+                          'Any service with a /chat/completions endpoint. Your request text is sent to it, and the screen image too only if you attach it and the toggle below is on.',
+                          '/chat/completions ရှိတဲ့ ဝန်ဆောင်မှု။ တောင်းဆိုစာသား ပို့ပါတယ်။ မျက်နှာပြင်ပုံက တွဲထားပြီး အောက်က ခလုတ် ဖွင့်ထားမှသာ ပို့ပါတယ်။',
+                        ),
+                        ProviderKind.ollama => s.pick(
+                          'A model running on this device via Ollama. Request text (and an attached screen, if enabled below) stays on the device.',
+                          'ဒီစက်မှာ Ollama နဲ့ run နေတဲ့ model။ စာသား (နဲ့ တွဲထားတဲ့ မျက်နှာပြင်) က စက်ထဲမှာပဲ နေပါတယ်။',
+                        ),
                       }),
                       contentPadding: EdgeInsets.zero,
                     ),
@@ -166,10 +222,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'For v0.1.0 the API key is kept in memory only: it is '
-                        'not saved to disk, not logged, and is gone when the '
-                        'app closes. Leave it empty for Ollama. No screenshot '
-                        'is captured or sent by this app.',
+                        s.pick(
+                          'Settings and the API key are saved in this '
+                              'device\'s secure storage (Android Keystore, '
+                              'macOS Keychain, Windows protected storage) so '
+                              'you do not retype them. The key is never '
+                              'logged and is sent only to the provider above '
+                              'as its Authorization header. Leave it empty '
+                              'for Ollama.',
+                          'ဆက်တင်နဲ့ API key ကို ဒီစက်ရဲ့ လုံခြုံသိမ်းဆည်းမှု '
+                              '(Android Keystore, macOS Keychain, Windows '
+                              'protected storage) မှာ သိမ်းပါတယ်။ key ကို '
+                              'မှတ်တမ်းမှာ မရေးပါ၊ အပေါ်က provider ဆီပဲ '
+                              'Authorization အဖြစ် ပို့ပါတယ်။ Ollama ဆို '
+                              'အလွတ်ထားပါ။',
+                        ),
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                     ),
@@ -177,11 +244,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _clearingKey ? null : _clearSavedKey,
+              icon: const Icon(Icons.key_off_outlined),
+              label: Text(s.clearSavedKey),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              child: SwitchListTile(
+                value: _sendScreenToModel,
+                onChanged: isDemo
+                    ? null
+                    : (v) => setState(() => _sendScreenToModel = v),
+                secondary: const Icon(Icons.screenshot_monitor_outlined),
+                title: Text(s.sendScreenToggle),
+                subtitle: Text(
+                  s.pick(
+                    'Off by default. When on, a screen image you attach '
+                        'with "Attach screen" is sent to the provider above '
+                        'together with your request when you tap Run. One '
+                        'still image per attach — no continuous streaming, '
+                        'nothing captured in the background. Demo and '
+                        'instant commands never capture or send the screen.',
+                    'ပုံမှန်အားဖြင့် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် "မျက်နှာပြင် '
+                        'တွဲပါ" နဲ့ တွဲထားတဲ့ပုံကို Run နှိပ်တဲ့အခါ '
+                        'တောင်းဆိုချက်နဲ့အတူ provider ဆီ ပို့ပါတယ်။ '
+                        'တစ်ခါတွဲ ပုံတစ်ပုံပဲ — ဆက်တိုက် မပို့ပါ၊ '
+                        'နောက်ကွယ်မှာ မဖမ်းပါ။ Demo နဲ့ အမြန်အမိန့်တွေက '
+                        'မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။',
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: 24),
             FilledButton.icon(
               onPressed: _save,
               icon: const Icon(Icons.check),
-              label: const Text('Save'),
+              label: Text(s.pick('Save', 'သိမ်းပါ')),
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),

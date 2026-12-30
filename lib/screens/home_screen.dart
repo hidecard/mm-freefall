@@ -7,12 +7,21 @@ import '../engine/executor.dart';
 import '../engine/instant_commands.dart';
 import '../engine/provider_planner.dart';
 import '../engine/safety_gate.dart';
+import '../engine/screen_capture.dart';
+import '../engine/settings_store.dart';
+import '../engine/voice_input.dart';
 import '../models/action.dart';
 import '../models/strings.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.store, this.voice, this.screenCapture});
+
+  /// Injectable for tests; defaults are the real secure store, native
+  /// voice recognizer and one-shot screen capture.
+  final SettingsStore? store;
+  final VoiceInput? voice;
+  final ScreenCapture? screenCapture;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -25,7 +34,19 @@ class _HomeScreenState extends State<HomeScreen> {
   final _gate = const SafetyGate();
   final _planner = const ProviderPlanner();
   final _executor = AgentExecutor();
-  final _voice = VoiceInput();
+  late final VoiceInput _voice;
+  late final ScreenCapture _screenCapture;
+  late SettingsStore _store;
+
+  // Voice (push-to-talk; final text fills the box, user taps Run).
+  final _transcript = VoiceTranscript();
+  StreamSubscription<VoiceEvent>? _voiceSub;
+  bool _listening = false;
+  String? _voiceStatus;
+
+  // Screen attach (one-shot, opt-in send, preview before send).
+  final _screen = ScreenAttachState();
+  String? _storageNote;
 
   AgentMode _mode = AgentMode.dryRun;
   bool _burmese = false;
@@ -41,10 +62,57 @@ class _HomeScreenState extends State<HomeScreen> {
   AppStrings get _s => AppStrings(burmese: _burmese);
 
   @override
+  void initState() {
+    super.initState();
+    _voice = widget.voice ?? VoiceInput();
+    _screenCapture = widget.screenCapture ?? ScreenCapture();
+    _store = widget.store ?? SecureSettingsStore();
+    // Only platforms with a native recognizer have the event channel;
+    // elsewhere Talk explains plainly when tapped (e.g. Windows).
+    if (_voice.nativeSupported) {
+      _voiceSub = _voice.events.listen(_onVoiceEvent);
+    }
+    _loadSettings();
+  }
+
+  @override
   void dispose() {
+    _voiceSub?.cancel();
     _askController.dispose();
     _askFocus.dispose();
     super.dispose();
+  }
+
+  // ------------------------------------------------------------- settings
+
+  Future<void> _loadSettings() async {
+    try {
+      final saved = await _store.load();
+      if (saved == null || !mounted) return;
+      setState(() {
+        _settings = saved.provider;
+        _screen.sendEnabled = saved.sendScreenToModel;
+        _screen.consentGiven = saved.screenConsentGiven;
+      });
+    } on SettingsStoreException catch (e) {
+      // Secure storage unavailable: fall back to memory, say so plainly.
+      _store = MemorySettingsStore();
+      if (mounted) setState(() => _storageNote = e.message);
+    }
+  }
+
+  Future<void> _persistSettings() async {
+    try {
+      await _store.save(
+        PersistedSettings(
+          provider: _settings,
+          sendScreenToModel: _screen.sendEnabled,
+          screenConsentGiven: _screen.consentGiven,
+        ),
+      );
+    } on SettingsStoreException catch (e) {
+      if (mounted) setState(() => _storageNote = e.message);
+    }
   }
 
   // ---------------------------------------------------------------- actions
@@ -84,23 +152,175 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _mode = mode);
   }
 
-  Future<void> _talk() async {
-    final text = await _voice.listen();
+  void _onVoiceEvent(VoiceEvent event) {
     if (!mounted) return;
-    if (text != null && text.trim().isNotEmpty) {
-      setState(() => _askController.text = text.trim());
-      await _run();
-      return;
-    }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text(VoiceInput.notWiredMessage)));
-    _askFocus.requestFocus();
+    _transcript.apply(event);
+    setState(() {
+      _listening = _transcript.listening;
+      final shown = _transcript.displayText;
+      if (shown.isNotEmpty &&
+          (event.type == VoiceEventType.partial ||
+              event.type == VoiceEventType.finalResult)) {
+        _askController.value = TextEditingValue(
+          text: shown,
+          selection: TextSelection.collapsed(offset: shown.length),
+        );
+      }
+      if (event.type == VoiceEventType.finalResult) {
+        // Fill only — the user reviews and taps Run. Nothing auto-runs.
+        _voiceStatus = _s.voiceFilled;
+      } else if (event.type == VoiceEventType.error) {
+        _voiceStatus = VoiceInput.friendlyError(
+          event.code,
+          burmese: _burmese,
+          nativeMessage: event.message,
+        );
+      }
+    });
   }
 
+  Future<void> _startVoice() async {
+    if (_listening || _running) return;
+    _transcript.reset();
+    final result = await _voice.start(VoiceInput.localeFor(burmese: _burmese));
+    if (!mounted) return;
+    if (!result.ok) {
+      final message = VoiceInput.friendlyError(
+        result.code,
+        burmese: _burmese,
+        nativeMessage: result.message,
+      );
+      setState(() => _voiceStatus = message);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+      _askFocus.requestFocus();
+      return;
+    }
+    setState(() {
+      _listening = true;
+      _voiceStatus = _s.listening;
+    });
+  }
+
+  Future<void> _stopVoice() async {
+    if (!_listening) return;
+    await _voice.stop();
+    if (mounted) setState(() => _listening = false);
+  }
+
+  /// Tap toggles listening (accessibility); hold is push-to-talk.
+  void _talkTap() => _listening ? _stopVoice() : _startVoice();
+
   void _stop() {
+    if (_listening) {
+      _stopVoice();
+      return;
+    }
     if (!_running) return;
     setState(() => _stopRequested = true);
+  }
+
+  // ---------------------------------------------------------- screen attach
+
+  Future<bool> _attachScreen({bool fromStep = false}) async {
+    if (_screen.capturing || (_running && !fromStep)) return false;
+    final s = _s;
+    if (_settings.kind == ProviderKind.demo) {
+      // Demo never captures or sends the screen.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.pick(
+              'Demo mode never captures the screen. Choose a provider in '
+                  'Provider settings first, then attach the screen.',
+              'Demo ပုံစံက မျက်နှာပြင်ကို မဖမ်းပါ။ Provider ဆက်တင်မှာ '
+                  'provider အရင် ရွေးပြီး မျက်နှာပြင် တွဲပါ။',
+            ),
+          ),
+        ),
+      );
+      return false;
+    }
+    if (!_screen.consentGiven) {
+      final ok = await _confirmScreenConsent();
+      if (ok != true || !mounted) return false;
+      setState(() => _screen.consentGiven = true);
+      await _persistSettings();
+      if (!mounted) return false;
+    }
+    setState(() => _screen.capturing = true);
+    try {
+      final frame = await _screenCapture.capture();
+      if (!mounted) return false;
+      setState(() => _screen.attach(frame));
+      return true;
+    } on ScreenCaptureException catch (e) {
+      if (!mounted) return false;
+      setState(() => _screen.capturing = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+      _addLog(
+        const AgentAction(kind: ActionKind.note, label: 'Attach screen'),
+        StepStatus.failed,
+        e.message,
+      );
+      return false;
+    }
+  }
+
+  Future<bool?> _confirmScreenConsent() {
+    final s = _s;
+    final destination = _settings.kind == ProviderKind.ollama
+        ? 'Ollama on this device (${_settings.baseUrl})'
+        : '${_settings.kind.label} at ${_settings.baseUrl} '
+              '(model ${_settings.model})';
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.screenshot_monitor_outlined),
+        title: Text(
+          s.pick('Attach one screen image?', 'မျက်နှာပြင်ပုံ တစ်ပုံ တွဲမလား?'),
+        ),
+        content: Text(
+          s.pick(
+            'Mm Freefall will capture ONE still image of your screen now '
+                '(your device may also ask for its own screen-capture '
+                'permission). You will see a preview first.\n\n'
+                'The image is sent only if "Send screen to model" is on in '
+                'Provider settings (currently '
+                '${_screen.sendEnabled ? 'ON' : 'OFF'}) and only when you '
+                'tap Run. It then goes to: $destination, together with '
+                'your request text. Anything visible on screen — '
+                'messages, names, numbers — would be in that image.\n\n'
+                'There is no continuous streaming and nothing is captured '
+                'in the background. Demo and instant commands never '
+                'capture or send the screen.',
+            'Mm Freefall က အခု မျက်နှာပြင်ပုံ တစ်ပုံ ဖမ်းပါမယ် (စက်ကလည်း '
+                'မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက် တောင်းနိုင်ပါတယ်)။ '
+                'အကြိုမြင်ကွင်း အရင် မြင်ရပါမယ်။\n\n'
+                'ပုံကို Provider ဆက်တင်မှာ "မျက်နှာပြင်ကို model ဆီ ပို့ပါ" '
+                'ဖွင့်ထားပြီး (အခု ${_screen.sendEnabled ? 'ဖွင့်' : 'ပိတ်'} '
+                'ထားပါတယ်) Run နှိပ်မှသာ ပို့ပါတယ်။ ပို့မယ့်နေရာ: '
+                '$destination၊ တောင်းဆိုစာသားနဲ့အတူပါ။ မျက်နှာပြင်မှာ '
+                'မြင်ရသမျှ — စာတွေ၊ နာမည်တွေ၊ နံပါတ်တွေ — ပုံထဲ ပါပါမယ်။\n\n'
+                'ဆက်တိုက် မပို့ပါ၊ နောက်ကွယ်မှာ မဖမ်းပါ။ Demo နဲ့ '
+                'အမြန်အမိန့်တွေက မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(s.attachScreen),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _runDemo() async {
@@ -124,9 +344,52 @@ class _HomeScreenState extends State<HomeScreen> {
 
     List<AgentAction> plan;
     try {
-      plan =
-          _instant.parse(request, last: _lastAction) ??
-          await _planner.plan(request, _settings);
+      final instant = _instant.parse(request, last: _lastAction);
+      if (instant != null) {
+        if (_screen.hasFrame) {
+          _addLog(
+            AgentAction(kind: ActionKind.note, label: request),
+            StepStatus.planned,
+            'Instant command — the attached screen was not sent anywhere.',
+          );
+        }
+        plan = instant;
+      } else {
+        final frameToSend =
+            _screen.willSend && _settings.kind != ProviderKind.demo
+            ? _screen.frame
+            : null;
+        if (_screen.hasFrame && frameToSend == null) {
+          _addLog(
+            AgentAction(kind: ActionKind.note, label: request),
+            StepStatus.planned,
+            _settings.kind == ProviderKind.demo
+                ? 'Demo plan — the attached screen was not sent anywhere.'
+                : 'Screen attached but not sent: "Send screen to model" '
+                      'is off in Provider settings.',
+          );
+        }
+        plan = await _planner.plan(
+          request,
+          _settings,
+          screen: frameToSend,
+          onNote: (note) => _addLog(
+            AgentAction(kind: ActionKind.note, label: request),
+            StepStatus.planned,
+            note,
+          ),
+        );
+        if (frameToSend != null) {
+          _addLog(
+            AgentAction(kind: ActionKind.note, label: request),
+            StepStatus.planned,
+            'One screen image (${frameToSend.sizeLabel}) was sent to '
+            '${_settings.kind.label} with this request.',
+          );
+          // One-shot: the next request starts with no screen attached.
+          if (mounted) setState(_screen.consumeSentFrame);
+        }
+      }
     } on ProviderException catch (e) {
       _addLog(
         AgentAction(kind: ActionKind.note, label: request),
@@ -183,6 +446,17 @@ class _HomeScreenState extends State<HomeScreen> {
         continue;
       }
 
+      if (action.kind == ActionKind.screenshot) {
+        final ok = await _attachScreen(fromStep: true);
+        _addLog(
+          action,
+          ok ? StepStatus.executed : StepStatus.failed,
+          ok
+              ? 'Screenshot attached — preview shown, sent only when you run with a model.'
+              : 'Screenshot was not captured. Nothing was sent.',
+        );
+        continue;
+      }
       final result = await _executor.execute(
         action,
         _mode,
@@ -237,12 +511,23 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openSettings() async {
-    final result = await Navigator.of(context).push<ProviderSettings>(
+    final result = await Navigator.of(context).push<SettingsResult>(
       MaterialPageRoute(
-        builder: (_) => SettingsScreen(initial: _settings, strings: _s),
+        builder: (_) => SettingsScreen(
+          initial: _settings,
+          strings: _s,
+          initialSendScreenToModel: _screen.sendEnabled,
+          store: _store,
+        ),
       ),
     );
-    if (result != null && mounted) setState(() => _settings = result);
+    if (result != null && mounted) {
+      setState(() {
+        _settings = result.provider;
+        _screen.sendEnabled = result.sendScreenToModel;
+      });
+      await _persistSettings();
+    }
   }
 
   // ------------------------------------------------------------------- UI
@@ -251,7 +536,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final s = _s;
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _stop},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _stop,
+        const SingleActivator(LogicalKeyboardKey.space, control: true): () =>
+            _askFocus.requestFocus(),
+      },
       child: Focus(
         autofocus: true,
         child: Scaffold(
@@ -360,16 +649,7 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 12),
         Row(
           children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _running ? null : _talk,
-                icon: const Icon(Icons.mic),
-                label: Text('${s.talk} · ${s.talkSub}'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                ),
-              ),
-            ),
+            Expanded(child: _talkButton(s)),
             const SizedBox(width: 12),
             FilledButton.icon(
               onPressed: _running ? null : _run,
@@ -385,6 +665,69 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 8),
+        Text(s.talkHint, style: Theme.of(context).textTheme.bodySmall),
+        if (_voiceStatus != null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(
+                _listening ? Icons.mic : Icons.info_outline,
+                size: 18,
+                color: _listening ? Theme.of(context).colorScheme.error : null,
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(_voiceStatus!)),
+              if (_listening)
+                TextButton(onPressed: _stopVoice, child: Text(s.cancel)),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: (_running || _screen.capturing)
+                    ? null
+                    : _attachScreen,
+                icon: _screen.capturing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.screenshot_monitor_outlined),
+                label: Text(
+                  _screen.capturing
+                      ? s.pick('Capturing…', 'ဖမ်းနေပါတယ်…')
+                      : s.attachScreen,
+                ),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+              ),
+            ),
+            if (_screen.hasFrame) ...[
+              const SizedBox(width: 12),
+              TextButton.icon(
+                onPressed: _running ? null : () => setState(_screen.detach),
+                icon: const Icon(Icons.close),
+                label: Text(s.removeScreen),
+              ),
+            ],
+          ],
+        ),
+        if (_screen.hasFrame) ...[
+          const SizedBox(height: 8),
+          Text(
+            '${_screen.frame!.sizeLabel} · '
+            '${_screen.willSend && _settings.kind != ProviderKind.demo ? s.screenAttachedWillSend : s.screenAttachedNotSent}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+        const SizedBox(height: 8),
+        Text(s.focusAskHint, style: Theme.of(context).textTheme.bodySmall),
         if (_running) ...[
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -460,6 +803,63 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Push-to-talk: hold to talk, release to stop. Tap toggles listening
+  /// for accessibility. Final words fill the ask box; Run is separate.
+  Widget _talkButton(AppStrings s) {
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = !_running;
+    return Semantics(
+      button: true,
+      label: '${s.talk}. ${s.talkSub}',
+      child: GestureDetector(
+        onTap: enabled ? _talkTap : null,
+        onLongPressStart: enabled ? (_) => _startVoice() : null,
+        onLongPressEnd: enabled ? (_) => _stopVoice() : null,
+        child: Container(
+          height: 56,
+          decoration: BoxDecoration(
+            color: !enabled
+                ? scheme.surfaceContainerHighest
+                : _listening
+                ? scheme.error
+                : scheme.primary,
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                _listening ? Icons.stop_circle_outlined : Icons.mic,
+                color: !enabled
+                    ? scheme.onSurfaceVariant
+                    : _listening
+                    ? scheme.onError
+                    : scheme.onPrimary,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  _listening
+                      ? s.pick('Listening…', 'နားထောင်နေပါတယ်…')
+                      : '${s.talk} · ${s.talkSub}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: !enabled
+                        ? scheme.onSurfaceVariant
+                        : _listening
+                        ? scheme.onError
+                        : scheme.onPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _rightPane(AppStrings s) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -504,6 +904,41 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(
+                      _screen.sendEnabled
+                          ? Icons.screenshot_monitor_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _screen.sendEnabled
+                            ? s.pick(
+                                'Send screen to model: ON (only an attached screen, only on Run).',
+                                'မျက်နှာပြင်ကို model ဆီ ပို့ပါ: ဖွင့် (တွဲထားတဲ့ပုံပဲ၊ Run နှိပ်မှပဲ)။',
+                              )
+                            : s.pick(
+                                'Send screen to model: OFF.',
+                                'မျက်နှာပြင်ကို model ဆီ ပို့ပါ: ပိတ်။',
+                              ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+                if (_storageNote != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _storageNote!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -581,26 +1016,46 @@ class _HomeScreenState extends State<HomeScreen> {
                     'and Guide it never touches your device; in Drive and '
                     'Background it acts only after you consent, and risky '
                     'steps still ask.\n\n'
-                    'What leaves the device: nothing in Demo or Dry-run. With '
-                    'a provider chosen, only your request text goes to that '
-                    'provider — this app captures and sends no screenshot in '
-                    'v0.1.0.\n\n'
-                    'Permissions: Android Drive/Background needs the Mm '
-                    'Freefall accessibility service (Settings > Accessibility). '
-                    'Desktop Drive/Background talks to the local Go brain at '
-                    '127.0.0.1:8765. Voice input is not wired yet — typing '
-                    'always works.',
+                    'What leaves the device: nothing in Demo. With a '
+                    'provider chosen, your request text goes to that '
+                    'provider. A screen image goes only if you tap "Attach '
+                    'screen", turn on "Send screen to model" in settings '
+                    '(off by default), and tap Run — one still image, '
+                    'previewed first, no continuous streaming. Instant '
+                    'commands never capture or send the screen.\n\n'
+                    'Voice: hold Talk on Android/macOS (English UI listens '
+                    'in English, မြန်မာ UI in Burmese); the system speech '
+                    'service may process the audio. On Windows voice is not '
+                    'available yet — typing always works. Heard words fill '
+                    'the box; you check them and tap Run.\n\n'
+                    'Settings and your API key are saved in this device\'s '
+                    'secure storage. Permissions: microphone for Talk, '
+                    'screen-capture consent for Attach screen, the Mm '
+                    'Freefall accessibility service for Android '
+                    'Drive/Background (Settings > Accessibility), and the '
+                    'local Go brain at 127.0.0.1:8765 on desktop.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
                     'အန္တရာယ်ရှိတဲ့ အဆင့်က ထပ် မေးပါတယ်။\n\n'
-                    'စက်က ထွက်တာ: Demo နဲ့ Dry-run မှာ ဘာမှ မထွက်ပါ။ '
-                    'Provider ရွေးထားရင် တောင်းဆိုစာသားပဲ အဲဒီ provider ဆီ '
-                    'သွားပါတယ် — v0.1.0 မှာ screenshot မပို့ပါ။\n\n'
-                    'ခွင့်ပြုချက်: Android Drive/Background အတွက် Mm Freefall '
-                    'accessibility service လိုပါတယ် (Settings > Accessibility)။ '
-                    'Desktop မှာ local Go brain 127.0.0.1:8765 နဲ့ ချိတ်ပါတယ်။ '
-                    'အသံထည့်တာ မချိတ်ရသေးပါ — ရိုက်တာက အမြဲ ရပါတယ်။',
+                    'စက်က ထွက်တာ: Demo မှာ ဘာမှ မထွက်ပါ။ Provider '
+                    'ရွေးထားရင် တောင်းဆိုစာသား အဲဒီ provider ဆီ '
+                    'သွားပါတယ်။ မျက်နှာပြင်ပုံက "မျက်နှာပြင် တွဲပါ" နှိပ်၊ '
+                    'ဆက်တင်မှာ "မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ဖွင့် '
+                    '(ပုံမှန် ပိတ်ထားပါတယ်)၊ Run နှိပ်မှသာ သွားပါတယ် — '
+                    'ပုံတစ်ပုံပဲ၊ အရင် အကြိုမြင်ရပါတယ်၊ ဆက်တိုက် မပို့ပါ။ '
+                    'အမြန်အမိန့်တွေက မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။\n\n'
+                    'အသံ: Android/macOS မှာ Talk ကို ဖိပြီး ပြောပါ (မြန်မာ UI က '
+                    'မြန်မာလို နားထောင်ပါတယ်)။ စနစ် အသံဝန်ဆောင်မှုက အသံကို '
+                    'စီမံနိုင်ပါတယ်။ Windows မှာ အသံ မရသေးပါ — ရိုက်တာက '
+                    'အမြဲ ရပါတယ်။ ကြားတဲ့စာက ကွက်ထဲ ဝင်ပြီး စစ်ပြီး Run '
+                    'နှိပ်ရပါတယ်။\n\n'
+                    'ဆက်တင်နဲ့ API key ကို စက်ရဲ့ လုံခြုံသိမ်းဆည်းမှုမှာ '
+                    'သိမ်းပါတယ်။ ခွင့်ပြုချက်: Talk အတွက် မိုက်ခရိုဖုန်း၊ '
+                    'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
+                    'Drive/Background အတွက် accessibility service '
+                    '(Settings > Accessibility)၊ desktop မှာ local Go brain '
+                    '127.0.0.1:8765။',
               ),
             ),
             const SizedBox(height: 12),
@@ -641,6 +1096,27 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
             const SizedBox(height: 12),
+            if (_screen.hasFrame) ...[
+              // The exact one-shot image that would be sent on Run.
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.memory(
+                  _screen.frame!.pngBytes,
+                  fit: BoxFit.contain,
+                  semanticLabel: s.pick(
+                    'Attached screen preview',
+                    'တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ကွင်း',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${_screen.frame!.sizeLabel} · '
+                '${_screen.willSend && _settings.kind != ProviderKind.demo ? s.screenAttachedWillSend : s.screenAttachedNotSent}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+            ],
             // Simple mock screen showing where the step would act.
             AspectRatio(
               aspectRatio: 16 / 10,
@@ -754,6 +1230,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ActionKind.delete => Icons.delete_outline,
     ActionKind.pay => Icons.payments_outlined,
     ActionKind.submit => Icons.upload_outlined,
+    ActionKind.screenshot => Icons.screenshot_monitor_outlined,
     ActionKind.note => Icons.info_outline,
   };
 }
