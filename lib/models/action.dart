@@ -52,6 +52,7 @@ enum ActionKind {
   delete,
   pay,
   submit,
+  screenshot,
   note,
 }
 
@@ -166,8 +167,9 @@ enum ProviderKind {
   };
 }
 
-/// Provider configuration. The API key lives in memory only for v0.1.0:
-/// it is never written to disk and never logged.
+/// Provider configuration. Since v0.2.0 the settings (including the API
+/// key) are saved in OS secure storage via SettingsStore; the key is
+/// never logged and never written anywhere else.
 class ProviderSettings {
   const ProviderSettings({
     this.kind = ProviderKind.demo,

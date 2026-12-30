@@ -32,6 +32,48 @@ class AppStrings {
       pick('See it work (dry-run demo)', 'အလုပ်လုပ်ပုံ ကြည့်ပါ (dry-run)');
   String get examples => pick('Try an instant command', 'အမြန် အမိန့် စမ်းပါ');
 
+  // Voice (v0.2.0): locale follows this UI toggle — MM UI listens my-MM.
+  String get talkHint => pick(
+    'Hold Talk to speak, or tap to start/stop. English UI listens in '
+        'English; switch to မြန်မာ to speak Burmese. Your words fill the '
+        'box — check them, then tap Run. Nothing runs by itself.',
+    'Talk ကို ဖိပြီး ပြောပါ၊ သို့မဟုတ် နှိပ်ပြီး စပါ/ရပ်ပါ။ မြန်မာ UI က '
+        'မြန်မာလို နားထောင်ပါတယ်။ ပြောတာက စာကွက်ထဲ ဝင်ပါမယ် — စစ်ပြီး '
+        'Run နှိပ်ပါ။ အလိုအလျောက် မလုပ်ပါ။',
+  );
+  String get listening => pick(
+    'Listening… tap Talk or Cancel to stop.',
+    'နားထောင်နေပါတယ်… ရပ်ဖို့ Talk သို့မဟုတ် Cancel နှိပ်ပါ။',
+  );
+  String get cancel => pick('Cancel', 'မလုပ်တော့ပါ');
+  String get voiceFilled => pick(
+    'Heard you. Check the text, then tap Run.',
+    'ကြားရပါတယ်။ စာကို စစ်ပြီး Run နှိပ်ပါ။',
+  );
+
+  // Screen attach (v0.2.0): one-shot, opt-in, preview before send.
+  String get attachScreen => pick('Attach screen', 'မျက်နှာပြင် တွဲပါ');
+  String get removeScreen => pick('Remove screen', 'မျက်နှာပြင် ဖြုတ်ပါ');
+  String get sendScreenToggle =>
+      pick('Send screen to model', 'မျက်နှာပြင်ကို model ဆီ ပို့ပါ');
+  String get screenAttachedWillSend => pick(
+    'Screen attached. It will be sent to the provider when you tap Run.',
+    'မျက်နှာပြင် တွဲထားပါတယ်။ Run နှိပ်ရင် provider ဆီ ပို့ပါမယ်။',
+  );
+  String get screenAttachedNotSent => pick(
+    'Screen attached for preview only. It will NOT be sent — '
+        '"Send screen to model" is off in Provider settings.',
+    'မျက်နှာပြင်က အကြိုမြင်ဖို့ပဲ တွဲထားပါတယ်။ မပို့ပါ — '
+        'Provider ဆက်တင်မှာ "မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ပိတ်ထားပါတယ်။',
+  );
+
+  String get clearSavedKey =>
+      pick('Clear saved key', 'သိမ်းထားတဲ့ key ရှင်းပါ');
+  String get focusAskHint => pick(
+    'Ctrl+Space: jump to the ask box · Esc: stop',
+    'Ctrl+Space: မေးတဲ့ကွက်ဆီ သွားပါ · Esc: ရပ်ပါ',
+  );
+
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
       'Dry-run: plans the steps and shows them. Nothing on your device is touched.',
