@@ -1,0 +1,319 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+import '../models/action.dart';
+
+class ExecutionResult {
+  const ExecutionResult({required this.ok, required this.message});
+  final bool ok;
+  final String message;
+}
+
+/// Carries out one action in Drive/Background mode.
+///
+/// - Desktop (Windows/macOS): sends the action as JSON to the local Go
+///   brain at `http://127.0.0.1:8765/v1/execute`.
+/// - Android: uses the `mm_freefall/accessibility` MethodChannel backed
+///   by this app's AccessibilityService (click, swipe/scroll, and the
+///   global back/home/recents actions).
+///
+/// Dry-run and Guide never call this. Failures are reported plainly;
+/// nothing here pretends an action happened when it did not.
+class AgentExecutor {
+  AgentExecutor({
+    MethodChannel? accessibilityChannel,
+    this.brainBaseUrl = 'http://127.0.0.1:8765',
+  }) : _accessibility =
+           accessibilityChannel ??
+           const MethodChannel('mm_freefall/accessibility');
+
+  final MethodChannel _accessibility;
+  final String brainBaseUrl;
+
+  static const accessibilityInstructions =
+      'Mm Freefall accessibility service is not enabled yet. '
+      'On your phone open Settings > Accessibility > Installed apps > '
+      'Mm Freefall, turn it on, then come back and try again. '
+      'Nothing was executed.';
+
+  Future<ExecutionResult> execute(
+    AgentAction action,
+    AgentMode mode, {
+    bool confirmedRisky = false,
+    String? requestText,
+  }) async {
+    if (action.kind == ActionKind.note || action.kind == ActionKind.find) {
+      return const ExecutionResult(
+        ok: true,
+        message: 'Note/find step — nothing to execute on the device.',
+      );
+    }
+    if (action.kind == ActionKind.wait) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      return const ExecutionResult(ok: true, message: 'Waited.');
+    }
+    if (Platform.isAndroid) return _executeAndroid(action);
+    return _executeViaBrain(action, mode,
+        confirmedRisky: confirmedRisky, requestText: requestText);
+  }
+
+  Future<ExecutionResult> _executeAndroid(AgentAction action) async {
+    try {
+      final enabled = await _accessibility.invokeMethod<bool>('isEnabled');
+      if (enabled != true) {
+        return const ExecutionResult(
+          ok: false,
+          message: accessibilityInstructions,
+        );
+      }
+      switch (action.kind) {
+        case ActionKind.click:
+          if (action.x == null || action.y == null) {
+            return ExecutionResult(
+              ok: false,
+              message:
+                  'Cannot click "${action.text ?? 'target'}" yet: finding a named target on screen is not wired in v0.1.0. A click with coordinates would work.',
+            );
+          }
+          final ok = await _accessibility.invokeMethod<bool>('click', {
+            'x': action.x,
+            'y': action.y,
+          });
+          return ExecutionResult(
+            ok: ok == true,
+            message: ok == true
+                ? 'Clicked.'
+                : 'Accessibility click was refused by Android.',
+          );
+        case ActionKind.scrollDown:
+        case ActionKind.scrollUp:
+          final ok = await _accessibility.invokeMethod<bool>('scroll', {
+            'down': action.kind == ActionKind.scrollDown,
+            'amount': action.amount,
+          });
+          return ExecutionResult(
+            ok: ok == true,
+            message: ok == true
+                ? 'Scrolled.'
+                : 'Accessibility swipe was refused by Android.',
+          );
+        case ActionKind.swipe:
+          final ok = await _accessibility.invokeMethod<bool>('swipe', {
+            'x1': action.x ?? 0,
+            'y1': action.y ?? 0,
+            'x2': action.x ?? 0,
+            'y2': (action.y ?? 0) - 400 * action.amount,
+          });
+          return ExecutionResult(
+            ok: ok == true,
+            message: ok == true
+                ? 'Swiped.'
+                : 'Accessibility swipe was refused by Android.',
+          );
+        case ActionKind.goBack:
+        case ActionKind.goHome:
+        case ActionKind.recents:
+          final name = switch (action.kind) {
+            ActionKind.goBack => 'back',
+            ActionKind.goHome => 'home',
+            _ => 'recents',
+          };
+          final ok = await _accessibility.invokeMethod<bool>('globalAction', {
+            'action': name,
+          });
+          return ExecutionResult(
+            ok: ok == true,
+            message: ok == true
+                ? 'Done ($name).'
+                : 'Android refused the $name action.',
+          );
+        case ActionKind.openApp:
+          final ok = await _accessibility.invokeMethod<bool>('openApp', {
+            'app': action.app ?? '',
+          });
+          return ExecutionResult(
+            ok: ok == true,
+            message: ok == true
+                ? 'Opened ${action.app}.'
+                : 'Could not open "${action.app}" — on Android v0.1.0 this needs the app\'s package name (e.g. com.android.chrome).',
+          );
+        default:
+          return ExecutionResult(
+            ok: false,
+            message:
+                '"${action.label}" is not supported through Android accessibility in v0.1.0. Nothing was executed for this step.',
+          );
+      }
+    } on MissingPluginException {
+      return const ExecutionResult(
+        ok: false,
+        message:
+            'Accessibility channel is not available in this build. Nothing was executed.',
+      );
+    } on PlatformException catch (e) {
+      return ExecutionResult(
+        ok: false,
+        message:
+            e.message ??
+            'Android accessibility error (${e.code}). Nothing was executed.',
+      );
+    }
+  }
+
+  /// Translates an app action into the Go brain's wire protocol
+  /// (same kinds as the Rust core: click/type/press/scroll/drag/
+  /// open_app/wait/say).
+  Map<String, Object?> _brainAction(AgentAction a) {
+    switch (a.kind) {
+      case ActionKind.scrollDown:
+        return {'kind': 'scroll', 'text': 'down'};
+      case ActionKind.scrollUp:
+        return {'kind': 'scroll', 'text': 'up'};
+      case ActionKind.nextTab:
+        return {'kind': 'press', 'keys': 'ctrl+tab'};
+      case ActionKind.zoomIn:
+        return {'kind': 'press', 'keys': 'ctrl+='};
+      case ActionKind.zoomOut:
+        return {'kind': 'press', 'keys': 'ctrl+-'};
+      case ActionKind.pressKeys:
+        return {'kind': 'press', 'keys': a.keys ?? ''};
+      case ActionKind.click:
+        return {
+          'kind': 'click',
+          'x': a.x?.round() ?? -1,
+          'y': a.y?.round() ?? -1,
+          if (a.text != null) 'text': a.text,
+        };
+      case ActionKind.typeText:
+        return {'kind': 'type', 'text': a.text ?? ''};
+      case ActionKind.openApp:
+        return {'kind': 'open_app', 'app': a.app ?? ''};
+      case ActionKind.goBack:
+        return {'kind': 'press', 'keys': 'alt+left'};
+      case ActionKind.goHome:
+        return {'kind': 'press', 'keys': 'cmd+d', 'text': a.label};
+      case ActionKind.recents:
+        return {'kind': 'press', 'keys': 'alt+tab'};
+      case ActionKind.swipe:
+        return {
+          'kind': 'drag',
+          'x': a.x?.round() ?? 0,
+          'y': a.y?.round() ?? 0,
+          'x2': a.x?.round() ?? 0,
+          'y2': ((a.y ?? 0) - 400 * a.amount).round(),
+        };
+      case ActionKind.wait:
+        return {'kind': 'wait', 'ms': 800};
+      case ActionKind.send:
+      case ActionKind.delete:
+      case ActionKind.pay:
+      case ActionKind.submit:
+        // Explicit risky step: pressing Enter on the focused control,
+        // with the label as context so the brain gate sees the risk.
+        return {'kind': 'press', 'keys': 'enter', 'text': a.label};
+      case ActionKind.find:
+      case ActionKind.note:
+        return {'kind': 'say', 'text': a.label};
+    }
+  }
+
+  Future<ExecutionResult> _executeViaBrain(
+    AgentAction action,
+    AgentMode mode, {
+    bool confirmedRisky = false,
+    String? requestText,
+  }) async {
+    final uri = Uri.parse('$brainBaseUrl/v1/execute');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final request = await client.postUrl(uri);
+      request.headers.contentType = ContentType.json;
+      request.write(
+        jsonEncode({
+          'mode': mode == AgentMode.dryRun ? 'dry-run' : mode.name,
+          'actions': [_brainAction(action)],
+          'confirmed_risky': confirmedRisky,
+          if (requestText != null) 'text': requestText,
+        }),
+      );
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return ExecutionResult(
+          ok: false,
+          message:
+              'Go brain replied HTTP ${response.statusCode} for "${action.label}". The step may not have run — check the brain log.',
+        );
+      }
+      var message = 'Sent to Go brain.';
+      try {
+        final decoded = jsonDecode(body);
+        if (decoded is Map && decoded['results'] is List) {
+          final results = decoded['results'] as List;
+          if (results.isNotEmpty && results.first is Map) {
+            final r = results.first as Map;
+            final status = r['status'] as String? ?? '';
+            final detail = r['detail'] as String?;
+            if (detail != null && detail.isNotEmpty) message = detail;
+            const okStatuses = {'executed', 'dry-run', 'guide'};
+            if (!okStatuses.contains(status)) {
+              return ExecutionResult(
+                ok: false,
+                message: detail ?? 'Go brain did not run this step ($status).',
+              );
+            }
+            return ExecutionResult(ok: true, message: message);
+          }
+        }
+      } on FormatException {
+        // A plain-text 2xx reply is fine; keep the default message.
+      }
+      return ExecutionResult(ok: true, message: message);
+    } on TimeoutException {
+      return const ExecutionResult(
+        ok: false,
+        message: 'Go brain did not reply in time. The step may not have run.',
+      );
+    } on SocketException {
+      return ExecutionResult(
+        ok: false,
+        message:
+            'Go brain is not reachable at $brainBaseUrl — start it first, then try again. Nothing was executed.',
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+}
+
+/// Push-to-talk voice input interface.
+///
+/// v0.1.0 ships the channel contract only: the native side honestly
+/// reports that recognition is not wired yet, and the UI falls back to
+/// typing. No transcription is ever faked.
+class VoiceInput {
+  VoiceInput({MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel('mm_freefall/voice');
+
+  final MethodChannel _channel;
+
+  static const notWiredMessage =
+      'Voice input is not wired on this platform yet — type instead. '
+      'Your words were not recorded or sent anywhere.';
+
+  /// Returns recognised text, or null when voice is unavailable.
+  Future<String?> listen() async {
+    try {
+      return await _channel.invokeMethod<String>('startListening');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+}
