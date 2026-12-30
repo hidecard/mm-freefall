@@ -1,0 +1,152 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../models/action.dart';
+
+/// Everything the app persists between launches (v0.2.0).
+class PersistedSettings {
+  const PersistedSettings({
+    required this.provider,
+    this.sendScreenToModel = false,
+    this.screenConsentGiven = false,
+  });
+
+  final ProviderSettings provider;
+
+  /// "Send screen to model" toggle. Default OFF.
+  final bool sendScreenToModel;
+
+  /// First-time screen-send consent dialog was accepted.
+  final bool screenConsentGiven;
+}
+
+class SettingsStoreException implements Exception {
+  SettingsStoreException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Persistence abstraction so the UI and tests never depend directly on
+/// the secure-storage plugin.
+abstract class SettingsStore {
+  /// Returns null when nothing was saved yet.
+  Future<PersistedSettings?> load();
+  Future<void> save(PersistedSettings settings);
+
+  /// Removes only the saved API key, keeping provider/model choices.
+  Future<void> clearSavedKey();
+}
+
+/// OS secure storage via flutter_secure_storage: Android Keystore-backed
+/// encrypted storage, macOS Keychain, Windows DPAPI-backed storage.
+/// The API key is never logged and never written anywhere else.
+class SecureSettingsStore implements SettingsStore {
+  SecureSettingsStore({FlutterSecureStorage? storage})
+    : _storage = storage ?? const FlutterSecureStorage();
+
+  final FlutterSecureStorage _storage;
+
+  static const _kKind = 'provider_kind';
+  static const _kBaseUrl = 'provider_base_url';
+  static const _kModel = 'provider_model';
+  static const _kApiKey = 'provider_api_key';
+  static const _kSendScreen = 'send_screen_to_model';
+  static const _kScreenConsent = 'screen_consent_given';
+
+  /// Pure encode step (unit-tested): settings -> key/value map.
+  static Map<String, String> encode(PersistedSettings settings) => {
+    _kKind: settings.provider.kind.name,
+    _kBaseUrl: settings.provider.baseUrl,
+    _kModel: settings.provider.model,
+    _kApiKey: settings.provider.apiKey,
+    _kSendScreen: settings.sendScreenToModel.toString(),
+    _kScreenConsent: settings.screenConsentGiven.toString(),
+  };
+
+  /// Pure decode step (unit-tested). Returns null when nothing was saved;
+  /// unknown provider kinds fall back to Demo rather than crashing.
+  static PersistedSettings? decode(Map<String, String?> values) {
+    if (values.values.every((v) => v == null)) return null;
+    final kind = ProviderKind.values.firstWhere(
+      (k) => k.name == values[_kKind],
+      orElse: () => ProviderKind.demo,
+    );
+    final defaults = ProviderSettings.defaultsFor(kind);
+    return PersistedSettings(
+      provider: ProviderSettings(
+        kind: kind,
+        baseUrl: values[_kBaseUrl] ?? defaults.baseUrl,
+        model: values[_kModel] ?? defaults.model,
+        apiKey: values[_kApiKey] ?? '',
+      ),
+      sendScreenToModel: values[_kSendScreen] == 'true',
+      screenConsentGiven: values[_kScreenConsent] == 'true',
+    );
+  }
+
+  @override
+  Future<PersistedSettings?> load() async {
+    try {
+      final values = <String, String?>{};
+      for (final key in encode(
+        const PersistedSettings(provider: ProviderSettings()),
+      ).keys) {
+        values[key] = await _storage.read(key: key);
+      }
+      return decode(values);
+    } catch (e) {
+      throw SettingsStoreException(
+        'Saved settings could not be read from secure storage. '
+        'Starting with defaults; nothing was changed.',
+      );
+    }
+  }
+
+  @override
+  Future<void> save(PersistedSettings settings) async {
+    try {
+      for (final entry in encode(settings).entries) {
+        await _storage.write(key: entry.key, value: entry.value);
+      }
+    } catch (e) {
+      throw SettingsStoreException(
+        'Settings could not be saved to secure storage, so they are '
+        'kept in memory only for this session.',
+      );
+    }
+  }
+
+  @override
+  Future<void> clearSavedKey() async {
+    try {
+      await _storage.delete(key: _kApiKey);
+    } catch (e) {
+      throw SettingsStoreException(
+        'The saved API key could not be removed from secure storage.',
+      );
+    }
+  }
+}
+
+/// In-memory store: used as the fallback when secure storage is
+/// unavailable on a platform, and as the fake in tests.
+class MemorySettingsStore implements SettingsStore {
+  PersistedSettings? _saved;
+
+  @override
+  Future<PersistedSettings?> load() async => _saved;
+
+  @override
+  Future<void> save(PersistedSettings settings) async => _saved = settings;
+
+  @override
+  Future<void> clearSavedKey() async {
+    final current = _saved;
+    if (current == null) return;
+    _saved = PersistedSettings(
+      provider: current.provider.copyWith(apiKey: ''),
+      sendScreenToModel: current.sendScreenToModel,
+      screenConsentGiven: current.screenConsentGiven,
+    );
+  }
+}

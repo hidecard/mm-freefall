@@ -35,6 +35,7 @@ class SafetyGate {
     'တင်သွင်း',
   ];
   static const _riskyKinds = {
+    ActionKind.screenshot,
     ActionKind.send,
     ActionKind.delete,
     ActionKind.pay,

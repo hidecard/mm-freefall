@@ -207,6 +207,31 @@ class InstantCommands {
     'ကြီးအောင်လုပ်': AgentAction(kind: ActionKind.zoomIn, label: 'Zoom in'),
     'zoom out': AgentAction(kind: ActionKind.zoomOut, label: 'Zoom out'),
     'သေးအောင်လုပ်': AgentAction(kind: ActionKind.zoomOut, label: 'Zoom out'),
+    // screenshot (gate always confirms: capturing to show/send is sensitive)
+    'screenshot': AgentAction(
+      kind: ActionKind.screenshot,
+      label: 'Take a screenshot',
+    ),
+    'take a screenshot': AgentAction(
+      kind: ActionKind.screenshot,
+      label: 'Take a screenshot',
+    ),
+    'capture the screen': AgentAction(
+      kind: ActionKind.screenshot,
+      label: 'Take a screenshot',
+    ),
+    'screenshot ရိုက်ပါ': AgentAction(
+      kind: ActionKind.screenshot,
+      label: 'Take a screenshot (screenshot ရိုက်ပါ)',
+    ),
+    'စခရင်ရှော့ ရိုက်ပါ': AgentAction(
+      kind: ActionKind.screenshot,
+      label: 'Take a screenshot (စခရင်ရှော့ ရိုက်ပါ)',
+    ),
+    'မျက်နှာပြင် ရိုက်ပါ': AgentAction(
+      kind: ActionKind.screenshot,
+      label: 'Take a screenshot (မျက်နှာပြင် ရိုက်ပါ)',
+    ),
     // click
     'click': AgentAction(kind: ActionKind.click, label: 'Click'),
     'tap': AgentAction(kind: ActionKind.click, label: 'Click'),

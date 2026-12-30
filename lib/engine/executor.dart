@@ -56,8 +56,12 @@ class AgentExecutor {
       return const ExecutionResult(ok: true, message: 'Waited.');
     }
     if (Platform.isAndroid) return _executeAndroid(action);
-    return _executeViaBrain(action, mode,
-        confirmedRisky: confirmedRisky, requestText: requestText);
+    return _executeViaBrain(
+      action,
+      mode,
+      confirmedRisky: confirmedRisky,
+      requestText: requestText,
+    );
   }
 
   Future<ExecutionResult> _executeAndroid(AgentAction action) async {
@@ -75,7 +79,7 @@ class AgentExecutor {
             return ExecutionResult(
               ok: false,
               message:
-                  'Cannot click "${action.text ?? 'target'}" yet: finding a named target on screen is not wired in v0.1.0. A click with coordinates would work.',
+                  'Cannot click "${action.text ?? 'target'}" yet: finding a named target on screen is not wired yet. A click with coordinates would work.',
             );
           }
           final ok = await _accessibility.invokeMethod<bool>('click', {
@@ -138,13 +142,13 @@ class AgentExecutor {
             ok: ok == true,
             message: ok == true
                 ? 'Opened ${action.app}.'
-                : 'Could not open "${action.app}" — on Android v0.1.0 this needs the app\'s package name (e.g. com.android.chrome).',
+                : 'Could not open "${action.app}" — on Android this needs the app\'s package name (e.g. com.android.chrome).',
           );
         default:
           return ExecutionResult(
             ok: false,
             message:
-                '"${action.label}" is not supported through Android accessibility in v0.1.0. Nothing was executed for this step.',
+                '"${action.label}" is not supported through Android accessibility yet. Nothing was executed for this step.',
           );
       }
     } on MissingPluginException {
@@ -214,6 +218,8 @@ class AgentExecutor {
         // Explicit risky step: pressing Enter on the focused control,
         // with the label as context so the brain gate sees the risk.
         return {'kind': 'press', 'keys': 'enter', 'text': a.label};
+      case ActionKind.screenshot:
+        return {'kind': 'screenshot'};
       case ActionKind.find:
       case ActionKind.note:
         return {'kind': 'say', 'text': a.label};
@@ -287,33 +293,6 @@ class AgentExecutor {
       );
     } finally {
       client.close(force: true);
-    }
-  }
-}
-
-/// Push-to-talk voice input interface.
-///
-/// v0.1.0 ships the channel contract only: the native side honestly
-/// reports that recognition is not wired yet, and the UI falls back to
-/// typing. No transcription is ever faked.
-class VoiceInput {
-  VoiceInput({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('mm_freefall/voice');
-
-  final MethodChannel _channel;
-
-  static const notWiredMessage =
-      'Voice input is not wired on this platform yet — type instead. '
-      'Your words were not recorded or sent anywhere.';
-
-  /// Returns recognised text, or null when voice is unavailable.
-  Future<String?> listen() async {
-    try {
-      return await _channel.invokeMethod<String>('startListening');
-    } on MissingPluginException {
-      return null;
-    } on PlatformException {
-      return null;
     }
   }
 }
