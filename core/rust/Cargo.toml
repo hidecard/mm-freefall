@@ -1,0 +1,16 @@
+[package]
+name = "mm-freefall-core"
+version = "0.1.0"
+edition = "2021"
+description = "Mm Freefall core: action protocol, instant-command grammar, safety gate, decider heuristics and timing log. Pure std, no network, never executes input."
+license = "MIT"
+
+[lib]
+name = "mm_freefall_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mm-freefall-core"
+path = "src/main.rs"
+
+[dependencies]
