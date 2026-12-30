@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mm Freefall</string>
+    <string name="accessibility_service_label">Mm Freefall</string>
+    <string name="accessibility_service_description">Lets Mm Freefall click, scroll and use Back/Home for you, only in Drive or Background mode after you consent. It does not read your screen content.</string>
+</resources>
