@@ -13,6 +13,7 @@
 //! open Calculator
 //! wait 500
 //! say Done
+//! screenshot
 //! ```
 //!
 //! The core only *describes* actions. It never clicks, types, or opens
@@ -67,6 +68,12 @@ pub enum Action {
     Say {
         text: String,
     },
+    /// Capture the screen so it can be shown to the user or sent to
+    /// a planner. Added in protocol v0.2 (Phase 2 screen sharing);
+    /// the line is additive — older parsers reject it as unknown
+    /// rather than misreading it. The gate always confirms it:
+    /// a screenshot can contain anything on screen.
+    Screenshot,
 }
 
 impl Action {
@@ -81,6 +88,7 @@ impl Action {
             Action::OpenApp { .. } => "open",
             Action::Wait { .. } => "wait",
             Action::Say { .. } => "say",
+            Action::Screenshot => "screenshot",
         }
     }
 
@@ -110,6 +118,7 @@ impl Action {
             Action::OpenApp { name } => format!("open {name}"),
             Action::Wait { ms } => format!("wait {ms}"),
             Action::Say { text } => format!("say {text}"),
+            Action::Screenshot => "screenshot".to_string(),
         }
     }
 
@@ -186,8 +195,17 @@ impl Action {
                     text: text.to_string(),
                 })
             }
+            "screenshot" => {
+                if rest.is_empty() {
+                    Ok(Action::Screenshot)
+                } else {
+                    Err(format!(
+                        "screenshot takes no arguments, got: {rest:?}"
+                    ))
+                }
+            }
             other => Err(format!(
-                "unknown action {other:?}; expected click/type/press/scroll/drag/open/wait/say"
+                "unknown action {other:?}; expected click/type/press/scroll/drag/open/wait/say/screenshot"
             )),
         }
     }
@@ -340,6 +358,7 @@ mod tests {
             Action::Say {
                 text: "Done".into(),
             },
+            Action::Screenshot,
         ];
         for a in actions {
             assert_eq!(
@@ -400,6 +419,7 @@ mod tests {
             "press",
             "wait soon",
             "drag 1 2 3",
+            "screenshot now",
         ] {
             let err = Action::parse_line(bad).unwrap_err();
             assert!(!err.is_empty(), "empty reason for {bad:?}");

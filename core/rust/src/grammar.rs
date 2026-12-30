@@ -133,6 +133,19 @@ pub fn parse_request_with_last(text: &str, last: Option<&Action>) -> Option<Vec<
         _ => {}
     }
 
+    // --- screenshot (Phase 2: gate always confirms it) -------------------
+    match lower.as_str() {
+        "screenshot" | "take a screenshot" | "take screenshot" | "capture screen"
+        | "capture the screen" => return Some(vec![Action::Screenshot]),
+        _ => {}
+    }
+    match cleaned.as_str() {
+        "screenshot ရိုက်ပါ" | "screenshot ရိုက်" | "စခရင်ရှော့ ရိုက်ပါ" | "မျက်နှာပြင် ရိုက်ပါ" | "မျက်နှာပြင်ရိုက်ပါ" => {
+            return Some(vec![Action::Screenshot])
+        }
+        _ => {}
+    }
+
     // --- payload commands (original case preserved) -----------------------
     if let Some(rest) = strip_prefix_ci(&cleaned, "press ") {
         let keys = spoken_keys(rest);
@@ -248,7 +261,7 @@ fn open_app(raw: &str) -> Option<Vec<Action>> {
         }
     }
     let name = name.trim();
-    if name.is_empty() {
+    if name.is_empty() || name.eq_ignore_ascii_case("the") {
         None
     } else {
         Some(vec![Action::OpenApp {
@@ -269,7 +282,12 @@ fn spoken_keys(rest: &str) -> String {
 }
 
 fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    if text.len() >= prefix.len() && text[..prefix.len()].eq_ignore_ascii_case(prefix) {
+    // `get` not indexing: a Burmese request must not panic when the
+    // ASCII prefix length lands inside a multi-byte character.
+    if text
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    {
         Some(&text[prefix.len()..])
     } else {
         None
@@ -460,6 +478,19 @@ mod tests {
             parse_request_with_last("နောက်တစ်ခါ", Some(&last)),
             Some(vec![last])
         );
+    }
+
+    #[test]
+    fn screenshot_commands_english_and_burmese() {
+        for text in [
+            "take a screenshot",
+            "Screenshot!",
+            "capture the screen",
+            "screenshot ရိုက်ပါ",
+            "မျက်နှာပြင် ရိုက်ပါ",
+        ] {
+            assert_eq!(one(text), Action::Screenshot, "text: {text}");
+        }
     }
 
     #[test]

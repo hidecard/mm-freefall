@@ -13,14 +13,18 @@
 //!    refused too.
 //! 3. **Secret-shaped text** — typing text like "password is …",
 //!    "otp is …", an API key, or a 16-digit card number is refused.
-//! 4. **Consequential wording** — if the visible context (button
+//! 4. **Screenshot** — capturing the screen to show or send is
+//!    always confirmed: it can contain anything the user can see,
+//!    including other apps' private content.
+//! 5. **Consequential wording** — if the visible context (button
 //!    label, dialog text, step description) or the action itself
 //!    says send / delete / pay / submit / transfer / purchase …
 //!    (English or Burmese), a click/press/type needs explicit user
 //!    confirmation first.
-//! 5. Everything else is safe.
+//! 6. Everything else is safe.
 //!
-//! `say`, `wait`, `scroll` and `open` do not change the user's data,
+//! `say`, `wait`, `scroll` and `open` do not change the user's data
+//! (`screenshot` changes nothing either, but rule 4 still applies),
 //! so context wording alone never blocks them (rule 2 still applies
 //! to `say`). The gate is a heuristic seatbelt, not a proof: it
 //! reads wording, so a button labelled with an icon only can slip
@@ -256,7 +260,17 @@ pub fn classify(action: &Action, context_text: &str, bounds: Option<ScreenBounds
         }
     }
 
-    // 4. Consequential wording on a consequential action.
+    // 4. Screenshot: capturing the screen to show/send is sensitive
+    //    even though it changes nothing on the device.
+    if matches!(action, Action::Screenshot) {
+        return GateDecision::new(
+            Risk::Confirm,
+            "a screenshot captures everything on screen and may be sent to a planner; confirm first",
+            "screenshot က မျက်နှာပြင်ပေါ်က အရာအားလုံးကို ရိုက်ယူပြီး ပို့နိုင်ပါတယ်၊ အရင် အတည်ပြုပေးပါ",
+        );
+    }
+
+    // 5. Consequential wording on a consequential action.
     let consequential = matches!(
         action,
         Action::Click { .. } | Action::Press { .. } | Action::Type { .. } | Action::Drag { .. }
@@ -287,7 +301,7 @@ pub fn classify(action: &Action, context_text: &str, bounds: Option<ScreenBounds
         }
     }
 
-    // 5. Safe.
+    // 6. Safe.
     GateDecision::new(Risk::Safe, "no risk found", "အန္တရာယ် မတွေ့ပါ")
 }
 
@@ -396,6 +410,17 @@ mod tests {
             text: "password recovery steps".into(),
         };
         assert_eq!(classify(&plain, "", bounds()).risk, Risk::Confirm);
+    }
+
+    #[test]
+    fn screenshot_always_confirms() {
+        // Even with innocent context, and even though it changes
+        // nothing on the device: it captures and may send the screen.
+        for ctx in ["", "Settings", "take a screenshot", "screenshot ရိုက်ပါ"] {
+            let d = classify(&Action::Screenshot, ctx, bounds());
+            assert_eq!(d.risk, Risk::Confirm, "ctx: {ctx}");
+            assert!(!d.reason_en.is_empty() && !d.reason_mm.is_empty());
+        }
     }
 
     #[test]

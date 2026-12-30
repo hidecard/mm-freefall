@@ -5,6 +5,7 @@
 //! mm-freefall-core demo "အောက်ဆင်း"
 //! echo "click 640 360" | mm-freefall-core parse
 //! mm-freefall-core doctor
+//! mm-freefall-core frame-demo         change-gate decisions on synthetic frames
 //! ```
 //!
 //! Nothing here executes input or touches the network. `demo` shows
@@ -14,6 +15,7 @@
 use std::io::BufRead;
 use std::process::ExitCode;
 
+use mm_freefall_core::frame::{ChangeGate, FrameSignature, MaskRect};
 use mm_freefall_core::gate::{classify, ScreenBounds};
 use mm_freefall_core::{parse_request, Action, Mode, VERSION};
 
@@ -30,7 +32,8 @@ fn print_help() {
          USAGE:\n\
          \x20 mm-freefall-core demo \"<request>\"   instant-command plan + safety-gate verdicts\n\
          \x20 mm-freefall-core parse              read action lines from stdin, print gate verdicts\n\
-         \x20 mm-freefall-core doctor             version, platform, mode defaults\n\
+         \x20 mm-freefall-core doctor             version, platform, modules, mode defaults\n\
+         \x20 mm-freefall-core frame-demo         change-gate decisions on synthetic frames (no capture)\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
          EXAMPLES:\n\
@@ -145,7 +148,83 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript");
+    println!(
+        "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
+        mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
+        mm_freefall_core::frame::DEFAULT_MIN_INTERVAL_MS,
+        mm_freefall_core::frame::GRID_WIDTH,
+        mm_freefall_core::frame::GRID_HEIGHT
+    );
+    println!(
+        "transcript: speculative planning after {}ms stable (complete) / {}ms (paused); stop phrases EN+MM",
+        mm_freefall_core::transcript::MIN_STABLE_MS,
+        mm_freefall_core::transcript::LONG_STABLE_MS
+    );
+    println!("screenshot action: gate verdict CONFIRM (capturing to send is sensitive)");
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
+    ExitCode::SUCCESS
+}
+
+/// Synthetic frames only — no real capture. Shows the change gate
+/// skipping an identical frame and a one-cell blink, refusing to
+/// send twice inside the minimum interval, sending a real change,
+/// and ignoring a change inside a masked (private) region.
+fn frame_demo() -> ExitCode {
+    const W: u32 = 320;
+    const H: u32 = 180;
+    let sig = |bytes: &[u8]| FrameSignature::from_gray(bytes, W, H).expect("synthetic frame");
+    let base = vec![100u8; (W * H) as usize];
+
+    let mut blink = base.clone();
+    for y in 0..10 {
+        for x in 0..10 {
+            blink[(y * W + x) as usize] = 255;
+        }
+    }
+    let mut changed = base.clone();
+    for px in changed.iter_mut().skip((W * H / 2) as usize) {
+        *px = 240;
+    }
+
+    println!("frame-demo: synthetic {W}x{H} gray frames, no real capture");
+    let mut gate = ChangeGate::default();
+    for (label, now_ms, frame) in [
+        ("first frame", 0, sig(&base)),
+        ("identical frame", 2_000, sig(&base)),
+        ("one cell blinks", 4_000, sig(&blink)),
+        ("bottom half changes", 5_000, sig(&changed)),
+        ("changes back, too soon", 5_200, sig(&base)),
+        ("same frame, after interval", 6_000, sig(&base)),
+    ] {
+        let d = gate.decide(now_ms, &frame);
+        println!(
+            "  t={now_ms:>5}ms {label:<32} -> {:<15} {:>5.1}%  {} / {}",
+            d.decision.as_str(),
+            d.changed_ratio * 100.0,
+            d.reason_en,
+            d.reason_mm
+        );
+    }
+
+    // Masked region: right half excluded; only it changes.
+    let mask = [MaskRect::new(W / 2, 0, W / 2, H)];
+    let mut private = base.clone();
+    for y in 0..H {
+        for x in W / 2..W {
+            private[(y * W + x) as usize] = 255;
+        }
+    }
+    let mut gate = ChangeGate::default();
+    gate.decide(0, &sig(&base).masked(&mask));
+    let d = gate.decide(2_000, &sig(&private).masked(&mask));
+    println!(
+        "  masked right half changes        -> {:<15} {:>5.1}%  {} / {}",
+        d.decision.as_str(),
+        d.changed_ratio * 100.0,
+        d.reason_en,
+        d.reason_mm
+    );
     ExitCode::SUCCESS
 }
 
@@ -170,6 +249,7 @@ fn main() -> ExitCode {
         }
         Some("parse") => parse_stdin(),
         Some("doctor") => doctor(),
+        Some("frame-demo") => frame_demo(),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
             print_help();
