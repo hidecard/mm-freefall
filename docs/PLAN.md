@@ -86,17 +86,26 @@ Known limits of v0.1.0 (stated plainly, not hidden):
   [PLATFORMS.md](PLATFORMS.md); without it, Drive reports the missing
   permission instead of pretending.
 
-### Phase 2 — Voice + screen
+### Phase 2 — Voice + screen (v0.2.0, shipped)
 
-- Push-to-talk speech-to-text per platform (on-device where possible,
-  Burmese + English), partial transcripts, start-while-talking.
-- Screen capture (macOS ScreenCaptureKit, Windows Graphics Capture,
-  Android MediaProjection) with change-gated frames, downscale,
-  per-app exclusion, private mode (one app only, rest masked).
-- Companion overlay that flies to the target before acting.
-- Secure key storage (Keychain / Credential Manager / Android Keystore).
-- Global talk shortcut (macOS/Windows), menu-bar / tray presence.
-- Esc-twice global stop; touching mouse/keyboard pauses the agent.
+- [x] Push-to-talk speech-to-text: Android SpeechRecognizer + macOS
+  SFSpeechRecognizer (Burmese my-MM + English, partials live, final
+  fills the field for review — never auto-runs). Windows: typing
+  fallback stated plainly; Go brain whisper-local transcribe endpoint.
+- [x] One-shot screen capture with consent + thumbnail preview:
+  Android MediaProjection, desktop via Go brain /v1/screen
+  (downscale 1280px). Vision planner sends the frame only when the
+  user attached it and the send-screen toggle is ON (default OFF).
+  Continuous streaming, per-app exclusion and private mode: Phase 3
+  (Rust frame change-gate + masking groundwork shipped in v0.2.0).
+- Companion overlay that flies to the target before acting. (Phase 3;
+  v0.2.0 companion card shows mode, step and screen thumbnail.)
+- [x] Secure key storage (OS secure storage via flutter_secure_storage,
+  clear-key button, memory fallback with visible note).
+- Global talk shortcut + menu-bar/tray. (Phase 3; v0.2.0 Ctrl+Space
+  focuses the ask field inside the app.)
+- Esc-twice global stop; touching mouse/keyboard pauses. (Phase 3;
+  v0.2.0 Esc stops run/voice inside the app, stop phrases EN+MM in core.)
 
 ### Phase 3 — Smarter + safer
 

@@ -12,14 +12,15 @@ tells you that before the first send.
 | Dry-run / Guide with a model | Your request text | Your chosen provider |
 | Background / Drive with a model | Your request text; actions execute locally | Your chosen provider (text only) |
 | Ollama (local) | Your request text | Your own machine (`127.0.0.1`) |
-| Phase 2 screen/voice | Frames / audio you consent to, per-app exclusion, private mode | Your chosen provider |
+| Voice (Android/macOS) | Audio to the OS speech service you enabled | Your device OS speech service |
+| Screen attach (v0.2) | One frame, only when you attached it and send-screen is ON | Your chosen provider |
+| Whisper-local transcribe | Audio to 127.0.0.1 only, redirects/proxies refused | Your own machine |
 
 Details:
 
-- **API keys** live in environment variables (Go brain) or app memory
-  only (v0.1.0 app). They are never logged, never sent anywhere except
-  the provider endpoint you configured, and never written to disk by us.
-  Secure OS storage is Phase 2.
+- **API keys** live in environment variables (Go brain) or OS secure
+  storage (app, v0.2.0). They are never logged and never sent anywhere
+  except the provider endpoint you configured.
 - **Step logs** stay on your device. They contain action summaries and
   timestamps, not passwords (password steps are refused before logging
   any secret).
