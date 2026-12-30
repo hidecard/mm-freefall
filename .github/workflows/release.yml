@@ -164,6 +164,7 @@ jobs:
 
           ### In this release
           - Modes: Dry-run (default), Guide, Background, Drive — consent before acting
+          - Voice push-to-talk (Android/macOS, Burmese + English), screen attach with consent + preview, secure key storage
           - Instant commands in English + Burmese, no model and no key
           - Offline Demo planner; optional OpenAI-compatible / Ollama planner
           - Safety gate: send/delete/pay/submit need confirmation, passwords always refused
@@ -171,10 +172,11 @@ jobs:
           - Android AccessibilityService executor (enable it in Android Settings)
           - Zepa `.zp` rule packs: instant commands, safety policy, per-app notes
 
-          ### Honest limits (v0.1.0)
-          - Voice recognition and continuous screen streaming are Phase 2;
-            typing + instant commands + Demo/model planning work now.
-          - App API key is memory-only; Go brain reads keys from environment variables.
+          ### Honest limits
+          - Voice: Android + macOS native recognizers; Windows typing or
+            whisper-local via the brain. Screen is one-shot attach with
+            consent + preview, not continuous streaming.
+          - API key in OS secure storage (app) / environment variables (brain).
           - Builds are unsigned. See docs/PLATFORMS.md for first-open steps and permissions.
 
           Inspired by the open-source Freefall project (MIT); original implementation.
