@@ -22,6 +22,8 @@ an action after the gate approves it and the mode allows it.
 | `mode` | `DryRun` / `Guide` / `Background` / `Drive`, `can_execute()`, `allows(risk, confirmed)` |
 | `decider` | `is_risky`, `looks_done`, `is_for_me` heuristics (documented, biased to asking) |
 | `timing` | Six clocks per step (observation/transport/inference/dispatch/app/feedback), median/p95 summary |
+| `frame` | Screen-frame change gate: 32×18 luminance signature + FNV hash, changed ratio, threshold/min-interval `ChangeGate`, exclusion-rect masking (pure, never captures) |
+| `transcript` | Partial/final `TranscriptBuffer`, wake/stop phrases EN + MM, complete-request + start-planning heuristics |
 
 ## Action protocol
 
@@ -40,6 +42,7 @@ executors map it to Ctrl on Windows/Linux/Android.
 | `open Calculator` | Open an app by name |
 | `wait 500` | Wait milliseconds (`wait 2s` also parses) |
 | `say Done` | Speak/show text |
+| `screenshot` | Capture the screen to show/send (new in 0.2; additive line, older parsers reject it as unknown). Gate always CONFIRMs |
 
 The parser is tolerant (verb case, extra spaces, `click 640,360`,
 quoted text) and rejects unknown/malformed lines with a reason —
@@ -54,10 +57,12 @@ it never guesses.
 3. Secret-shaped typed text (`password is …`, `otp is …`, API key,
    16-digit card number) → **REFUSE**; merely mentioning a password
    → **CONFIRM**.
-4. Send / delete / pay / submit / transfer / purchase … wording
+4. `screenshot` → **CONFIRM**, always: capturing the screen to
+   show or send can include anything on it.
+5. Send / delete / pay / submit / transfer / purchase … wording
    (English whole-word, plus Burmese: ဖျက်, ငွေလွှဲ, ပေးပို့ …) on a
    click/press/type/drag → **CONFIRM** with the user first.
-5. Otherwise **SAFE**. `say`/`wait`/`scroll`/`open` are not blocked
+6. Otherwise **SAFE**. `say`/`wait`/`scroll`/`open` are not blocked
    by context wording alone.
 
 Modes: `dry-run` (default) and `guide` never execute; `background`
@@ -65,13 +70,14 @@ and `drive` execute safe steps, stop for CONFIRM, and can never
 perform REFUSE — even if the user confirms.
 
 Honest limit: the gate reads wording. An icon-only button with no
-label can slip past rule 4, which is why modes + confirmation are
+label can slip past rule 5, which is why modes + confirmation are
 the real control and the gate is a seatbelt, not a proof.
 
 ## Instant commands (examples)
 
 `scroll down` · `အောက်ဆင်း` · `next tab` · `zoom in` · `ချဲ့ပါ` ·
 `press cmd+t` · `type <text>` · `open <app>` · `<app> ဖွင့်` ·
+`take a screenshot` · `screenshot ရိုက်ပါ` ·
 `go back` · `နောက်ပြန်` · `go home` · `အိမ်ပြန်` · `again` /
 `နောက်တစ်ခါ` and `a little more/less` (need the previous action).
 Anything else returns `None` and falls through to a planner.
@@ -82,12 +88,56 @@ Anything else returns `None` and falls through to a planner.
 cargo run -- demo "scroll down"     # instant plan + gate verdicts
 cargo run -- demo "အောက်ဆင်း"
 printf 'click 640 360\ntype hello\n' | cargo run -- parse
-cargo run -- doctor                 # version, platform, mode defaults
+cargo run -- doctor                 # version, platform, modules, mode defaults
+cargo run -- frame-demo             # change-gate decisions on synthetic frames (no capture)
 cargo run -- --help
 ```
 
 `demo`/`parse` judge against assumed 1920×1080 bounds and print
 the verdict in English and Burmese. Nothing is executed.
+
+## Frame change gate (Phase 2 screen sharing)
+
+Only changed frames should ever reach a planner. `frame` reduces a
+raw RGBA/gray frame to a `FrameSignature` — a 32×18 grid of
+average-luminance cells plus an FNV-1a hash — and `ChangeGate`
+decides per frame: `SEND`, `SKIP_UNCHANGED` (changed-cell fraction
+at or below the threshold, default 2.0% of 576 cells; a cell counts
+as changed when its luminance moves by more than 16/255), or
+`SKIP_TOO_SOON` (changed, but the last send was under the minimum
+interval ago, default 750ms). Skipped frames never replace the
+remembered signature, so a too-soon change still sends after the
+interval and slow drift accumulates until it crosses the
+threshold. Every decision carries a plain reason in English and
+Burmese.
+
+Masking: `signature.masked(&[MaskRect])` zeroes every cell fully
+inside an excluded rectangle (private app, password manager)
+before hashing/comparing, so changes there neither trigger a send
+nor leak into the hash. Partly-covered cells keep their coarse
+luminance — pad exclusion rectangles outward by a cell. Masking
+only affects the signature; whoever sends the real frame must
+blank the same rectangles in the pixels. This module never
+captures anything.
+
+## Transcript logic (Phase 2 voice)
+
+`transcript` holds one utterance: partials replace each other as
+the recogniser revises, `commit_final` stores the final text.
+`contains_stop` / `stop_phrase` match stop phrases EN ("stop",
+"cancel that", "never mind", "halt" — whole words; bare "cancel"
+stays the Escape instant command; "don't stop" is not a stop) and
+MM (ရပ်ပါ, ရပ်လိုက်, တော်ပြီ, မလုပ်နဲ့ — substrings).
+`strip_wake_phrase` removes the wake phrase and tidies the rest.
+
+`is_complete_request` is a documented heuristic (stop phrase,
+known instant command, terminal punctuation, Burmese sentence-final
+ending, or verb-first English of 4+ words without a dangling
+ending). `should_start_planning(partial, stable_ms)` uses it for
+start-while-talking: stop phrases act immediately, a
+complete-looking partial needs 400ms of stability, any other
+partial needs a 1500ms pause. This is speculative planning only —
+execution still needs the final transcript, the gate, and the mode.
 
 ## Build & test
 
