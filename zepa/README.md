@@ -1,0 +1,60 @@
+# Mm Freefall — Zepa packs
+
+The agent's rules in Zepa (`.zp`), where a human can read, diff and
+discuss them. These packs mirror the Rust core in `../core/rust/`;
+the Rust gate is what actually runs before any executor acts, and
+the Go brain / Flutter UI follow the same lists. When a phrase or
+risky word changes, change it in every surface in the same pass.
+
+| Pack | What it is |
+| --- | --- |
+| `instant-commands.zp` | Instant commands EN + MM → action lines, with a `lookup()` and patterns for payload commands (`type <text>`, `<app> ဖွင့်`, …) |
+| `safety-policy.zp` | Risky/password/secret word lists, a wording-only verdict (`safe`/`confirm`/`refuse`), and the policy printed in EN + MM |
+| `app-notes.example.zp` | Per-app notes example (Mail sign-off style, draft-before-send, …). Copy to `app-notes.zp` and edit. Notes guide style only — they can never override the safety policy |
+
+## Run
+
+With a Zepa binary:
+
+```sh
+zepa run instant-commands.zp
+zepa run safety-policy.zp
+zepa run app-notes.example.zp
+```
+
+Each pack prints its contents and runs `assert` self-checks first,
+so a broken edit fails loudly instead of printing wrong rules.
+
+## How the surfaces use the same rules
+
+- **Rust core** (`../core/rust/`): the executable truth — grammar,
+  gate (with screen bounds and whole-word English matching), modes,
+  decider, timing. Its tests pin the behaviour.
+- **Go brain** (`../brain/go/`): planner/executor on desktop; speaks
+  the same one-action-per-line protocol and must pass every line
+  through the gate rules before performing it.
+- **Flutter app** (repo root): voice/UI; shows gate reasons in
+  English/Burmese and collects the confirmation CONFIRM needs.
+- **These packs**: the readable reference. One known simplification:
+  `safety-policy.zp` matches substrings for readability, while the
+  Rust gate matches English risky words whole (so "sender" is safe
+  in Rust). Bounds checking and card-number detection also live
+  only in Rust.
+
+## Verification status (honest)
+
+- Syntax was matched to real examples in the workspace
+  (`zepa-examples-a8/examples/word-frequency`, `password-strength`;
+  `zap-samples/examples/todo-cli`): `#` comments, `fn name(args):`
+  with indented bodies, `let`, `say`, `for x in list:`, `if/else:`,
+  `append`, `len`, `contains(haystack, needle)`, `lower`, `str`,
+  `join`, maps/lists, `assert(cond, message)`. No syntax was
+  invented beyond those examples.
+- No native `zepa` binary is installed in this VM, so the packs
+  were **run and verified through the Zepa Studio WASM build**
+  (`zepa-studio/wasm/pkg`, reporting `zepa-wasm 0.1.0
+  (zepa-native 2.12.0)`) under Node on 2026-12-30: all three packs
+  ran with `error: null`, asserts passed, and printed output was
+  checked line by line. Re-run with a native `zepa run` when one
+  is available; behaviour differences, if any, would most likely
+  come from the newer native version, not the pack contents.

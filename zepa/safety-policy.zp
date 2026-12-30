@@ -1,0 +1,69 @@
+# Mm Freefall — safety policy pack.
+#
+# The gate rules in readable Zepa, mirroring core/rust/src/gate.rs.
+# The Rust gate is the one that runs before any executor acts; this
+# pack is the same policy where a human can read, diff and discuss
+# it. Keep the word lists in sync across Rust, Go and here.
+#
+# Run:  zepa run safety-policy.zp
+
+# Wording that makes a click/press/type need user confirmation.
+fn risky_words():
+    return ["send", "delete", "pay", "payment", "submit", "transfer",
+        "purchase", "buy", "checkout", "erase", "destroy", "withdraw",
+        "deposit", "confirm order", "place order", "pay now",
+        "send money", "ဖျက်", "ငွေပေး", "ငွေလွှဲ", "ပေးပို့", "ဝယ်ယူ", "အတည်ပြု"]
+
+# Context that means "a secret is being entered here".
+fn password_words():
+    return ["password", "passcode", "pin field", "enter pin",
+        "otp field", "စကားဝှက်", "ပင်နံပါတ်"]
+
+# Text shapes that carry a secret value; never typed, never spoken.
+fn secret_patterns():
+    return ["password is", "password:", "my password", "passcode is",
+        "otp is", "pin is", "api key", "secret key", "private key"]
+
+fn matches_any(text, words):
+    let lowered = lower(text)
+    for word in words:
+        if contains(lowered, lower(word)):
+            return word
+    return ""
+
+# Wording-only verdict for a step description or button label.
+# Note: this pack matches substrings for readability; the Rust gate
+# matches English words whole, so "sender" is safe there.
+fn wording_verdict(text):
+    if len(matches_any(text, password_words())) > 0:
+        return "refuse"
+    if len(matches_any(text, secret_patterns())) > 0:
+        return "refuse"
+    if len(matches_any(text, risky_words())) > 0:
+        return "confirm"
+    return "safe"
+
+fn policy_lines():
+    let lines = []
+    lines = append(lines, "Mm Freefall safety policy")
+    lines = append(lines, "1. Password/PIN entry: REFUSE always. The user types secrets; the agent never does.")
+    lines = append(lines, "   စကားဝှက်ကို ကိုယ်တိုင်သာ ရိုက်ထည့်ပါ။")
+    lines = append(lines, "2. Secret-shaped text (password is..., otp is..., api key, card number): REFUSE to type or say it.")
+    lines = append(lines, "3. Coordinates outside the screen: REFUSE (the planner is looking at the wrong screen).")
+    lines = append(lines, "4. Send/delete/pay/submit/transfer wording on a click, press or type: CONFIRM with the user first.")
+    lines = append(lines, "   ဒီလုပ်ဆောင်ချက်က အရေးကြီးနိုင်ပါတယ်၊ မလုပ်ခင် အတည်ပြုပေးပါ။")
+    lines = append(lines, "5. Modes: dry-run and guide never execute; background and drive still obey 1-4.")
+    lines = append(lines, "6. Everything else: SAFE.")
+    lines = append(lines, "risky words (" + str(len(risky_words())) + "): " + join(risky_words(), ", "))
+    return lines
+
+assert(wording_verdict("Send button") == "confirm", "send confirms")
+assert(wording_verdict("Pay now") == "confirm", "pay confirms")
+assert(wording_verdict("ဖျက်ပစ်ရန်") == "confirm", "burmese delete confirms")
+assert(wording_verdict("Password field") == "refuse", "password refuses")
+assert(wording_verdict("password is hunter2") == "refuse", "secret refuses")
+assert(wording_verdict("Settings") == "safe", "ordinary screen is safe")
+
+for line in policy_lines():
+    say line
+say "verdict demo: 'Delete account' -> " + wording_verdict("Delete account")

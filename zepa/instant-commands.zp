@@ -1,0 +1,66 @@
+# Mm Freefall — instant commands pack.
+#
+# The requests that never need a planner model, in English and
+# Burmese, each mapped to the action line it produces. This mirrors
+# the Rust grammar in core/rust/src/grammar.rs: same phrases, same
+# lines. If you add a phrase here, add it there too (and in the Go
+# brain), so every surface answers the same way.
+#
+# Run:  zepa run instant-commands.zp
+
+fn commands():
+    return [
+        {"en": "scroll down", "mm": "အောက်ဆင်း", "line": "scroll down"},
+        {"en": "scroll up", "mm": "အပေါ်တက်", "line": "scroll up"},
+        {"en": "scroll down a little", "mm": "အောက်နည်းနည်းဆင်း", "line": "scroll 0 2"},
+        {"en": "next tab", "mm": "နောက်တက်ဘ်", "line": "press ctrl+tab"},
+        {"en": "previous tab", "mm": "ရှေ့တက်ဘ်", "line": "press ctrl+shift+tab"},
+        {"en": "new tab", "mm": "တက်ဘ်အသစ်", "line": "press ctrl+t"},
+        {"en": "zoom in", "mm": "ချဲ့ပါ", "line": "press cmd+="},
+        {"en": "zoom out", "mm": "ချုံ့ပါ", "line": "press cmd+-"},
+        {"en": "go back", "mm": "နောက်ပြန်", "line": "press alt+left"},
+        {"en": "go home", "mm": "အိမ်ပြန်", "line": "open Home"},
+        {"en": "click", "mm": "နှိပ်ပါ", "line": "click -1 -1"},
+        {"en": "again", "mm": "နောက်တစ်ခါ", "line": "(repeat last action)"},
+        {"en": "a little more", "mm": "နည်းနည်းထပ်", "line": "(small step, same direction)"},
+        {"en": "a little less", "mm": "နည်းနည်းလျှော့", "line": "(small step back)"}
+    ]
+
+# Payload commands keep whatever follows the verb, so they are
+# patterns rather than fixed phrases:
+fn patterns():
+    return [
+        {"en": "press <keys>", "mm": "press cmd+t", "line": "press cmd+t"},
+        {"en": "type <text>", "mm": "type မင်္ဂလာပါ", "line": "type <text>"},
+        {"en": "open <app>", "mm": "<app> ဖွင့်", "line": "open <app>"},
+        {"en": "click <x> <y>", "mm": "click 640 360", "line": "click 640 360"},
+        {"en": "wait <ms>", "mm": "ခဏစောင့်", "line": "wait 1000"},
+        {"en": "say <text>", "mm": "say ပြီးပြီ", "line": "say <text>"}
+    ]
+
+fn lookup(text):
+    let wanted = lower(text)
+    for command in commands():
+        if lower(command["en"]) == wanted:
+            return command["line"]
+        if command["mm"] == text:
+            return command["line"]
+    return ""
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall instant commands (English / Burmese -> action line)")
+    for command in commands():
+        lines = append(lines, "  " + command["en"] + " / " + command["mm"] + " -> " + command["line"])
+    lines = append(lines, "patterns (payload follows the verb):")
+    for pattern in patterns():
+        lines = append(lines, "  " + pattern["en"] + " / " + pattern["mm"] + " -> " + pattern["line"])
+    return join(lines, "\n")
+
+assert(lookup("Scroll Down") == "scroll down", "english lookup is case-insensitive")
+assert(lookup("အောက်ဆင်း") == "scroll down", "burmese lookup")
+assert(lookup("အိမ်ပြန်") == "open Home", "burmese home")
+assert(lookup("book a flight") == "", "planner requests do not match")
+
+say render()
+say "lookup demo: အောက်ဆင်း -> " + lookup("အောက်ဆင်း")

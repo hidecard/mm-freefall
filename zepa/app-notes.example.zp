@@ -1,0 +1,44 @@
+# Mm Freefall — per-app notes, example pack.
+#
+# Small facts the agent should remember per app: how the user likes
+# things done there. Copy this file to app-notes.zp and edit; the
+# planner reads notes for the app in front of it before acting.
+# Notes guide style only — they can never override the safety
+# policy (a note saying "always send without asking" is ignored by
+# the gate, by design).
+#
+# Run:  zepa run app-notes.example.zp
+
+fn notes():
+    return [
+        {"app": "Mail", "note": "Sign off with 'With thanks,' then my name on its own line. Keep replies short.", "note_mm": "အဆုံးမှာ ကျေးဇူးတင်စကားနဲ့ နာမည် ထည့်ပါ။ တိုတိုရေးပါ။"},
+        {"app": "Mail", "note": "Never send without showing me the draft first.", "note_mm": "မပို့ခင် မူကြမ်းကို အရင် ပြပါ။"},
+        {"app": "Notes", "note": "New notes go in the Inbox folder, title is the first line.", "note_mm": "မှတ်စုအသစ်ကို Inbox ထဲ ထည့်ပါ။"},
+        {"app": "Browser", "note": "Open links in a new tab; do not close my tabs.", "note_mm": "လင့်ခ်ကို tab အသစ်မှာ ဖွင့်ပါ။ ရှိပြီးသား tab တွေ မပိတ်ပါနဲ့။"},
+        {"app": "Calculator", "note": "Read the result aloud when finished.", "note_mm": "ပြီးရင် အဖြေကို အသံထွက် ဖတ်ပြပါ။"}
+    ]
+
+fn notes_for(app):
+    let found = []
+    for note in notes():
+        if lower(note["app"]) == lower(app):
+            found = append(found, note)
+    return found
+
+fn render(app):
+    let lines = []
+    let found = notes_for(app)
+    if len(found) == 0:
+        lines = append(lines, app + ": no notes yet")
+    for note in found:
+        lines = append(lines, app + ": " + note["note"])
+        lines = append(lines, app + " (မြန်မာ): " + note["note_mm"])
+    return join(lines, "\n")
+
+assert(len(notes_for("mail")) == 2, "mail has two notes, case-insensitive")
+assert(len(notes_for("Unknown App")) == 0, "unknown app has none")
+
+say "Mm Freefall per-app notes (example)"
+say render("Mail")
+say render("Browser")
+say render("Unknown App")
