@@ -86,3 +86,52 @@ fn timing_summary_across_a_run() {
     assert_eq!(summary.inference.p95_ms, 900);
     assert_eq!(summary.total.median_ms, 310.0);
 }
+
+#[test]
+fn screenshot_request_confirms_before_capture() {
+    use mm_freefall_core::transcript::{contains_stop, strip_wake_phrase, TranscriptBuffer};
+
+    // Voice: wake phrase stripped, partial completes, instant plan,
+    // gate confirms the capture even in Drive mode until approved.
+    let mut buf = TranscriptBuffer::new();
+    buf.push_partial(&strip_wake_phrase(
+        "Freefall, take a screenshot",
+        "freefall",
+    ));
+    assert!(buf.should_start_planning(400));
+    let heard = strip_wake_phrase(buf.commit_final("Freefall, take a screenshot"), "freefall");
+    let plan = parse_request(&heard).expect("screenshot is instant");
+    assert_eq!(plan, vec![Action::Screenshot]);
+    assert_eq!(plan[0].to_line(), "screenshot");
+    let decision = classify(&plan[0], &heard, Some(ScreenBounds::new(1920, 1080)));
+    assert_eq!(decision.risk, Risk::Confirm);
+    assert!(!Mode::Drive.allows(decision.risk, false));
+    assert!(Mode::Drive.allows(decision.risk, true));
+    assert!(contains_stop("တော်ပြီ"));
+}
+
+#[test]
+fn frame_gate_decides_what_reaches_the_planner() {
+    use mm_freefall_core::frame::{ChangeGate, FrameDecision, FrameSignature, MaskRect};
+
+    let (w, h) = (320u32, 180u32);
+    let base = vec![80u8; (w * h) as usize];
+    let mut changed = base.clone();
+    for px in changed.iter_mut().skip((w * h / 2) as usize) {
+        *px = 230;
+    }
+    let mask = [MaskRect::new(w / 2, 0, w / 2, h)];
+    let mut gate = ChangeGate::default();
+    let first = FrameSignature::from_gray(&base, w, h)
+        .unwrap()
+        .masked(&mask);
+    assert_eq!(gate.decide(0, &first).decision, FrameDecision::Send);
+    assert_eq!(
+        gate.decide(2_000, &first).decision,
+        FrameDecision::SkipUnchanged
+    );
+    let next = FrameSignature::from_gray(&changed, w, h)
+        .unwrap()
+        .masked(&mask);
+    assert_eq!(gate.decide(4_000, &next).decision, FrameDecision::Send);
+}
