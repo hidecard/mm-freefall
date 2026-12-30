@@ -1,0 +1,190 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+      include_macos:
+        description: "Include macOS build (uncheck only if macOS runners unavailable)"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.7
+          cache: true
+      - run: flutter config --jdk-dir="$JAVA_HOME"
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk mm-freefall-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: mm-freefall-android.apk
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.7
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath mm-freefall-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: mm-freefall-windows.zip
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS
+    if: ${{ inputs.include_macos }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.7
+          cache: true
+      - run: flutter pub get
+      - name: Repair CocoaPods on runner
+        run: |
+          sudo gem uninstall cocoapods -a -x || true
+          sudo gem install cocoapods --no-document
+      - run: flutter build macos --release
+      - name: Zip the app
+        run: |
+          APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
+          echo "App: $APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" mm-freefall-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: mm-freefall-macos.zip
+          if-no-files-found: error
+
+  build-brain-core:
+    name: Build Go brain + Rust core (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux
+          - os: windows-2022
+            label: windows
+          - os: macos-15
+            label: macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Go brain
+        working-directory: brain/go
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist-tools"
+          EXT=""
+          if [ "${{ matrix.label }}" = "windows" ]; then EXT=".exe"; fi
+          go build -o "$GITHUB_WORKSPACE/dist-tools/mm-freefall-brain-${{ matrix.label }}$EXT" ./cmd/mm-freefall-brain
+      - name: Build Rust core
+        working-directory: core/rust
+        shell: bash
+        run: |
+          cargo build --release
+          EXT=""
+          if [ "${{ matrix.label }}" = "windows" ]; then EXT=".exe"; fi
+          cp "target/release/mm-freefall-core$EXT" "$GITHUB_WORKSPACE/dist-tools/mm-freefall-core-${{ matrix.label }}$EXT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-tools-${{ matrix.label }}
+          path: dist-tools/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [build-android, build-windows, build-macos, build-brain-core]
+    if: ${{ always() && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-brain-core.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INCLUDE_MACOS: ${{ inputs.include_macos }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+          cd ..
+          cat > notes.md <<'EOF'
+          ## Mm Freefall ${{ inputs.version }}
+
+          Talk, it clicks. Voice + screen agent for **macOS, Windows and Android**,
+          built with **Flutter + Go + Rust + Zepa**. Any model — or no model:
+          instant commands and the Demo planner work offline with no key.
+          Dry-run first, safety gate always.
+
+          ### Downloads
+          - `mm-freefall-android.apk` — Android app (debug-signed; allow unknown sources)
+          - `mm-freefall-windows.zip` — Windows app (unsigned; SmartScreen: More info → Run anyway)
+          - `mm-freefall-macos.zip` — macOS app (unsigned; right-click → Open first time)
+          - `mm-freefall-brain-*` — Go brain CLI/server for desktop execution
+          - `mm-freefall-core-*` — Rust core CLI (gate/grammar demo, parse, doctor)
+          - `SHA256SUMS` — verify every download: `sha256sum -c --ignore-missing SHA256SUMS`
+
+          ### In this release
+          - Modes: Dry-run (default), Guide, Background, Drive — consent before acting
+          - Instant commands in English + Burmese, no model and no key
+          - Offline Demo planner; optional OpenAI-compatible / Ollama planner
+          - Safety gate: send/delete/pay/submit need confirmation, passwords always refused
+          - Desktop executor via Go brain (macOS Accessibility, Windows user32/SendKeys)
+          - Android AccessibilityService executor (enable it in Android Settings)
+          - Zepa `.zp` rule packs: instant commands, safety policy, per-app notes
+
+          ### Honest limits (v0.1.0)
+          - Voice recognition and continuous screen streaming are Phase 2;
+            typing + instant commands + Demo/model planning work now.
+          - App API key is memory-only; Go brain reads keys from environment variables.
+          - Builds are unsigned. See docs/PLATFORMS.md for first-open steps and permissions.
+
+          Inspired by the open-source Freefall project (MIT); original implementation.
+          EOF
+          if [ "$INCLUDE_MACOS" != "true" ]; then
+            echo "" >> notes.md
+            echo "- macOS app build will be added later (runner unavailable at publish time). Android + Windows included." >> notes.md
+          fi
+          gh release create "${{ inputs.version }}" dist/* \
+            --repo "${{ github.repository }}" \
+            --title "Mm Freefall ${{ inputs.version }}" \
+            --notes-file notes.md \
+            --latest
