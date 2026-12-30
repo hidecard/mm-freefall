@@ -9,27 +9,28 @@ package brain
 import "fmt"
 
 // Version is the brain release version, reported by /health and `version`.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // ActionKind names one thing the executor can do.
 type ActionKind string
 
 const (
-	ActionClick   ActionKind = "click"
-	ActionType    ActionKind = "type"
-	ActionPress   ActionKind = "press"
-	ActionScroll  ActionKind = "scroll"
-	ActionDrag    ActionKind = "drag"
-	ActionOpenApp ActionKind = "open_app"
-	ActionWait    ActionKind = "wait"
-	ActionSay     ActionKind = "say"
+	ActionClick      ActionKind = "click"
+	ActionType       ActionKind = "type"
+	ActionPress      ActionKind = "press"
+	ActionScroll     ActionKind = "scroll"
+	ActionDrag       ActionKind = "drag"
+	ActionOpenApp    ActionKind = "open_app"
+	ActionWait       ActionKind = "wait"
+	ActionSay        ActionKind = "say"
+	ActionScreenshot ActionKind = "screenshot"
 )
 
 // Valid reports whether k is a known action kind.
 func (k ActionKind) Valid() bool {
 	switch k {
 	case ActionClick, ActionType, ActionPress, ActionScroll,
-		ActionDrag, ActionOpenApp, ActionWait, ActionSay:
+		ActionDrag, ActionOpenApp, ActionWait, ActionSay, ActionScreenshot:
 		return true
 	}
 	return false

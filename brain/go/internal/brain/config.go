@@ -50,6 +50,11 @@ type Config struct {
 	Model    string   `json:"model"`
 	BaseURL  string   `json:"base_url"`
 
+	// WhisperURL is the loopback whisper server POST /v1/transcribe
+	// forwards audio to (see transcribe.go). It is validated as
+	// literal loopback before every use, so it is safe to show.
+	WhisperURL string `json:"whisper_url,omitempty"`
+
 	// APIKey is deliberately excluded from JSON so a Config can never
 	// leak its key into a response or a log line by accident.
 	APIKey string `json:"-"`
@@ -126,6 +131,12 @@ func ResolveConfig(cfg Config, getenv func(string) string) (Config, error) {
 		// unless the user set them, so doctor output stays honest.
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.WhisperURL == "" {
+		cfg.WhisperURL = strings.TrimSpace(getenv(WhisperURLEnv))
+	}
+	if cfg.WhisperURL == "" {
+		cfg.WhisperURL = DefaultWhisperURL
+	}
 	return cfg, nil
 }
 

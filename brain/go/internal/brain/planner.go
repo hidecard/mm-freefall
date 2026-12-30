@@ -3,8 +3,10 @@ package brain
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"io"
 	"net/http"
 	"strconv"
@@ -71,6 +73,8 @@ func ParseCommandLines(output string) Plan {
 				err = fmt.Errorf("scroll direction %q", rest)
 			}
 			a = Action{Kind: ActionScroll, Text: dir}
+		case "SCREENSHOT":
+			a = Action{Kind: ActionScreenshot}
 		case "OPEN":
 			a = Action{Kind: ActionOpenApp, App: rest}
 		case "WAIT":
@@ -156,10 +160,37 @@ func DemoPlan(text string) Plan {
 	return p
 }
 
+// MaxScreenImageBytes caps a screenshot attached to a plan request
+// (decoded PNG bytes). /v1/screen already downscales to 1280 wide,
+// so a real capture is normally far below this.
+const MaxScreenImageBytes = 5 << 20
+
+// ValidateScreenImage checks a base64 PNG attached to a plan request:
+// valid base64, within the size cap, and actually a PNG. The image
+// itself is never echoed in an error or a log.
+func ValidateScreenImage(screenPNGBase64 string) error {
+	if len(screenPNGBase64) > base64.StdEncoding.EncodedLen(MaxScreenImageBytes)+1024 {
+		return fmt.Errorf("screen_png_base64 is too large: one screenshot is capped at %d MB", MaxScreenImageBytes>>20)
+	}
+	data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(screenPNGBase64))
+	if err != nil {
+		return fmt.Errorf("screen_png_base64 is not valid base64")
+	}
+	if len(data) > MaxScreenImageBytes {
+		return fmt.Errorf("screen_png_base64 is too large: one screenshot is capped at %d MB", MaxScreenImageBytes>>20)
+	}
+	if _, err := png.DecodeConfig(bytes.NewReader(data)); err != nil {
+		return fmt.Errorf("screen_png_base64 is not a PNG image")
+	}
+	return nil
+}
+
 // Planner turns a request into a plan. screen is an optional short
-// description of what is on screen, supplied by the app when it has one.
+// description of what is on screen, and screenPNGBase64 an optional
+// screenshot (already consent-gated by /v1/screen or the app),
+// supplied by the app when it has them.
 type Planner interface {
-	Plan(ctx context.Context, text, screen string) (Plan, error)
+	Plan(ctx context.Context, text, screen, screenPNGBase64 string) (Plan, error)
 }
 
 // PlannerFor builds the planner for a resolved config.
@@ -172,7 +203,7 @@ func PlannerFor(cfg Config) Planner {
 
 type demoPlanner struct{}
 
-func (demoPlanner) Plan(_ context.Context, text, _ string) (Plan, error) {
+func (demoPlanner) Plan(_ context.Context, text, _, _ string) (Plan, error) {
 	return DemoPlan(text), nil
 }
 
@@ -184,9 +215,23 @@ type openAIPlanner struct {
 	client *http.Client
 }
 
+// chatMessage is one request message. Content is a plain string, or
+// a []chatContentPart when a screenshot is attached (the
+// OpenAI-compatible vision shape, which Ollama's endpoint also
+// accepts for vision models).
 type chatMessage struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"`
+}
+
+type chatContentPart struct {
+	Type     string        `json:"type"` // "text" | "image_url"
+	Text     string        `json:"text,omitempty"`
+	ImageURL *chatImageURL `json:"image_url,omitempty"`
+}
+
+type chatImageURL struct {
+	URL string `json:"url"` // data:image/png;base64,...
 }
 
 type chatRequest struct {
@@ -197,14 +242,17 @@ type chatRequest struct {
 
 type chatResponse struct {
 	Choices []struct {
-		Message chatMessage `json:"message"`
+		Message struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"message"`
 	} `json:"choices"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
-func (p *openAIPlanner) Plan(ctx context.Context, text, screen string) (Plan, error) {
+func (p *openAIPlanner) Plan(ctx context.Context, text, screen, screenPNGBase64 string) (Plan, error) {
 	if p.cfg.Provider == ProviderOpenAICompatible && p.cfg.APIKey == "" {
 		return Plan{}, fmt.Errorf("no API key found: set MM_FREEFALL_API_KEY, OPENAI_API_KEY, or OPENROUTER_API_KEY in the environment, or use --provider demo or ollama")
 	}
@@ -212,11 +260,28 @@ func (p *openAIPlanner) Plan(ctx context.Context, text, screen string) (Plan, er
 	if strings.TrimSpace(screen) != "" {
 		user += "\nScreen description: " + truncate(screen, 4000)
 	}
+	var userContent any = user
+	if strings.TrimSpace(screenPNGBase64) != "" {
+		// The screenshot goes only to the provider the person chose
+		// (hosted openai-compatible, or local Ollama). It is never
+		// logged here; the request log records path and status only.
+		if data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(screenPNGBase64)); err == nil {
+			if cfg, err := png.DecodeConfig(bytes.NewReader(data)); err == nil {
+				user += fmt.Sprintf("\nA screenshot of the current screen is attached (%dx%d). CLICK and DRAG coordinates must be pixel positions inside that image.", cfg.Width, cfg.Height)
+			}
+		}
+		userContent = []chatContentPart{
+			{Type: "text", Text: user},
+			{Type: "image_url", ImageURL: &chatImageURL{
+				URL: "data:image/png;base64," + strings.TrimSpace(screenPNGBase64),
+			}},
+		}
+	}
 	body, err := json.Marshal(chatRequest{
 		Model: p.cfg.Model,
 		Messages: []chatMessage{
 			{Role: "system", Content: systemPrompt},
-			{Role: "user", Content: user},
+			{Role: "user", Content: userContent},
 		},
 		Temperature: 0.2,
 	})
@@ -257,6 +322,10 @@ func (p *openAIPlanner) Plan(ctx context.Context, text, screen string) (Plan, er
 		return Plan{}, fmt.Errorf("planner returned no choices")
 	}
 	plan := ParseCommandLines(decoded.Choices[0].Message.Content)
+	if strings.TrimSpace(screenPNGBase64) != "" {
+		plan.Notes = append(plan.Notes,
+			"screen image was sent to the "+string(p.cfg.Provider)+" planner ("+p.cfg.Model+") for this plan")
+	}
 	plan.annotate(text)
 	return plan, nil
 }

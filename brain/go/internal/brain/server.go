@@ -20,6 +20,9 @@ type Server struct {
 	Cfg      Config
 	Executor Executor
 	Logger   *log.Logger
+	// Capturer takes screenshots for POST /v1/screen. Nil means the
+	// platform capturer; tests inject a fake.
+	Capturer ScreenCapturer
 
 	mu   sync.Mutex
 	last []Action // previous plan, for the instant "again" command
@@ -38,6 +41,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/plan", s.only(http.MethodPost, s.handlePlan))
 	mux.HandleFunc("/v1/decide", s.only(http.MethodPost, s.handleDecide))
 	mux.HandleFunc("/v1/execute", s.only(http.MethodPost, s.handleExecute))
+	mux.HandleFunc("/v1/screen", s.only(http.MethodPost, s.handleScreen))
+	mux.HandleFunc("/v1/transcribe", s.only(http.MethodPost, s.handleTranscribe))
 	return s.logRequests(mux)
 }
 
@@ -92,13 +97,21 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// decodeJSON reads one JSON body with a hard size cap.
+// decodeJSON reads one JSON body with the default 64KB cap.
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	return decodeJSONLimit(w, r, v, 64<<10, "64KB")
+}
+
+// decodeJSONLimit reads one JSON body with a hard size cap. The
+// larger caps exist only for endpoints that carry base64 media
+// (plan screenshots, transcribe audio); the media itself is capped
+// again after decoding.
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64, limitLabel string) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(v); err != nil {
 		writeJSON(w, http.StatusBadRequest,
-			map[string]string{"error": "request body must be valid JSON under 64KB"})
+			map[string]string{"error": "request body must be valid JSON under " + limitLabel})
 		return false
 	}
 	// Reject trailing garbage after the first JSON value.
@@ -128,6 +141,12 @@ type PlanRequest struct {
 	Mode     Mode     `json:"mode,omitempty"`
 	Provider Provider `json:"provider,omitempty"`
 	Screen   string   `json:"screen,omitempty"`
+	// ScreenPNGBase64 is an optional screenshot for vision planning,
+	// normally from POST /v1/screen (consent-gated there). It is
+	// validated, size-capped, never logged, and sent only to the
+	// chosen planner provider. Instant and demo planning ignore it
+	// and say so in the plan notes.
+	ScreenPNGBase64 string `json:"screen_png_base64,omitempty"`
 }
 
 // PlanResponse wraps a plan with the mode it was planned for.
@@ -138,7 +157,8 @@ type PlanResponse struct {
 
 func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 	var req PlanRequest
-	if !decodeJSON(w, r, &req) {
+	// A 5 MB screenshot is ~6.7 MB of base64, plus the request text.
+	if !decodeJSONLimit(w, r, &req, 8<<20, "8MB") {
 		return
 	}
 	req.Text = strings.TrimSpace(req.Text)
@@ -161,6 +181,16 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	if strings.TrimSpace(req.ScreenPNGBase64) != "" {
+		if err := ValidateScreenImage(req.ScreenPNGBase64); err != nil {
+			status := http.StatusBadRequest
+			if strings.Contains(err.Error(), "too large") {
+				status = http.StatusRequestEntityTooLarge
+			}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
+			return
+		}
+	}
 
 	// Instant commands first: no model, no network, no cost.
 	s.mu.Lock()
@@ -170,7 +200,7 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 	if !instant {
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
-		plan, err = PlannerFor(cfg).Plan(ctx, req.Text, req.Screen)
+		plan, err = PlannerFor(cfg).Plan(ctx, req.Text, req.Screen, req.ScreenPNGBase64)
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
@@ -178,6 +208,10 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	if plan.Actions == nil {
 		plan.Actions = []Action{}
+	}
+	if strings.TrimSpace(req.ScreenPNGBase64) != "" && (instant || cfg.Provider == ProviderDemo) {
+		plan.Notes = append(plan.Notes,
+			"screen image was not used: instant and demo planning do not look at images (use the ollama or openai-compatible provider with a vision model)")
 	}
 	plan.annotate(req.Text)
 	for _, a := range plan.Actions {

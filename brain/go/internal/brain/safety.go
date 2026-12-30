@@ -102,6 +102,10 @@ func Classify(a Action, context string) Risk {
 			return RiskMedium
 		}
 		return RiskLow
+	case ActionScreenshot:
+		// Capturing the screen to show or send is sensitive: always
+		// confirm, mirroring the Rust core gate.
+		return RiskHigh
 	case ActionOpenApp:
 		return RiskLow
 	case ActionScroll, ActionWait, ActionSay:

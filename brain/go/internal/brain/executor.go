@@ -1,8 +1,10 @@
 package brain
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image/png"
 	"regexp"
 	"strings"
 	"sync"
@@ -63,6 +65,19 @@ func sharedStep(ctx context.Context, a Action) (detail string, handled bool, err
 		case <-ctx.Done():
 			return "", true, ctx.Err()
 		}
+	case ActionScreenshot:
+		// Gate has already required explicit confirmation. Capture
+		// one frame, report its size, store nothing: the image
+		// itself only ever leaves via a consented /v1/screen or a
+		// vision plan the user asked for.
+		raw, err := captureScreen(ctx)
+		if err != nil {
+			return "", true, err
+		}
+		if cfg, err := png.DecodeConfig(bytes.NewReader(raw)); err == nil {
+			return fmt.Sprintf("screenshot captured %dx%d (not stored)", cfg.Width, cfg.Height), true, nil
+		}
+		return "screenshot captured (not stored)", true, nil
 	case ActionSay:
 		// Speech belongs to the app (it owns the voice); the brain
 		// only confirms the line was part of the plan.

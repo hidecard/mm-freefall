@@ -15,7 +15,18 @@ type DoctorReport struct {
 	KeyPresent  bool     `json:"key_present"`
 	KeyEnvNames []string `json:"key_env_names_present"`
 	Executor    string   `json:"executor_platform"`
-	Hints       []string `json:"permission_hints"`
+	// ScreenCapture reports whether POST /v1/screen can capture on
+	// this platform; ScreenHint explains the permission or limit.
+	// Doctor never captures anything to find out.
+	ScreenCapture bool   `json:"screen_capture_available"`
+	ScreenHint    string `json:"screen_capture_hint"`
+	// WhisperURL is the loopback transcription endpoint and
+	// WhisperReachable whether something is listening there (dial
+	// only, no audio sent). WhisperHint explains how to enable it.
+	WhisperURL       string   `json:"whisper_url"`
+	WhisperReachable bool     `json:"whisper_reachable"`
+	WhisperHint      string   `json:"whisper_hint"`
+	Hints            []string `json:"permission_hints"`
 }
 
 // Doctor builds the report for a resolved config and executor.
@@ -28,17 +39,28 @@ func Doctor(cfg Config, executor Executor) DoctorReport {
 	if executor != nil {
 		platform = executor.Platform()
 	}
+	screenAvailable, screenHint := screenCaptureStatus()
+	whisperURL := cfg.WhisperURL
+	if whisperURL == "" {
+		whisperURL = DefaultWhisperURL
+	}
+	whisperOK, whisperHint := whisperReachable(whisperURL)
 	return DoctorReport{
-		Service:     "mm-freefall-brain",
-		Version:     Version,
-		Addr:        cfg.Addr,
-		Provider:    cfg.Provider,
-		Model:       cfg.Model,
-		BaseURL:     cfg.BaseURL,
-		KeyPresent:  cfg.APIKey != "",
-		KeyEnvNames: names,
-		Executor:    platform,
-		Hints:       PermissionHints(runtime.GOOS, cfg),
+		Service:          "mm-freefall-brain",
+		Version:          Version,
+		Addr:             cfg.Addr,
+		Provider:         cfg.Provider,
+		Model:            cfg.Model,
+		BaseURL:          cfg.BaseURL,
+		KeyPresent:       cfg.APIKey != "",
+		KeyEnvNames:      names,
+		Executor:         platform,
+		ScreenCapture:    screenAvailable,
+		ScreenHint:       screenHint,
+		WhisperURL:       whisperURL,
+		WhisperReachable: whisperOK,
+		WhisperHint:      whisperHint,
+		Hints:            PermissionHints(runtime.GOOS, cfg),
 	}
 }
 
@@ -50,7 +72,7 @@ func PermissionHints(goos string, cfg Config) []string {
 	case "darwin":
 		hints = append(hints,
 			"macOS: give Accessibility permission to the terminal or app running the brain (System Settings > Privacy & Security > Accessibility), or clicks and typing will be silently dropped.",
-			"macOS: screen reading, when the app uses it, also needs Screen Recording permission for that same app.",
+			"macOS: POST /v1/screen also needs Screen Recording permission for that same app (System Settings > Privacy & Security > Screen Recording), and only captures with \"consent\": true per request.",
 		)
 	case "windows":
 		hints = append(hints,
