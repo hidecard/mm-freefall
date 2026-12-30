@@ -1,19 +1,62 @@
 package net.arkaryan.mm_freefall
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.DisplayMetrics
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 
 /**
- * Hosts two small method channels:
+ * Hosts three small platform channels:
  *  - "mm_freefall/accessibility": click / swipe / scroll / global actions
  *    through [MmAccessibilityService] (only when the user enabled it).
- *  - "mm_freefall/voice": push-to-talk contract. Recognition is not wired
- *    yet in v0.1.0, so it honestly reports NOT_WIRED and the Dart side
- *    falls back to typing. No transcription is faked.
+ *  - "mm_freefall/voice" + "mm_freefall/voice_events": push-to-talk with
+ *    the system [SpeechRecognizer] (v0.2.0). Partial/final transcripts and
+ *    plain errors are streamed to Dart; nothing is faked when no
+ *    recognizer is available. Depending on the device, Android's speech
+ *    service may process the audio off-device — the Dart UI says so.
+ *  - "mm_freefall/screen": one-shot screen capture (v0.2.0). Shows the
+ *    system MediaProjection consent dialog, grabs exactly one frame via
+ *    VirtualDisplay/ImageReader, returns PNG bytes, and tears everything
+ *    down. No continuous streaming, nothing captured in the background.
  */
 class MainActivity : FlutterActivity() {
+
+    // Voice state.
+    private var voiceEvents: EventChannel.EventSink? = null
+    private var recognizer: SpeechRecognizer? = null
+    private var pendingVoiceResult: MethodChannel.Result? = null
+    private var pendingVoiceLocale: String = "en-US"
+
+    // Screen-capture state (one capture at a time).
+    private var pendingScreenResult: MethodChannel.Result? = null
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -71,18 +114,479 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        EventChannel(messenger, "mm_freefall/voice_events")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    voiceEvents = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    voiceEvents = null
+                }
+            })
+
         MethodChannel(messenger, "mm_freefall/voice")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "isAvailable" -> result.success(false)
-                    "startListening" -> result.error(
-                        "NOT_WIRED",
-                        "Voice input is not wired on this platform yet — type instead.",
-                        null,
+                    "isAvailable" -> result.success(
+                        SpeechRecognizer.isRecognitionAvailable(this),
                     )
+                    "start" -> {
+                        val locale = call.argument<String>("locale") ?: "en-US"
+                        startVoice(locale, result)
+                    }
+                    "stop" -> {
+                        stopVoice()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(messenger, "mm_freefall/screen")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "capture" -> startScreenCapture(result)
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    // ---------------------------------------------------------------- voice
+
+    private fun startVoice(locale: String, result: MethodChannel.Result) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            result.error(
+                "UNAVAILABLE",
+                "No speech recognizer is available on this device — type instead.",
+                null,
+            )
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            // Ask once; onRequestPermissionsResult starts or reports back.
+            pendingVoiceResult = result
+            pendingVoiceLocale = locale
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                REQUEST_RECORD_AUDIO,
+            )
+            return
+        }
+        beginRecognition(locale, result)
+    }
+
+    private fun beginRecognition(locale: String, result: MethodChannel.Result) {
+        stopVoice()
+        val speech = SpeechRecognizer.createSpeechRecognizer(this)
+        recognizer = speech
+        speech.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                sendVoiceEvent("started")
+            }
+
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+
+            override fun onError(error: Int) {
+                sendVoiceEvent(
+                    "error",
+                    code = voiceErrorCode(error),
+                    message = voiceErrorMessage(error),
+                )
+                destroyRecognizer()
+            }
+
+            override fun onResults(results: Bundle?) {
+                val text = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                sendVoiceEvent("final", text = text)
+                destroyRecognizer()
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val text = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                if (text.isNotEmpty()) sendVoiceEvent("partial", text = text)
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        try {
+            speech.startListening(intent)
+            result.success(null)
+        } catch (e: Exception) {
+            destroyRecognizer()
+            result.error(
+                "UNAVAILABLE",
+                "Voice input could not start on this device — type instead.",
+                null,
+            )
+        }
+    }
+
+    private fun stopVoice() {
+        try {
+            recognizer?.stopListening()
+        } catch (e: Exception) {
+            // Best effort; destroy below releases the recognizer anyway.
+        }
+        destroyRecognizer()
+        sendVoiceEvent("stopped")
+    }
+
+    private fun destroyRecognizer() {
+        try {
+            recognizer?.destroy()
+        } catch (e: Exception) {
+            // Already gone.
+        }
+        recognizer = null
+    }
+
+    private fun sendVoiceEvent(
+        type: String,
+        text: String = "",
+        code: String? = null,
+        message: String? = null,
+    ) {
+        val event = HashMap<String, Any?>()
+        event["type"] = type
+        event["text"] = text
+        if (code != null) event["code"] = code
+        if (message != null) event["message"] = message
+        mainHandler.post { voiceEvents?.success(event) }
+    }
+
+    private fun voiceErrorCode(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "PERMISSION_DENIED"
+        SpeechRecognizer.ERROR_NO_MATCH,
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "NO_SPEECH"
+        SpeechRecognizer.ERROR_NETWORK,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+        SpeechRecognizer.ERROR_SERVER -> "NETWORK"
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "LANGUAGE_UNAVAILABLE"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "BUSY"
+        else -> "RECOGNIZER_ERROR"
+    }
+
+    private fun voiceErrorMessage(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+            "Microphone permission was denied, so voice input cannot run."
+        SpeechRecognizer.ERROR_NO_MATCH,
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+            "No speech was heard. Hold Talk and speak, or type instead."
+        SpeechRecognizer.ERROR_NETWORK,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+        SpeechRecognizer.ERROR_SERVER ->
+            "The speech service could not be reached. Check the connection, or type instead."
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+            "That language is not available for voice input on this device."
+        else -> "Voice input stopped with an error ($error). Type instead."
+    }
+
+    // --------------------------------------------------------- screen capture
+
+    private fun startScreenCapture(result: MethodChannel.Result) {
+        if (pendingScreenResult != null) {
+            result.error(
+                "BUSY",
+                "A screen capture is already in progress. Nothing was attached or sent.",
+                null,
+            )
+            return
+        }
+        val manager =
+            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (manager == null) {
+            result.error(
+                "UNAVAILABLE",
+                "Screen capture is not available on this device. Nothing was attached or sent.",
+                null,
+            )
+            return
+        }
+        pendingScreenResult = result
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                manager.createScreenCaptureIntent(),
+                REQUEST_SCREEN_CAPTURE,
+            )
+        } catch (e: Exception) {
+            pendingScreenResult = null
+            result.error(
+                "UNAVAILABLE",
+                "The screen-capture consent dialog could not be opened. Nothing was attached or sent.",
+                null,
+            )
+        }
+    }
+
+    @Deprecated("Activity result API kept simple for the consent intents")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SCREEN_CAPTURE) return
+        val result = pendingScreenResult ?: return
+        pendingScreenResult = null
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            result.error(
+                "CONSENT_DENIED",
+                "Screen capture was not allowed, so nothing was captured, attached or sent.",
+                null,
+            )
+            return
+        }
+        captureOneFrame(resultCode, data, result)
+    }
+
+    private fun captureOneFrame(
+        resultCode: Int,
+        data: Intent,
+        result: MethodChannel.Result,
+    ) {
+        val manager =
+            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (manager == null) {
+            result.error(
+                "UNAVAILABLE",
+                "Screen capture is not available on this device. Nothing was attached or sent.",
+                null,
+            )
+            return
+        }
+        // Android 14: a mediaProjection foreground service must be running
+        // before the virtual display is created.
+        val serviceIntent = Intent(this, ScreenCaptureService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+
+        var finished = false
+        fun finish(errorCode: String?, errorMessage: String?, frame: Map<String, Any?>?) {
+            if (finished) return
+            finished = true
+            cleanupCapture()
+            if (frame != null) {
+                result.success(frame)
+            } else {
+                result.error(
+                    errorCode ?: "CAPTURE_FAILED",
+                    errorMessage
+                        ?: "Screen capture failed. Nothing was attached or sent.",
+                    null,
+                )
+            }
+        }
+
+        try {
+            val projection = manager.getMediaProjection(resultCode, data)
+            if (projection == null) {
+                finish(
+                    "CAPTURE_FAILED",
+                    "Screen capture was refused by Android. Nothing was attached or sent.",
+                    null,
+                )
+                return
+            }
+            mediaProjection = projection
+            // Required on Android 14+ before createVirtualDisplay.
+            projection.registerCallback(
+                object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        finish(
+                            "CAPTURE_STOPPED",
+                            "Screen capture was stopped. Nothing was attached or sent.",
+                            null,
+                        )
+                    }
+                },
+                mainHandler,
+            )
+
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(metrics)
+            val width = metrics.widthPixels
+            val height = metrics.heightPixels
+            val density = metrics.densityDpi
+
+            val reader = ImageReader.newInstance(
+                width,
+                height,
+                PixelFormat.RGBA_8888,
+                2,
+            )
+            imageReader = reader
+            reader.setOnImageAvailableListener({ r ->
+                val image: Image? = try {
+                    r.acquireLatestImage()
+                } catch (e: Exception) {
+                    null
+                }
+                if (image == null) return@setOnImageAvailableListener
+                try {
+                    val png = imageToPng(image, width, height)
+                    if (png == null) {
+                        finish(
+                            "CAPTURE_FAILED",
+                            "The captured screen image could not be read. Nothing was attached or sent.",
+                            null,
+                        )
+                    } else {
+                        finish(
+                            null,
+                            null,
+                            mapOf(
+                                "bytes" to png,
+                                "width" to width,
+                                "height" to height,
+                            ),
+                        )
+                    }
+                } finally {
+                    image.close()
+                }
+            }, mainHandler)
+
+            virtualDisplay = projection.createVirtualDisplay(
+                "MmFreefallCapture",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                mainHandler,
+            )
+            if (virtualDisplay == null) {
+                finish(
+                    "CAPTURE_FAILED",
+                    "Android refused the capture display. Nothing was attached or sent.",
+                    null,
+                )
+                return
+            }
+            // One frame only: give up plainly if none arrives.
+            mainHandler.postDelayed(
+                {
+                    finish(
+                        "CAPTURE_TIMEOUT",
+                        "No screen image arrived in time. Nothing was attached or sent.",
+                        null,
+                    )
+                },
+                CAPTURE_TIMEOUT_MS,
+            )
+        } catch (e: Exception) {
+            finish(
+                "CAPTURE_FAILED",
+                "Screen capture failed. Nothing was attached or sent.",
+                null,
+            )
+        }
+    }
+
+    private fun imageToPng(image: Image, width: Int, height: Int): ByteArray? {
+        val plane = image.planes.firstOrNull() ?: return null
+        val buffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val rowPadding = rowStride - pixelStride * width
+        val paddedWidth = width + rowPadding / pixelStride
+        val bitmap = Bitmap.createBitmap(
+            paddedWidth,
+            height,
+            Bitmap.Config.ARGB_8888,
+        )
+        bitmap.copyPixelsFromBuffer(buffer)
+        val cropped = if (paddedWidth == width) {
+            bitmap
+        } else {
+            Bitmap.createBitmap(bitmap, 0, 0, width, height)
+        }
+        val out = ByteArrayOutputStream()
+        val ok = cropped.compress(Bitmap.CompressFormat.PNG, 100, out)
+        if (cropped !== bitmap) cropped.recycle()
+        bitmap.recycle()
+        return if (ok) out.toByteArray() else null
+    }
+
+    private fun cleanupCapture() {
+        try {
+            virtualDisplay?.release()
+        } catch (e: Exception) {
+            // Already released.
+        }
+        virtualDisplay = null
+        try {
+            imageReader?.close()
+        } catch (e: Exception) {
+            // Already closed.
+        }
+        imageReader = null
+        try {
+            mediaProjection?.stop()
+        } catch (e: Exception) {
+            // Already stopped.
+        }
+        mediaProjection = null
+        stopService(Intent(this, ScreenCaptureService::class.java))
+    }
+
+    // ------------------------------------------------------------------ misc
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_RECORD_AUDIO) return
+        val result = pendingVoiceResult ?: return
+        pendingVoiceResult = null
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            beginRecognition(pendingVoiceLocale, result)
+        } else {
+            result.error(
+                "PERMISSION_DENIED",
+                "Microphone permission was denied, so voice input cannot run. " +
+                    "Allow the microphone for Mm Freefall, or type instead.",
+                null,
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        destroyRecognizer()
+        cleanupCapture()
+        super.onDestroy()
     }
 
     /** Opens an app by exact package name, e.g. "com.android.chrome". */
@@ -103,5 +607,8 @@ class MainActivity : FlutterActivity() {
         private const val NOT_ENABLED_MESSAGE =
             "Mm Freefall accessibility service is not enabled. " +
                 "Open Settings > Accessibility > Installed apps > Mm Freefall and turn it on."
+        private const val REQUEST_RECORD_AUDIO = 4202
+        private const val REQUEST_SCREEN_CAPTURE = 4203
+        private const val CAPTURE_TIMEOUT_MS = 8000L
     }
 }
