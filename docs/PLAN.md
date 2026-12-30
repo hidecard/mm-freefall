@@ -1,0 +1,137 @@
+# Mm Freefall — Plan
+
+Mm Freefall is a voice + screen agent for **macOS, Windows and Android**:
+you talk or type what you want, it plans the steps, shows them, and — only
+in the modes you allow — clicks and types for you.
+
+It is an original implementation inspired by the open-source
+[Freefall](https://github.com/walidboulanouar/freefall) project (MIT).
+No Freefall code is copied; the stack, code and docs here are our own:
+
+| Layer | Tech | Job |
+| --- | --- | --- |
+| App | **Flutter** (Dart) | One UI for Android, Windows, macOS. Modes, ask/talk, step log, companion preview, settings, consent and confirm dialogs. |
+| Brain | **Go** | Local server + CLI. Provider gateway (any OpenAI-compatible model, Ollama, Demo), planner, fast decider, desktop executor (macOS/Windows), `doctor`. |
+| Core | **Rust** | Safety gate, one-command-per-line protocol, instant-command grammar (English + Burmese), decider heuristics, timing log. Pure, std-only, heavily tested. Never clicks anything itself. |
+| Packs | **Zepa** (`.zp`) | Human-readable, editable rule packs: instant commands, safety policy, per-app notes. The same rules the app/brain/core enforce, in Smith's own language. |
+| Android executor | Kotlin `AccessibilityService` | Click/swipe/global actions on Android, only after the user enables the service in Android Settings. |
+
+## Principles
+
+1. **Dry-run first.** The app starts in Dry-run. Nothing is clicked until
+   the user explicitly picks Background or Drive and consents.
+2. **Safety gate always.** Every action — instant, demo, or model-planned —
+   passes the same gate. Send / delete / pay / submit need confirmation.
+   Password entry is always refused.
+3. **Any model, or no model.** Demo and instant commands work offline with
+   no key and no network. A model is optional: OpenAI-compatible endpoint,
+   OpenRouter, or a local Ollama.
+4. **Plain words.** Permissions, privacy and failures are explained in
+   English and Burmese, naming the exact settings page to open.
+5. **Honest status.** A feature is only claimed when it is built and
+   tested. Planned work is labelled planned, in this file and the README.
+
+## Modes
+
+| Mode | What happens |
+| --- | --- |
+| **Dry-run** (default) | Plans steps and shows exactly what would happen. Clicks nothing, sends nothing. |
+| **Guide** | Explains and points (companion preview). Never acts. |
+| **Background** | Acts through the executor while your own pointer stays yours. Consent + confirm rules still apply. |
+| **Drive** | Acts visibly, step by step, with a Stop button (Esc on desktop) always available. Consent + confirm rules still apply. |
+
+## Phases
+
+### v0.1.0 — Foundation (this release)
+
+- [x] Flutter app for Android, Windows, macOS: modes, ask field,
+      push-to-talk UI, step log, companion preview, settings,
+      English/Burmese toggle, light/dark follows system, responsive
+      phone + desktop layouts.
+- [x] Instant commands with no model and no key (English + Burmese):
+      scroll, next tab, zoom, press keys, click, type, open app, again,
+      back, home.
+- [x] Offline Demo planner: a request becomes a visible step plan.
+- [x] Provider settings + OpenAI-compatible planner call
+      (one command per line), key kept in memory only in v0.1.0.
+- [x] Safety gate in Dart + Rust + Go (same rules, three implementations,
+      each tested): risky = confirm, password = refuse, dry-run/guide
+      never execute.
+- [x] Go brain: `serve` / `doctor` / `demo` / `version`,
+      `/health`, `/v1/plan`, `/v1/decide`, `/v1/execute`,
+      localhost-only by default, keys from environment only.
+- [x] Desktop executor in Go: macOS via System Events (Accessibility
+      permission), Windows via user32 + SendKeys.
+- [x] Android `AccessibilityService`: click, swipe, back/home/recents
+      via method channel, only after the user enables it.
+- [x] Rust core CLI: `demo`, `parse`, `doctor`. Timing-log summary
+      (six clocks: observation, transport, inference, dispatch, app
+      response, feedback).
+- [x] Zepa packs: instant commands, safety policy, per-app notes example.
+- [x] CI: Flutter analyze/test + Android/Windows/macOS builds,
+      Go vet/test/build for three OSes, Rust test.
+- [x] Release v0.1.0: Android APK + Windows zip + macOS zip + SHA256SUMS.
+
+Known limits of v0.1.0 (stated plainly, not hidden):
+
+- Voice recognition is not wired yet: the Talk button and channel exist,
+  transcription is Phase 2. Typing works fully.
+- No continuous screen streaming yet: the planner works from your request
+  text (and instant commands). Screen frames are Phase 2.
+- API key is memory-only in the app (re-enter after restart); the Go brain
+  reads keys from environment variables. Secure storage is Phase 2.
+- Builds are unsigned (Android debug-signed, Windows/macOS unsigned):
+  expect SmartScreen / Gatekeeper first-open warnings.
+- Desktop executor needs the OS permission described in
+  [PLATFORMS.md](PLATFORMS.md); without it, Drive reports the missing
+  permission instead of pretending.
+
+### Phase 2 — Voice + screen
+
+- Push-to-talk speech-to-text per platform (on-device where possible,
+  Burmese + English), partial transcripts, start-while-talking.
+- Screen capture (macOS ScreenCaptureKit, Windows Graphics Capture,
+  Android MediaProjection) with change-gated frames, downscale,
+  per-app exclusion, private mode (one app only, rest masked).
+- Companion overlay that flies to the target before acting.
+- Secure key storage (Keychain / Credential Manager / Android Keystore).
+- Global talk shortcut (macOS/Windows), menu-bar / tray presence.
+- Esc-twice global stop; touching mouse/keyboard pauses the agent.
+
+### Phase 3 — Smarter + safer
+
+- Fast decision model wiring (for-me / done / risky / stale) with
+  structured output from any provider, heuristic fallback offline.
+- Live mode: realtime voice + screen session (opt-in, consent first).
+- MCP server so other agents can use Mm Freefall through the same gate.
+- Per-app notes enforced in planner prompts; notes never disable confirms.
+- Replay + bench: timing table per run, capture/provider latency.
+- Signed builds (Apple Developer ID + notarization, Windows code signing,
+  Android release keystore), auto-update.
+
+### Phase 4 — Ecosystem
+
+- Zepa pack registry: community instant-command and app packs.
+- AtuThin lesson/course page, Burmese video walkthroughs.
+- Linux build, iOS guide-only mode (platform limits stated plainly).
+
+## Repository layout
+
+```
+mm-freefall/
+  lib/                  Flutter app (Dart)
+  android/ windows/ macos/   Flutter platform runners (+ Android service)
+  test/                 Dart tests
+  brain/go/             Go brain (server, CLI, executor)
+  core/rust/            Rust core (gate, grammar, protocol)
+  zepa/                 .zp rule packs
+  docs/                 PLAN, ARCHITECTURE, SAFETY, PRIVACY, PLATFORMS
+  .github/workflows/    CI + release
+```
+
+## Release rule
+
+Every release ships Android + Windows + macOS assets together with
+`SHA256SUMS`, built by the release workflow from the tagged source.
+If a platform runner is unavailable, the release notes say so in the
+same release — never silently missing.

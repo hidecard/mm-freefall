@@ -1,0 +1,46 @@
+# Safety
+
+Mm Freefall can click and type on your device. That power is fenced:
+
+## Defaults that protect you
+
+- **Dry-run is the default mode.** First launch plans and shows; it
+  clicks nothing and sends nothing.
+- **Consent before acting.** Background and Drive ask once, in plain
+  words, before they can execute anything.
+- **Stop is always there.** A Stop button while running; Esc on desktop.
+  (Global Esc-twice stop is Phase 2.)
+- **Localhost brain.** The Go brain binds `127.0.0.1` by default and
+  never returns or logs API keys or request text.
+
+## The safety gate (every action, every source)
+
+Instant commands, Demo plans and model plans all pass the same gate,
+implemented and tested in Dart, Go and Rust:
+
+| Verdict | When | Result |
+| --- | --- | --- |
+| **Safe** | Ordinary click/type/press/scroll/open | Runs (in acting modes) |
+| **Confirm** | Wording or target suggests send, delete, pay, submit, transfer, purchase | Pauses; you approve or cancel that step |
+| **Refuse** | Password entry, out-of-bounds coordinates, secret-looking typed text | Never runs; reason shown in English + Burmese |
+
+Rules that never bend:
+
+- **Passwords are never typed by Mm Freefall.** If a step needs one,
+  it stops and you type it yourself.
+- **Per-app notes never disable confirmations.**
+- **A model cannot widen its own permission.** Mode + gate decide,
+  not the planner's wording.
+- **Unknown command lines are reported, not guessed.**
+
+## Permissions are yours to grant
+
+Mm Freefall never grants itself OS permissions. macOS Accessibility,
+Android AccessibilityService and (Phase 2) screen recording/microphone
+are turned on by you, in system Settings, and can be turned off there
+at any time. See [PLATFORMS.md](PLATFORMS.md).
+
+## Reporting a safety issue
+
+Open a GitHub issue with the step log (remove anything private first).
+Do not include API keys, passwords or screen contents.
