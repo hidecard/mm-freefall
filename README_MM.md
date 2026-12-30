@@ -1,0 +1,74 @@
+# Mm Freefall
+
+**ပြောလိုက်၊ သူ နှိပ်ပေးမယ်။** macOS, Windows, Android အတွက်
+voice + screen agent — model ကြိုက်တာနဲ့ သုံးလို့ရတယ်၊ model မရှိလည်း ရတယ်။
+
+[English](README.md) · [Plan](docs/PLAN.md) · [Safety](docs/SAFETY.md) ·
+[Privacy](docs/PRIVACY.md) · [Platforms](docs/PLATFORMS.md)
+
+[Freefall](https://github.com/walidboulanouar/freefall) (MIT) ကို
+ref ယူပြီး **Flutter + Go + Rust + Zepa** နဲ့ အစကနေ ကိုယ်ပိုင်
+ပြန်ဆောက်ထားတာ။ Freefall code ကို copy မယူထားဘူး။
+
+| အပိုင်း | Tech | လုပ်ဆောင်ချက် |
+| --- | --- | --- |
+| App | **Flutter** | Android / Windows / macOS တစ်ခု တည်း — modes, မေး/ပြော, step log, companion preview, မြန်မာ/English UI |
+| Brain | **Go** | Local server + CLI — provider gateway, planner, decider, desktop executor |
+| Core | **Rust** | Safety gate, command protocol, instant grammar (EN+MM), decider, timing log |
+| Packs | **Zepa** (`.zp`) | ပြင်လို့ရတဲ့ rule packs — instant commands, safety policy, per-app notes |
+| Android | Kotlin AccessibilityService | နှိပ် / swipe / back / home / recents — ကိုယ်တိုင် ဖွင့်ပေးမှ အလုပ်လုပ်တယ် |
+
+## အမြန် စသုံးရန်
+
+1. [Releases](https://github.com/hidecard/mm-freefall/releases) ကနေ
+   download လုပ်ပါ — Android APK / Windows zip / macOS zip။
+   `SHA256SUMS` နဲ့ စစ်ပါ။
+2. App ဖွင့်ပါ။ **Dry-run** နဲ့ စတယ် — ဘာမှ မနှိပ်ဘူး၊ ဘာမှ မပို့ဘူး။
+   **See it work** နှိပ်ပြီး offline demo ကြည့်ပါ။
+3. **Instant command** စမ်းပါ (model မလို၊ key မလို၊ network မလို):
+   `အောက်ဆင်း`, `အပေါ်တက်`, `နောက်ပြန်`, `Chrome ဖွင့်`,
+   `scroll down`, `press ctrl+t`, `again`။
+4. တကယ် လုပ်စေချင်ရင် **Background** ဒါမှမဟုတ် **Drive** ရွေးပါ၊
+   consent dialog ဖတ်ပါ၊ platform permission တစ်ခုပေးပါ
+   ([Platforms](docs/PLATFORMS.md))။ အန္တရာယ်ရှိတဲ့ step တွေက
+   အမြဲ အရင်မေးတယ်။ Stop ခလုတ် အမြဲရှိတယ်။
+5. Model သုံးချင်ရင် Settings မှာ OpenAI-compatible ဒါမှမဟုတ်
+   Ollama local ရွေး၊ base URL + model + key ထည့်ပါ။
+
+v0.1.0 build တွေ unsigned မို့ ပထမအကြိမ် warning ပေါ်မယ် —
+Android: unknown sources ခွင့်ပြု၊ Windows: More info → Run anyway၊
+macOS: right-click → Open။
+
+## Modes
+
+| Mode | အလုပ်လုပ်ပုံ |
+| --- | --- |
+| **Dry-run** (default) | Step တွေ plan ဆွဲပြီး ပြတယ်။ ဘာမှ မနှိပ်ဘူး။ |
+| **Guide** | ရှင်းပြပြီး companion preview မှာ ထောက်ပြတယ်။ မလုပ်ဘူး။ |
+| **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
+| **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
+
+## v0.1.0 မှာ ပါတာ
+
+- Instant commands English + မြန်မာ၊ model/key/network မလို
+- Offline Demo planner — request ကို step plan အဖြစ် မြင်ရတယ်
+- Model ကြိုက်တာ — OpenAI-compatible / OpenRouter / Ollama local
+- Safety gate — ပို့/ဖျက်/ငွေပေး/submit ဆို အရင်မေးတယ်၊
+  **password ရိုက်တာကို အမြဲ ငြင်းတယ်**
+- Desktop executor (Go brain) — macOS Accessibility, Windows SendKeys
+- Android AccessibilityService — tap/swipe/back/home/recents
+- Step log အပြည့်အစုံ၊ မြန်မာ/English UI၊ light/dark system အတိုင်း
+
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.1.0)
+
+- Voice recognition မချိတ်ရသေးဘူး — Talk ခလုတ်ရှိတယ်၊ အမှန်အတိုင်း
+  ပြောထားတယ်၊ စာရိုက်တာ အပြည့်ရတယ်။ (Phase 2)
+- Screen streaming မပါသေးဘူး — request စာသားကနေ plan ဆွဲတယ်။ (Phase 2)
+- App ထဲက API key က memory ထဲမှာပဲ — ပြန်ဖွင့်ရင် ပြန်ထည့်ရမယ်။
+- Build တွေ unsigned ပါ။
+
+Roadmap အပြည့်အစုံ: [docs/PLAN.md](docs/PLAN.md)
+
+## License
+
+MIT — [LICENSE](LICENSE) ကြည့်ပါ။

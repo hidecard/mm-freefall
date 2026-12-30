@@ -1,0 +1,165 @@
+# Mm Freefall
+
+**Talk, it clicks.** A voice + screen agent for **macOS, Windows and
+Android** that works with any model — or no model at all.
+
+[![CI](https://github.com/hidecard/mm-freefall/actions/workflows/ci.yml/badge.svg)](https://github.com/hidecard/mm-freefall/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hidecard/mm-freefall)](https://github.com/hidecard/mm-freefall/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+[မြန်မာဘာသာ](README_MM.md) · [Plan](docs/PLAN.md) ·
+[Architecture](docs/ARCHITECTURE.md) · [Safety](docs/SAFETY.md) ·
+[Privacy](docs/PRIVACY.md) · [Platforms](docs/PLATFORMS.md)
+
+Mm Freefall is an original implementation inspired by the open-source
+[Freefall](https://github.com/walidboulanouar/freefall) project (MIT).
+No Freefall code is copied. This version is rebuilt from scratch with
+Smith's stack:
+
+| Layer | Tech | What it does |
+| --- | --- | --- |
+| App | **Flutter** | One app for Android, Windows, macOS — modes, ask/talk, step log, companion preview, English/Burmese UI |
+| Brain | **Go** | Local server + CLI — provider gateway, planner, fast decider, desktop executor |
+| Core | **Rust** | Safety gate, command protocol, instant grammar (EN+MM), decider, timing log — pure, std-only, tested |
+| Packs | **Zepa** (`.zp`) | Editable rule packs: instant commands, safety policy, per-app notes |
+| Android | Kotlin AccessibilityService | Click / swipe / back / home / recents, only after you enable it |
+
+## Quickstart
+
+1. **Download** from [Releases](https://github.com/hidecard/mm-freefall/releases):
+   `mm-freefall-android.apk`, `mm-freefall-windows.zip`, or
+   `mm-freefall-macos.zip`. Verify against `SHA256SUMS`.
+2. **Open the app.** It starts in **Dry-run** — nothing is clicked,
+   nothing is sent. Tap **See it work** for an offline demo plan.
+3. **Try an instant command** (no model, no key, no network):
+   `scroll down`, `အောက်ဆင်း`, `open Calculator`, `press ctrl+t`,
+   `type hello`, `again`, `နောက်ပြန်`.
+4. **Want it to act?** Pick **Background** or **Drive**, read the
+   consent dialog, and grant the one OS permission for your platform
+   (see [Platforms](docs/PLATFORMS.md)). Risky steps still ask first.
+   Stop is always on screen; Esc stops on desktop.
+5. **Want a model?** Settings → pick OpenAI-compatible or Ollama local,
+   set base URL + model + key. Or run the Go brain (below).
+
+First-open warnings are expected in v0.1.0 (unsigned builds):
+Android — allow unknown sources; Windows SmartScreen — More info →
+Run anyway; macOS — right-click → Open.
+
+## Modes
+
+| Mode | Behaviour |
+| --- | --- |
+| **Dry-run** (default) | Plans and shows every step. Clicks nothing, sends nothing. |
+| **Guide** | Explains and points in the companion preview. Never acts. |
+| **Background** | Acts through the executor after consent; risky steps still confirm. |
+| **Drive** | Acts step by step in front of you, Stop always available. |
+
+## Features in v0.1.0
+
+- **Instant commands, no model** — scroll, next tab, zoom, press keys,
+  click, type, open app, again, a little more/less, back/home/recents,
+  in English **and Burmese** (အောက်ဆင်း, အပေါ်တက်, နောက်ပြန်,
+  ဖွင့် Chrome, ထပ်လုပ်…). Same grammar in Dart, Go, Rust and Zepa.
+- **Offline Demo planner** — a request becomes a visible step plan,
+  clearly labelled Demo. No key, no network.
+- **Any model** — OpenAI-compatible endpoint (OpenAI, OpenRouter,
+  LM Studio, vLLM…) or local **Ollama**. The planner writes one
+  command per line; unknown lines are reported, never guessed.
+- **Safety gate always** — send / delete / pay / submit pause for your
+  confirmation; **password entry is always refused**; out-of-bounds
+  clicks are refused. Implemented and tested in Dart, Go and Rust.
+- **Desktop executor (Go brain)** — macOS via System Events
+  (Accessibility permission), Windows via user32 + SendKeys.
+  Localhost only, keys from environment variables only, logs contain
+  no request text and no keys.
+- **Android executor** — in-app AccessibilityService (tap, swipe,
+  scroll, back/home/recents). It does not read screen content in
+  v0.1.0 (`canRetrieveWindowContent=false`).
+- **Step log** — every step with timestamp and status:
+  planned / confirmed / executed / refused / failed.
+- **Burmese + English UI**, light/dark follows system, responsive
+  phone and desktop layouts, Material icons (no emoji icons).
+
+## Honest limits (v0.1.0)
+
+- Voice recognition is **not wired yet** — the Talk button and channel
+  exist and say so plainly; typing works fully. (Phase 2)
+- No continuous screen streaming yet — planning is from your request
+  text. Screen frames with consent + per-app exclusion are Phase 2.
+- App API key is memory-only (re-enter after restart); secure OS
+  storage is Phase 2. The Go brain reads keys from the environment.
+- Builds are unsigned; macOS/Windows executors are CI-built and
+  cross-compiled, real-machine verification is in progress.
+- Android named-target finding and typing via accessibility are not
+  wired yet; coordinate clicks, scroll/swipe and global actions work.
+
+Full roadmap: [docs/PLAN.md](docs/PLAN.md).
+
+## Go brain
+
+```bash
+cd brain/go
+go run ./cmd/mm-freefall-brain doctor     # what is missing, in plain words
+go run ./cmd/mm-freefall-brain demo --text "အောက်ဆင်း"
+go run ./cmd/mm-freefall-brain serve      # 127.0.0.1:8765
+```
+
+Endpoints: `GET /health`, `GET /v1/doctor`, `POST /v1/plan`,
+`POST /v1/decide`, `POST /v1/execute`. Keys:
+`MM_FREEFALL_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY`
+(environment only, never logged or returned). Details:
+[brain/go/README.md](brain/go/README.md).
+
+## Rust core
+
+```bash
+cd core/rust
+cargo test
+cargo run -- demo "scroll down"
+cargo run -- doctor
+```
+
+The core never clicks anything — it is the shared, tested rules:
+protocol, grammar, gate, decider, timing. Details:
+[core/rust/README.md](core/rust/README.md).
+
+## Zepa packs
+
+```bash
+zepa run zepa/instant-commands.zp
+zepa run zepa/safety-policy.zp
+zepa run zepa/app-notes.example.zp
+```
+
+Readable, editable `.zp` rule packs mirroring the enforced rules.
+Details: [zepa/README.md](zepa/README.md).
+
+## Build from source
+
+Needs Flutter 3.35.7, Go 1.22, Rust stable.
+
+```bash
+flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+flutter build apk --release        # Android
+flutter build windows --release    # Windows (on Windows)
+flutter build macos --release      # macOS (on macOS)
+```
+
+CI builds and tests everything on every push; the release workflow
+publishes Android + Windows + macOS + brain/core binaries +
+`SHA256SUMS` together.
+
+## Privacy in one line
+
+Demo, instant commands and Dry-run send **nothing** anywhere. With a
+hosted model, your request text goes to the provider **you** chose,
+and the app says so before the first send. Full table:
+[docs/PRIVACY.md](docs/PRIVACY.md).
+
+## License
+
+MIT — see [LICENSE](LICENSE). Inspired by
+[Freefall](https://github.com/walidboulanouar/freefall) (MIT);
+original implementation, no code copied. See [NOTICE.md](NOTICE.md).
