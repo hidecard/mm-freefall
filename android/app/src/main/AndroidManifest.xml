@@ -2,6 +2,14 @@
     <!-- Needed only to reach a provider the user chose, or a local
          Ollama / Go brain on 127.0.0.1. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Push-to-talk voice input (asked at runtime when Talk is used). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- One-shot screen capture: Android 14 requires a mediaProjection
+         foreground service while the capture display exists. It runs only
+         for the moment of a capture the user asked for. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Mm Freefall"
         android:name="${applicationName}"
@@ -41,6 +49,11 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+        <!-- Runs only during a user-initiated one-shot screen capture. -->
+        <service
+            android:name=".ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
@@ -49,6 +62,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Lets the app find the system speech recognition service. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 </manifest>
