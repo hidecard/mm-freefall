@@ -26,6 +26,10 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Mm Freefall uses the microphone only while you hold Talk, so you can speak a request instead of typing it.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Mm Freefall turns your spoken request into text with speech recognition, only while you hold Talk.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>
