@@ -1,0 +1,161 @@
+# Mm Freefall — platform capability matrix + TTS speak policy (Phase 5).
+#
+# The readable mirror of core/rust/src/platform.rs and tts.rs, which
+# in turn mirror the Flutter app's lib/engine/platform_capabilities.dart.
+# One table every surface must agree on, so no surface promises
+# something another then fails at. If a flag or a limit changes here,
+# change it in Rust and Dart in the same pass.
+#
+# Run:  zepa run platform-tts.zp
+
+# voice = native recognizer wired, screen = attach can really capture,
+# via_brain = capture routed to the local Go brain,
+# execution = Background/Drive steps can really be carried out,
+# guide_only = only Dry-run and Guide may be selected.
+# Dry-run, Guide, planners and instant commands work everywhere.
+fn capabilities(platform):
+    if platform == "android":
+        return {"voice": true, "screen": true, "via_brain": false, "execution": true, "guide_only": false}
+    if platform == "macos":
+        return {"voice": true, "screen": true, "via_brain": true, "execution": true, "guide_only": false}
+    if platform == "windows":
+        return {"voice": false, "screen": true, "via_brain": true, "execution": true, "guide_only": false}
+    if platform == "linux":
+        return {"voice": false, "screen": false, "via_brain": true, "execution": false, "guide_only": false}
+    if platform == "ios":
+        return {"voice": false, "screen": false, "via_brain": false, "execution": false, "guide_only": true}
+    return {"voice": false, "screen": false, "via_brain": false, "execution": false, "guide_only": true}
+
+fn platforms():
+    return ["android", "macos", "windows", "linux", "ios", "other"]
+
+# The standing limit note per platform, EN + MM (short form; the full
+# lines live in platform.rs / platform_capabilities.dart). Platforms
+# with no standing limit return empty strings.
+fn limit_note(platform):
+    if platform == "linux":
+        return {"en": "Linux: Dry-run, Guide, planning and instant commands work. Voice is not wired yet, and screen attach and execution go through the local Go brain, whose Linux capturer and executor are not supported yet.",
+                "mm": "Linux: Dry-run, Guide, အစီအစဉ်ချတာနဲ့ အမြန်အမိန့်တွေ အလုပ်လုပ်ပါတယ်။ အသံ၊ မျက်နှာပြင် တွဲတာနဲ့ လုပ်ဆောင်တာက Linux အတွက် မရသေးပါ။"}
+    if platform == "ios":
+        return {"en": "iOS is guide-only: iOS cannot control other apps, so Background and Drive are disabled. Voice and screen attach are not available in this version.",
+                "mm": "iOS က လမ်းညွှန်ပဲ ရပါတယ်: တခြား app တွေကို ထိန်းချုပ်ခွင့် မပေးလို့ Background နဲ့ Drive ကို ပိတ်ထားပါတယ်။ အသံနဲ့ မျက်နှာပြင် တွဲတာက ဒီဗားရှင်းမှာ မရပါ။"}
+    if platform == "other":
+        return {"en": "This platform is guide-only: Dry-run and Guide plan the steps and show them. Voice, screen attach and execution are not available here.",
+                "mm": "ဒီစက်က လမ်းညွှန်ပဲ ရပါတယ်: Dry-run နဲ့ Guide က အဆင့်တွေ ပြပေးပါတယ်။ အသံ၊ မျက်နှာပြင် တွဲတာနဲ့ လုပ်ဆောင်တာက ဒီမှာ မရပါ။"}
+    return {"en": "", "mm": ""}
+
+# On a guide-only platform an executing mode becomes Guide, so a
+# saved or programmatic Drive can never execute there.
+fn coerce_mode(platform, mode):
+    if capabilities(platform)["guide_only"]:
+        if mode == "background":
+            return "guide"
+        if mode == "drive":
+            return "guide"
+    return mode
+
+# --- TTS speak policy -------------------------------------------------
+# Speech is a broadcast: anyone in earshot hears it. Only a short
+# result summary may be spoken. Screen text, the user's request,
+# raw planner output and step detail stay on screen, and passwords,
+# PINs, OTPs, keys and card numbers are refused outright — never
+# redacted, never truncated into safety.
+fn max_speak_chars():
+    return 240
+
+fn speakable_source(source):
+    return source == "result-summary"
+
+fn never_spoken_sources():
+    return ["screen-text", "user-request", "planner-output", "step-detail"]
+
+# has_secret stands in for the secret-shape check in tts.rs
+# (password/otp/api key wording EN + MM, 16-digit cards, long
+# token-shaped runs); length is the summary length in characters.
+# Overlong summaries are shortened at a word boundary, so length
+# alone never refuses — but a secret refuses at any length.
+fn speak_allowed(source, has_secret, length):
+    if speakable_source(source) == false:
+        return false
+    if has_secret:
+        return false
+    if length == 0:
+        return false
+    return true
+
+# Locale follows the text: any Burmese script -> my-MM voice, Latin
+# letters -> en-US, neither -> the UI language preference.
+fn pick_locale(has_myanmar, has_latin, prefer_burmese):
+    if has_myanmar:
+        return "my-MM"
+    if has_latin:
+        return "en-US"
+    if prefer_burmese:
+        return "my-MM"
+    return "en-US"
+
+fn speak_rules():
+    return [
+        {"en": "Only a result summary may be spoken aloud; screen text, your request, planner output and step detail stay on screen.",
+         "mm": "ရလဒ် အကျဉ်းချုပ်ကိုသာ အသံထွက် ပြောနိုင်ပါတယ်။ မျက်နှာပြင်စာ၊ တောင်းဆိုမှု၊ planner output နဲ့ အဆင့်အသေးစိတ်ကို မျက်နှာပြင်မှာပဲ ပြပါတယ်။"},
+        {"en": "Passwords, PINs, OTPs, API keys and card numbers are never spoken, even inside a summary.",
+         "mm": "စကားဝှက်၊ PIN၊ OTP၊ API key နဲ့ ကတ်နံပါတ်တွေကို အကျဉ်းချုပ်ထဲ ပါနေရင်တောင် အသံထွက် မပြောပါ။"},
+        {"en": "Summaries are capped at 240 characters and shortened at a word boundary; longer text belongs on screen.",
+         "mm": "အကျဉ်းချုပ်ကို စာလုံး 240 အတွင်း ကန့်သတ်ထားပြီး စကားလုံး အဆုံးမှာ ဖြတ်ပါတယ်။ ရှည်တာကို မျက်နှာပြင်မှာပဲ ပြပါတယ်။"},
+        {"en": "The voice follows the text: Burmese is spoken with the my-MM voice, English with en-US.",
+         "mm": "အသံက စာသားနောက် လိုက်ပါတယ်: မြန်မာစာကို my-MM အသံနဲ့၊ English ကို en-US အသံနဲ့ ပြောပါတယ်။"}
+    ]
+
+fn yes_no(flag):
+    if flag:
+        return "yes"
+    return "no"
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall platform capabilities + TTS speak policy (Phase 5)")
+    lines = append(lines, "Dry-run, Guide, planners and instant commands work on every platform.")
+    for platform in platforms():
+        let caps = capabilities(platform)
+        lines = append(lines, "  " + platform + ": voice=" + yes_no(caps["voice"]) + " screen=" + yes_no(caps["screen"]) + " via_brain=" + yes_no(caps["via_brain"]) + " execution=" + yes_no(caps["execution"]) + " guide-only=" + yes_no(caps["guide_only"]))
+        let note = limit_note(platform)
+        if note["en"] != "":
+            lines = append(lines, "    limit: " + note["en"])
+            lines = append(lines, "    " + note["mm"])
+    lines = append(lines, "tts speak policy: result summary only, max " + str(max_speak_chars()) + " chars, locale en-US/my-MM follows the text")
+    for rule in speak_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(capabilities("android")["voice"] == true, "android voice wired")
+assert(capabilities("android")["via_brain"] == false, "android captures on-device")
+assert(capabilities("macos")["execution"] == true, "macos executes via brain")
+assert(capabilities("windows")["voice"] == false, "windows voice not wired")
+assert(capabilities("windows")["execution"] == true, "windows executes")
+assert(capabilities("linux")["execution"] == false, "linux cannot execute yet")
+assert(capabilities("linux")["guide_only"] == false, "linux modes stay selectable")
+assert(capabilities("ios")["guide_only"] == true, "ios is guide-only")
+assert(capabilities("other")["guide_only"] == true, "unknown defaults guide-only")
+assert(capabilities("plan9")["execution"] == false, "unknown never executes")
+assert(coerce_mode("ios", "drive") == "guide", "ios drive coerced to guide")
+assert(coerce_mode("linux", "drive") == "drive", "linux drive stays selectable")
+assert(limit_note("android")["en"] == "", "android has no standing limit")
+assert(limit_note("ios")["en"] != "", "ios limit stated plainly")
+assert(speak_allowed("result-summary", false, 20) == true, "short summary may be spoken")
+assert(speak_allowed("result-summary", false, 500) == true, "long summary is shortened, not refused")
+assert(speak_allowed("result-summary", true, 20) == false, "secret summary never spoken")
+assert(speak_allowed("screen-text", false, 20) == false, "screen text never spoken")
+assert(speak_allowed("user-request", false, 20) == false, "request never echoed")
+assert(speak_allowed("planner-output", false, 20) == false, "planner output never spoken")
+assert(speak_allowed("step-detail", false, 20) == false, "step detail never spoken")
+assert(speak_allowed("result-summary", false, 0) == false, "empty summary not spoken")
+assert(pick_locale(true, true, false) == "my-MM", "mixed text uses burmese voice")
+assert(pick_locale(false, true, true) == "en-US", "english text uses english voice")
+assert(pick_locale(false, false, true) == "my-MM", "no script follows burmese UI")
+assert(pick_locale(false, false, false) == "en-US", "no script follows english UI")
+assert(len(speak_rules()) == 4, "four speak rules")
+assert(len(never_spoken_sources()) == 4, "four never-spoken sources")
+
+say render()
+say "speak demo: screen-text -> " + str(speak_allowed("screen-text", false, 20)) + ", result-summary -> " + str(speak_allowed("result-summary", false, 20))

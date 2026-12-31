@@ -13,6 +13,7 @@ risky word changes, change it in every surface in the same pass.
 | `voice-screen.zp` | Phase 2 voice + screen rules: wake/stop phrases EN + MM, screen-consent rules, frame change-gate thresholds (32×18 grid, 20 permille = 2.0%, 750ms) with a `frame_decision()` mirror, speculative-planning timings |
 | `live-notes.zp` | Phase 3 live + notes rules: six live states EN + MM, consent rules, Esc-twice window (700ms) + turn/time caps, decision verdicts (`for_me`/`done`/`risky`/`stale`) with the never-downgrade combine rule, notes-never-override policy |
 | `pack-registry.zp` | Phase 4 community pack registry rules: three kinds (instant/app-notes/policy), shared plain-text format, low-risk-only instant actions, packs never disable confirmations/consent, SHA-256-verified index |
+| `platform-tts.zp` | Phase 5 platform capability matrix (Android/macOS/Windows/Linux/iOS/other: voice/screen/execution/guide-only, EN + MM limit notes, mode coercion) + TTS speak policy (result summary only, never secrets/screen text, 240-char cap, en-US/my-MM locale) |
 | `app-notes.example.zp` | Per-app notes example (Mail sign-off style, draft-before-send, …). Copy to `app-notes.zp` and edit. Notes guide style only — they can never override the safety policy |
 
 ## Run
@@ -26,6 +27,7 @@ zepa run app-notes.example.zp
 zepa run voice-screen.zp
 zepa run live-notes.zp
 zepa run pack-registry.zp
+zepa run platform-tts.zp
 ```
 
 Each pack prints its contents and runs `assert` self-checks first,
@@ -37,7 +39,7 @@ so a broken edit fails loudly instead of printing wrong rules.
   gate (with screen bounds and whole-word English matching), modes,
   decider (incl. structured verdicts), timing, frame change-gate,
   transcript logic, live-session state machine, bench log, notes
-  policy. Its tests
+  policy, platform capability matrix, TTS speak policy. Its tests
   pin the behaviour.
 - **Go brain** (`../brain/go/`): planner/executor on desktop; speaks
   the same one-action-per-line protocol and must pass every line
@@ -67,6 +69,9 @@ so a broken edit fails loudly instead of printing wrong rules.
   again on 2026-12-31 — every pack ran with `error: null`, asserts
   passed, and printed output was checked line by line.
   `pack-registry.zp` (Phase 4) was run the same way on
-  2026-12-31: `error: null`, asserts passed, output checked. Re-run with a native `zepa run` when one
+  2026-12-31: `error: null`, asserts passed, output checked.
+  `platform-tts.zp` (Phase 5) plus all six earlier packs were run
+  the same way on 2026-12-31: all seven `error: null`, asserts
+  passed, output checked. Re-run with a native `zepa run` when one
   is available; behaviour differences, if any, would most likely
   come from the newer native version, not the pack contents.
