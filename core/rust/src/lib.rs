@@ -11,13 +11,24 @@
 //!   executor may perform it (passwords refused, send/delete/pay
 //!   confirmed, off-screen coordinates refused).
 //! - [`mode`] — DryRun / Guide / Background / Drive.
-//! - [`decider`] — small heuristics: is it risky, does it look done,
-//!   was that speech meant for the agent.
+//! - [`decider`] — small heuristics (is it risky, does it look done,
+//!   was that speech meant for the agent) plus the structured
+//!   decider: `for_me`/`done`/`risky`/`stale` verdicts, strict JSON
+//!   parsing of planner decisions, and the rule that a decision
+//!   never downgrades a gate refusal.
 //! - [`timing`] — the six clocks (observation / transport /
 //!   inference / dispatch / app / feedback) with median/p95 summary.
 //! - [`frame`] — screen-frame change gate (Phase 2): downsampled
 //!   luminance signature, changed ratio, threshold + minimum
 //!   interval, exclusion-rectangle masking. Pure; never captures.
+//! - [`live`] — live-session state machine (Phase 3): consent to
+//!   start, stop from anywhere, user-touch pause, Esc-twice stop,
+//!   turn/time caps, EN + MM labels and refusal reasons.
+//! - [`bench`] — ring log of the last 20 runs (plan/decide/execute
+//!   timings + outcome) with median/p95 summary and a text table.
+//! - [`notes`] — per-app notes policy: caps, request matching, and
+//!   the delimited untrusted prompt block that can never override
+//!   safety rules or confirmations.
 //! - [`transcript`] — partial/final transcript buffer, wake/stop
 //!   phrases EN + MM, and the start-planning-while-talking
 //!   heuristic (speculative only; execution needs the final text).
@@ -29,11 +40,14 @@
 //! Zepa packs under `zepa/` at the repo root.
 
 pub mod action;
+pub mod bench;
 pub mod decider;
 pub mod frame;
 pub mod gate;
 pub mod grammar;
+pub mod live;
 pub mod mode;
+pub mod notes;
 pub mod timing;
 pub mod transcript;
 

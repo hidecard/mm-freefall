@@ -6,6 +6,8 @@
 //! echo "click 640 360" | mm-freefall-core parse
 //! mm-freefall-core doctor
 //! mm-freefall-core frame-demo         change-gate decisions on synthetic frames
+//! mm-freefall-core live-demo          live-session transitions (consent, pause, Esc-twice)
+//! mm-freefall-core bench-demo         bench table from synthetic run records
 //! ```
 //!
 //! Nothing here executes input or touches the network. `demo` shows
@@ -15,8 +17,10 @@
 use std::io::BufRead;
 use std::process::ExitCode;
 
+use mm_freefall_core::bench::{BenchLog, RunOutcome, RunRecord};
 use mm_freefall_core::frame::{ChangeGate, FrameSignature, MaskRect};
 use mm_freefall_core::gate::{classify, ScreenBounds};
+use mm_freefall_core::live::{EscOutcome, LiveSession};
 use mm_freefall_core::{parse_request, Action, Mode, VERSION};
 
 /// Assumed screen for demo/parse verdicts when the real one is unknown.
@@ -34,6 +38,8 @@ fn print_help() {
          \x20 mm-freefall-core parse              read action lines from stdin, print gate verdicts\n\
          \x20 mm-freefall-core doctor             version, platform, modules, mode defaults\n\
          \x20 mm-freefall-core frame-demo         change-gate decisions on synthetic frames (no capture)\n\
+         \x20 mm-freefall-core live-demo          live-session transitions (consent, pause, Esc-twice)\n\
+         \x20 mm-freefall-core bench-demo         bench table from synthetic run records\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
          EXAMPLES:\n\
@@ -148,7 +154,7 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
-    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript");
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes");
     println!(
         "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
         mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
@@ -162,6 +168,24 @@ fn doctor() -> ExitCode {
         mm_freefall_core::transcript::LONG_STABLE_MS
     );
     println!("screenshot action: gate verdict CONFIRM (capturing to send is sensitive)");
+    println!(
+        "live session defaults: consent required to start, max {} turns, max {}min, Esc-twice window {}ms, user touch pauses",
+        mm_freefall_core::live::DEFAULT_MAX_TURNS,
+        mm_freefall_core::live::DEFAULT_MAX_DURATION_MS / 60_000,
+        mm_freefall_core::live::DEFAULT_ESC_TWICE_WINDOW_MS
+    );
+    println!(
+        "structured decider: verdicts for_me/done/risky/stale, strict JSON, never downgrades a gate refusal"
+    );
+    println!(
+        "bench log: last {} runs, median/p95 per phase (plan/decide/execute/total)",
+        mm_freefall_core::bench::BENCH_CAP
+    );
+    println!(
+        "per-app notes: app <={} chars, text <={} chars, untrusted prompt block, cannot override safety/confirms",
+        mm_freefall_core::notes::MAX_NOTE_APP_CHARS,
+        mm_freefall_core::notes::MAX_NOTE_TEXT_CHARS
+    );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
 }
@@ -228,6 +252,82 @@ fn frame_demo() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Scripted live session on synthetic timestamps — no microphone,
+/// no screen, no executor. Shows consent refusal, the
+/// listen/plan/act loop, user-touch pause + resume, and Esc-twice.
+fn live_demo() -> ExitCode {
+    println!("live-demo: synthetic timestamps, nothing is heard, seen or executed");
+    let mut session = LiveSession::new();
+    let show = |session: &LiveSession, what: &str| {
+        let state = session.state();
+        println!(
+            "  {what:<34} -> {:<10} {} / {} (turns {})",
+            state.as_str(),
+            state.label_en(),
+            state.label_mm(),
+            session.turns()
+        );
+    };
+    show(&session, "new session");
+    match session.start(1_000, false) {
+        Ok(_) => println!("  start without consent              -> allowed (BUG)"),
+        Err(refusal) => println!(
+            "  start without consent              -> REFUSED ({}) / {}",
+            refusal.reason_en, refusal.reason_mm
+        ),
+    }
+    session.start(1_000, true).expect("consented start");
+    show(&session, "start with consent");
+    session.begin_planning(2_000).expect("planning");
+    show(&session, "request heard, planning");
+    session.begin_acting(2_500).expect("acting");
+    show(&session, "approved action, acting");
+    session.pause_on_user_touch().expect("touch pause");
+    show(&session, "user touches device, paused");
+    session.resume(4_000).expect("resume");
+    show(&session, "resumed");
+    session.finish_turn(4_500).expect("finish turn");
+    show(&session, "turn finished");
+    match session.esc_pressed(5_000).expect("first esc") {
+        EscOutcome::FirstPress => show(&session, "Escape once"),
+        EscOutcome::Stopped => show(&session, "Escape once (stopped?)"),
+    }
+    match session.esc_pressed(5_400).expect("second esc") {
+        EscOutcome::Stopped => show(&session, "Escape again within window"),
+        EscOutcome::FirstPress => show(&session, "Escape again (still running?)"),
+    }
+    ExitCode::SUCCESS
+}
+
+/// Bench table from synthetic records — no benchmark is run.
+fn bench_demo() -> ExitCode {
+    println!("bench-demo: synthetic run records, no benchmark was run");
+    let mut log = BenchLog::new();
+    for (plan, decide, execute, outcome) in [
+        (820, 45, 310, RunOutcome::Completed),
+        (640, 38, 260, RunOutcome::Completed),
+        (1_240, 52, 480, RunOutcome::Completed),
+        (590, 41, 230, RunOutcome::Stopped),
+        (710, 39, 290, RunOutcome::Completed),
+        (2_100, 60, 900, RunOutcome::Failed),
+        (660, 44, 275, RunOutcome::Completed),
+        (600, 36, 240, RunOutcome::Refused),
+    ] {
+        log.push(RunRecord::new(plan, decide, execute, outcome));
+    }
+    println!("{}", log.format_table());
+    if let Some(latest) = log.latest() {
+        println!(
+            "latest run: {} ({} / {}), slowest phase {}",
+            latest.outcome.as_str(),
+            latest.outcome.label_en(),
+            latest.outcome.label_mm(),
+            latest.slowest_phase()
+        );
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
@@ -250,6 +350,8 @@ fn main() -> ExitCode {
         Some("parse") => parse_stdin(),
         Some("doctor") => doctor(),
         Some("frame-demo") => frame_demo(),
+        Some("live-demo") => live_demo(),
+        Some("bench-demo") => bench_demo(),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
             print_help();
