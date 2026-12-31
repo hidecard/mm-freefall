@@ -33,6 +33,21 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 6 (0.6.0) adds **stream + privacy**: a consent-gated,
+in-memory stream session (`POST /v1/stream/session` with
+`start`/`stop`/`status`/`frame`) that answers changed/unchanged
+per client-captured frame from a coarse 32×18 luminance signature
+and never stores the frame, `private_mode` blocking capture
+outright, `excluded_apps` that must never be seen (a plan image is
+dropped when an exclusion list is set, since absence of an
+excluded app from an image cannot be verified), and
+`/v1/screen` reporting `original_width`/`original_height`/
+`downscale_factor` so image points can be rescaled to the real
+display. Honest limits: one session at a time, in memory only
+(gone on restart), no excluded-region masking of pixels yet —
+blocking is the behaviour until masking exists — and the stream
+face is HTTP-only (no MCP stream tool yet).
+
 Phase 5 (0.5.0) adds the **Linux desktop**: background/drive input
 through `xdotool` (argument lists only, typed text on stdin, apps
 via `gtk-launch`/`xdg-open`) and consent-gated screen capture
@@ -171,15 +186,16 @@ shapes in tests, not yet against a specific real MCP client.
 ## HTTP API
 
 JSON only, binds to localhost by default. Request bodies are capped
-at 64 KB, except `/v1/plan` (8 MB, for an attached screenshot) and
-`/v1/transcribe` (16 MB, for base64 audio); the decoded media is
-capped again (5 MB image, 10 MB audio). Request logs contain method,
+at 64 KB, except `/v1/plan` and `/v1/stream/session` (8 MB, for an
+attached screenshot/frame) and `/v1/transcribe` (16 MB, for base64
+audio); the decoded media is capped again (5 MB image/frame,
+10 MB audio). Request logs contain method,
 path, and status only — never request text, image data, or audio.
 
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "0.5.0"}
+{"ok": true, "service": "mm-freefall-brain", "version": "0.6.0"}
 ```
 
 ### `GET /v1/doctor`
@@ -205,9 +221,12 @@ model), the screenshot is attached to the planner request as an
 `image_url` data-URI content part, with its pixel size stated so
 `CLICK`/`DRAG` coordinates are positions inside that image. The plan
 notes say the image was sent to that provider. Instant commands and
-the demo planner ignore the image and say so in the notes. Note the
-coordinate limit: coordinates are in the (downscaled, max 1280 wide)
-image's space, not yet rescaled to the real display.
+the demo planner ignore the image and say so in the notes. Coordinates are in the (downscaled, max 1280 wide) image's space;
+`/v1/screen` reports `downscale_factor` (returned ÷ original
+width) so the client can rescale a point back to the real display
+by dividing by the factor (the Rust core's `coord` module is the
+shared rounding/clamping arithmetic). The brain itself does not
+yet rescale planner coordinates before execution.
 
 Returns `{actions, source, notes, mode}` where `source` is `instant`,
 `demo`, or `model`. Each action has a `kind`
@@ -218,6 +237,19 @@ the pointer already is". `mode` defaults to `dry-run`; `provider` may
 override the server default per request. The response also carries
 `plan_ms` (and its alias `timing_ms`), the server-side planning
 time.
+
+**Private mode and excluded apps (Phase 6).** A plan request may
+carry `"private_mode": true` and/or
+`"excluded_apps": ["Banking"]` (at most 20 names of 100
+characters; `"current_app"` may name the foreground app). With
+either set, any attached `screen_png_base64`/`screen` description
+is dropped before validation or planning — never decoded, sent to
+a provider, or echoed — and the plan notes say it was not used and
+why. The exclusion rule is deliberately strict: the brain cannot
+verify an excluded app is absent from an image, and it cannot yet
+mask excluded regions out of the pixels, so the whole image is
+blocked rather than risk showing a private app to a planner.
+Planning from the request text alone still proceeds.
 
 **Per-app notes.** A plan request may carry the person's own
 guidance for an app:
@@ -310,9 +342,15 @@ One screenshot, only when explicitly asked, only with consent:
 
 `consent: true` is required for **every** capture, in every mode
 (dry-run included — the image is for planning); without it the brain
-refuses and captures nothing. Returns
-`{png_base64, width, height, format: "png", captured_at}`. Captures
-wider than 1280 px are downscaled (aspect kept) before returning.
+refuses and captures nothing. `"private_mode": true` blocks capture
+outright (`403`), even with consent. Returns `{png_base64, width,
+height, original_width, original_height, downscale_factor, format:
+"png", captured_at}`, where `width`/`height` are the returned
+image, `original_*` the capture before downscaling, and
+`downscale_factor` is `width / original_width` (0.5 for
+2560 → 1280, 1.0 unchanged, 0 when the capture could not be
+decoded). Captures wider than 1280 px are downscaled (aspect kept)
+before returning.
 macOS uses `/usr/sbin/screencapture`; the terminal or app running
 the brain needs **Screen Recording permission** (System Settings →
 Privacy & Security → Screen Recording) or the error says so.
@@ -324,6 +362,48 @@ installed tool if one cannot capture this session); with none
 installed it returns an honest `501` naming the tools to install,
 as do other platforms. The PNG passes through a temp file that is deleted
 immediately; screenshots are never stored or logged.
+
+### `POST /v1/stream/session` (`start` | `stop` | `status` | `frame`)
+
+One consent-gated, in-memory screen-stream session. The client
+captures frames itself; the brain only answers, per frame, whether
+the screen changed enough to be worth sending to a planner. The
+same actions are also sub-paths (`/v1/stream/session/start`,
+`/stop`, `/status`, `/frame`; stop/status accept an empty body).
+
+```json
+{"action": "start", "consent": true, "excluded_apps": ["Banking"], "min_interval_ms": 750}
+{"action": "frame", "session_id": "<from start>", "current_app": "Mail", "frame_png_base64": "<png>"}
+{"action": "status"}
+{"action": "stop"}
+```
+
+`start` needs `consent: true` for that session, refuses in
+`private_mode` (`403`), and refuses while another session is
+active (`409`); it returns a `session_id`. Each `frame` is reduced
+server-side to a 32×18 average-luminance signature (cell delta 16,
+threshold 2.0% of cells, minimum interval 750 ms by default,
+`min_interval_ms` 0–60000 at start — the Rust core's change-gate
+numbers) and compared with the last frame that counted as changed;
+the response carries `changed` (bool), `changed_ratio`, `decision`
+(`changed` | `unchanged` | `too_soon` | `blocked_private_mode` |
+`blocked_excluded_app`), the frame `width`/`height`, and the
+counters `frames_received`/`frames_changed`/`frames_skipped`/
+`frames_blocked` (always received = changed + skipped + blocked).
+The first frame always counts as changed; skipped frames never
+replace the remembered signature, so a too-soon change still sends
+after the interval and slow drift accumulates. A frame submitted
+with `private_mode: true`, or whose `current_app` exactly matches
+an excluded app (trimmed, case-insensitive, no substring matching),
+is blocked **before decoding** — counted, `changed: false`, and the
+signature untouched. **Frame bytes are never stored, logged, or
+returned**; only the coarse signature and counters live in memory,
+and `stop` deletes them (its response is the final counter
+summary; stopping with no session is a plain `active: false`
+no-op, as is `status`). Frames are capped at 5 MB decoded and
+40 M pixels. Limits: one session per brain process, no persistence
+across restarts, and no pixel masking of excluded regions — an
+excluded app blocks the whole frame.
 
 ### `POST /v1/transcribe`
 
@@ -412,6 +492,14 @@ configured.
   are downscaled, returned to the localhost client, and never stored
   or logged. A screenshot attached to `/v1/plan` goes only to the
   planner provider the person chose (hosted model, or local Ollama).
+- **Private mode and excluded apps block screen use (Phase 6).**
+  `private_mode` refuses `/v1/screen`, stream start, and stream
+  frames, and drops any plan image/description. An `excluded_apps`
+  list blocks stream frames from those apps before decoding and
+  drops plan images entirely (absence from an image cannot be
+  verified; pixel masking does not exist yet). Stream frames are
+  reduced to a signature and never stored; stopping the session
+  deletes the signature and counters.
 - **Audio never leaves this machine.** `/v1/transcribe` forwards only
   to a literal-loopback whisper server, refuses redirects and
   proxies, and sends no API key.
@@ -478,7 +566,17 @@ argument lists, typed text on stdin never in argv, key-chord
 mapping and unknown-key errors, gtk-launch/xdg-open choice,
 missing-xdotool install hint with the ydotool note), screen-tool
 selection order and missing-tool error, and doctor's PATH-lookup
-tool report (fake tools are reported, never run).
+tool report (fake tools are reported, never run). Phase 6 tests
+cover `/v1/screen` original size + downscale factor (downscaled,
+unchanged, undecodable) and private-mode refusal (capturer never
+runs), the stream session lifecycle (consent/private/double-start
+refusals, first/identical/changed frames, excluded and private
+frames blocked before decoding without poisoning the signature,
+too-soon, counter invariant, stop deleting the signature, status
+carrying no frame data, caps), and plan privacy against a fake
+provider (private/excluded images and descriptions never reach it,
+notes explain the block, blocked malformed images are dropped
+before validation).
 macOS/Windows/Linux capture and input themselves are
 compile- and unit-verified only, not yet verified on real
 machines.
