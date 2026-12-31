@@ -166,6 +166,44 @@ class AppStrings {
   String get replay =>
       pick('Replay last request', 'နောက်ဆုံး တောင်းဆိုချက် ပြန်လုပ်ပါ');
 
+  // Packs (v0.4.0).
+  String get packs => pick('Packs', 'Pack များ');
+  String get bundledPacks => pick('Bundled packs', 'ပါဝင်ပြီးသား pack များ');
+  String get bundledPacksHint => pick(
+    'Readable Zepa rule packs bundled with the app (in the zepa/ '
+        'folder). They mirror the rules that run; listing them here '
+        'does not change behaviour.',
+    'App နဲ့အတူ ပါတဲ့ ဖတ်လို့ရတဲ့ Zepa စည်းမျဉ်း pack များ '
+        '(zepa/ folder ထဲမှာ)။ အလုပ်လုပ်နေတဲ့ စည်းမျဉ်းတွေနဲ့ '
+        'တူညီပါတယ်။ ဒီမှာ ပြတာက အပြုအမူကို မပြောင်းပါ။',
+  );
+  String get customPack => pick('Custom instant pack', 'ကိုယ်ပိုင် အမြန် pack');
+  String get customPackHint => pick(
+    'Paste your own instant phrases, one per line: '
+        '"phrase => action", for example "open gmail => open_app Gmail". '
+        '# starts a comment. Phrases can be English or Burmese and '
+        'match before the planner. Risky actions (send, delete, pay, '
+        'submit, screenshot, pressing Enter) and anything mentioning '
+        'a password are rejected. Up to 100 entries. Saved in secure '
+        'storage when you tap Save below.',
+    'ကိုယ်ပိုင် အမြန်စကားစုတွေကို တစ်ကြောင်းတစ်ခု ကူးထည့်ပါ: '
+        '"phrase => action"၊ ဥပမာ "open gmail => open_app Gmail"။ '
+        '# က မှတ်ချက်ပါ။ စကားစုက အင်္ဂလိပ် သို့မဟုတ် မြန်မာ '
+        'ဖြစ်နိုင်ပြီး planner မတိုင်ခင် ကိုက်ညီပါတယ်။ အန္တရာယ်ရှိတဲ့ '
+        'action (send, delete, pay, submit, screenshot, Enter နှိပ်တာ) '
+        'နဲ့ စကားဝှက် ပါတာကို ငြင်းပါတယ်။ အများဆုံး ၁၀၀ ခု။ '
+        'အောက်က Save နှိပ်ရင် လုံခြုံသိမ်းဆည်းမှုမှာ သိမ်းပါတယ်။',
+  );
+  String get importPack => pick('Import pack', 'Pack ထည့်ပါ');
+  String get deletePack =>
+      pick('Delete imported pack', 'ထည့်ထားတဲ့ pack ဖျက်ပါ');
+  String get noCustomPack =>
+      pick('No custom pack imported yet.', 'ကိုယ်ပိုင် pack မထည့်ရသေးပါ။');
+  String customPackCount(int count) => pick(
+    'Custom instant pack: $count phrase${count == 1 ? '' : 's'} imported.',
+    'ကိုယ်ပိုင် အမြန် pack: စကားစု $count ခု ထည့်ထားပါတယ်။',
+  );
+
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
       'Dry-run: plans the steps and shows them. Nothing on your device is touched.',
