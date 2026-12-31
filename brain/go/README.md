@@ -33,6 +33,26 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 7 (0.7.0) adds **update check + voice hardening**:
+`mm-freefall-brain update-check` asks the GitHub releases API for
+the latest release, compares it with the running version (semver;
+prereleases are never offered), and names the asset for your
+platform — it **downloads and installs nothing** and sends no key
+(download from the release page and verify against `SHA256SUMS`
+yourself; `--current`, `--platform`, `--api-url`, `--json` flags).
+`POST /v1/transcribe` now validates the WAV header (RIFF/fmt/data,
+channels, sample rate, bits, frame consistency) before forwarding
+anything: unusable audio is a plain `400`, accepted audio is
+reported back (`audio: {sample_rate, channels, bits_per_sample,
+duration_ms, whisper_ideal, warnings}`; 16 kHz mono 16-bit PCM is
+ideal, 8–48 kHz mono/stereo is accepted with warnings). `doctor`
+reports `whisper_status` (`listening` / `not_running` /
+`invalid_url`) plus `whisper_expected_format`, so "start whisper"
+and "fix the URL" are no longer the same bare `false`. Honest
+limits: listening means a loopback dial was accepted, not proof
+the listener is whisper; there is still no signed auto-update
+(owner-gated signing keys).
+
 Phase 6 (0.6.0) adds **stream + privacy**: a consent-gated,
 in-memory stream session (`POST /v1/stream/session` with
 `start`/`stop`/`status`/`frame`) that answers changed/unchanged
@@ -89,6 +109,10 @@ go build -o mm-freefall-brain ./cmd/mm-freefall-brain
 # Plain-words configuration and permission check:
 ./mm-freefall-brain doctor
 
+# Is there a newer release? (metadata only, downloads nothing)
+./mm-freefall-brain update-check
+./mm-freefall-brain update-check --platform android --json
+
 # Run the localhost API (demo planner by default):
 ./mm-freefall-brain serve
 
@@ -114,8 +138,10 @@ OPENROUTER_API_KEY=... ./mm-freefall-brain serve --provider openai-compatible --
 Flags: `--addr` (default `127.0.0.1:8765`), `--provider`
 (`demo` | `openai-compatible` | `ollama`), `--model`, `--base-url`,
 `--text` (demo, bench), `--registry` (serve; pack registry
-directory). Subcommands: `serve` (default), `mcp`, `doctor`,
-`demo`, `bench`, `pack list|validate|show`, `version`.
+directory), `--current`/`--platform`/`--api-url`/`--json`
+(update-check; the API URL must be https, or http on loopback).
+Subcommands: `serve` (default), `mcp`, `doctor`, `demo`, `bench`,
+`pack list|validate|show`, `update-check`, `version`.
 
 Ollama is reached through its OpenAI-compatible endpoint at
 `http://127.0.0.1:11434/v1` by default. The same client serves OpenAI
@@ -195,7 +221,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "0.6.0"}
+{"ok": true, "service": "mm-freefall-brain", "version": "0.7.0"}
 ```
 
 ### `GET /v1/doctor`
@@ -206,8 +232,13 @@ availability with its permission hint, on Linux which executor/
 screen tools are installed (`linux_executor_tool`,
 `linux_screen_tool`, `linux_tools_hint` — PATH lookup only), and
 whether a local whisper
-server is listening (dial only — no audio is sent). Doctor never
-captures the screen.
+server is listening (dial only — no audio is sent), as
+`whisper_status` (`listening` — a dial was accepted, not proof it
+is whisper / `not_running` — `/v1/transcribe` will answer 502
+until you start one / `invalid_url` — fix
+`MM_FREEFALL_WHISPER_URL` to loopback) with
+`whisper_expected_format` and a hint naming the exact next step.
+Doctor never captures the screen.
 
 ### `POST /v1/plan`
 
@@ -414,7 +445,17 @@ Speech-to-text through a whisper server **on this machine only**:
 ```
 
 `language` is `my`, `en`, or `auto` (default); audio is capped at
-10 MB. The brain forwards the audio as multipart form data to
+10 MB. The WAV header is validated first (RIFF/fmt/data chunks,
+PCM or IEEE-float, mono/stereo, 8–48 kHz, 8/16/24/32-bit,
+consistent byte rate/block align, whole frames): unusable audio
+is a plain `400` naming the problem (including the offending
+sample rate) and nothing is forwarded. Accepted audio is
+reported in the response as `audio: {format, audio_format,
+channels, sample_rate, bits_per_sample, data_bytes, duration_ms,
+whisper_ideal, warnings}` — 16 kHz mono 16-bit PCM is
+whisper-ideal; anything else sane is accepted with warnings
+(stereo, non-16 kHz rate, non-16-bit). The brain then forwards
+the audio as multipart form data to
 `MM_FREEFALL_WHISPER_URL` (default
 `http://127.0.0.1:8178/v1/audio/transcriptions`) and returns
 `{text, language}`. The URL must be literal loopback
@@ -500,6 +541,11 @@ configured.
   verified; pixel masking does not exist yet). Stream frames are
   reduced to a signature and never stored; stopping the session
   deletes the signature and counters.
+- **Update check downloads nothing.** `update-check` makes one
+  metadata GET (https, or http on loopback for a local mirror;
+  redirects capped and scheme-checked), sends no key/token, and
+  only names the asset. Installing stays a human action verified
+  against `SHA256SUMS`.
 - **Audio never leaves this machine.** `/v1/transcribe` forwards only
   to a literal-loopback whisper server, refuses redirects and
   proxies, and sends no API key.
@@ -566,7 +612,17 @@ argument lists, typed text on stdin never in argv, key-chord
 mapping and unknown-key errors, gtk-launch/xdg-open choice,
 missing-xdotool install hint with the ydotool note), screen-tool
 selection order and missing-tool error, and doctor's PATH-lookup
-tool report (fake tools are reported, never run). Phase 6 tests
+tool report (fake tools are reported, never run). Phase 7 tests cover semver parse/compare (prerelease ordering,
+build metadata ignored, garbage rejected), asset picking per
+platform (app bundle before brain fallback, SHA256SUMS and other
+platforms never picked, iOS/other none), `update-check` against a
+fake GitHub server (update/up-to-date/local-newer/prerelease,
+rate-limit and bad-tag errors, no Authorization header, non-https
+and credential URLs refused), WAV validation (ideal/stereo-44.1k
+reports, extra LIST chunk with padding, truncated/bad-rate/
+3-channel/A-law refusals), transcribe refusing bad WAV with 400
+and reporting the accepted sample rate, and doctor's three
+whisper statuses. Phase 6 tests
 cover `/v1/screen` original size + downscale factor (downscaled,
 unchanged, undecodable) and private-mode refusal (capturer never
 runs), the stream session lifecycle (consent/private/double-start
