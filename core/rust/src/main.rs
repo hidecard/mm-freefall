@@ -10,6 +10,8 @@
 //! mm-freefall-core bench-demo         bench table from synthetic run records
 //! mm-freefall-core platform-demo      platform capability matrix + TTS speak policy
 //! mm-freefall-core stream-demo        stream session + privacy policy + coordinate rescaling
+//! mm-freefall-core update-demo        semver compare + asset pick on a synthetic release (no network)
+//! mm-freefall-core voice-demo         WAV validation on synthetic audio (no recording)
 //! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
@@ -30,6 +32,8 @@ use mm_freefall_core::live::{EscOutcome, LiveSession};
 use mm_freefall_core::platform::Platform;
 use mm_freefall_core::stream::{StreamPolicy, StreamSession};
 use mm_freefall_core::tts::{evaluate_speak, SpeakSource, MAX_SPEAK_CHARS};
+use mm_freefall_core::update::{pick_asset, verdict, ReleaseAsset, SemVer};
+use mm_freefall_core::voice::{parse_wav, synthetic_wav};
 use mm_freefall_core::{parse_request, Action, Mode, VERSION};
 
 /// Assumed screen for demo/parse verdicts when the real one is unknown.
@@ -51,6 +55,8 @@ fn print_help() {
          \x20 mm-freefall-core bench-demo         bench table from synthetic run records\n\
          \x20 mm-freefall-core platform-demo      platform capability matrix + TTS speak policy\n\
          \x20 mm-freefall-core stream-demo        stream session + privacy policy + coordinate rescaling\n\
+         \x20 mm-freefall-core update-demo        semver compare + asset pick, synthetic release (no network)\n\
+         \x20 mm-freefall-core voice-demo         WAV validation on synthetic audio (no recording)\n\
          \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
@@ -166,7 +172,7 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
-    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord");
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord, update, voice");
     println!(
         "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
         mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
@@ -225,6 +231,15 @@ fn doctor() -> ExitCode {
     println!(
         "coordinate rescaling: screenshots at most {}px wide, downscale_factor = returned/original width, image points rescale to the real display with rounding + clamping",
         MAX_SCREEN_WIDTH
+    );
+    println!(
+        "update check: semver compare + asset pick by platform, prereleases never offered, check-only — the Go brain asks GitHub, nothing here downloads (update-demo)"
+    );
+    println!(
+        "voice wav: {}-{} Hz mono/stereo accepted, {} Hz mono 16-bit PCM whisper-ideal, sample rate always reported (voice-demo)",
+        mm_freefall_core::voice::MIN_SAMPLE_RATE,
+        mm_freefall_core::voice::MAX_SAMPLE_RATE,
+        mm_freefall_core::voice::WHISPER_SAMPLE_RATE
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -427,6 +442,8 @@ fn main() -> ExitCode {
         Some("bench-demo") => bench_demo(),
         Some("platform-demo") => platform_demo(),
         Some("stream-demo") => stream_demo(),
+        Some("update-demo") => update_demo(),
+        Some("voice-demo") => voice_demo(),
         Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
@@ -559,4 +576,81 @@ fn pack_validate(path: Option<&str>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Semver compare + asset pick on a synthetic release — no network,
+/// nothing downloaded. The Go brain's `update-check` is the live
+/// face; this prints the shared decision rules.
+fn update_demo() -> ExitCode {
+    println!("update-demo: synthetic release, no network, nothing is downloaded");
+    let current = SemVer::parse(VERSION).expect("crate version parses");
+    let assets: Vec<ReleaseAsset> = [
+        "mm-freefall-android.apk",
+        "mm-freefall-windows.zip",
+        "mm-freefall-macos.zip",
+        "mm-freefall-linux.tar.gz",
+        "SHA256SUMS",
+    ]
+    .iter()
+    .map(|name| ReleaseAsset {
+        name: name.to_string(),
+        url: format!("https://github.com/hidecard/mm-freefall/releases/download/v0.8.0/{name}"),
+        size: 0,
+    })
+    .collect();
+    for tag in ["v0.7.0", "v0.8.0", "v0.8.0-rc.1", "v0.6.0"] {
+        let latest = SemVer::parse(tag).expect("demo tag");
+        let v = verdict(&current, &latest, false);
+        println!(
+            "  current {} vs latest {:<12} -> {:<24} {} / {}",
+            current.to_string_canonical(),
+            tag,
+            v.as_str(),
+            v.reason().0,
+            v.reason().1
+        );
+    }
+    for platform in Platform::ALL {
+        match pick_asset(platform, &assets) {
+            Some(asset) => println!("  asset for {:<8} -> {}", platform.as_str(), asset.name),
+            None => println!(
+                "  asset for {:<8} -> none offered (no honest asset for this platform)",
+                platform.as_str()
+            ),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// WAV validation on synthetic silence — nothing is recorded or
+/// sent. Shows the whisper-ideal shape, an accepted-with-warnings
+/// shape, and a refusal.
+fn voice_demo() -> ExitCode {
+    println!("voice-demo: synthetic wav bytes, nothing is recorded or sent");
+    for (label, audio) in [
+        (
+            "16 kHz mono 16-bit, 1s",
+            synthetic_wav(16_000, 1, 16, 16_000),
+        ),
+        (
+            "44.1 kHz stereo 16-bit, 1s",
+            synthetic_wav(44_100, 2, 16, 44_100),
+        ),
+        ("4 kHz mono (too low)", synthetic_wav(4_000, 1, 16, 4_000)),
+        (
+            "not a wav at all",
+            b"hello, this is not audio......".to_vec(),
+        ),
+    ] {
+        match parse_wav(&audio) {
+            Ok(info) => {
+                println!("  {label:<28} -> ACCEPT {}", info.summary_line());
+                for (en, mm) in info.warnings() {
+                    println!("      warning: {en} / {mm}");
+                }
+            }
+            Err(e) => println!("  {label:<28} -> REFUSE {} / {}", e.reason_en, e.reason_mm),
+        }
+    }
+    ExitCode::SUCCESS
 }
