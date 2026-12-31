@@ -189,6 +189,7 @@ jobs:
           - Voice push-to-talk (Android/macOS, Burmese + English), screen attach with consent + preview, secure key storage
           - Live mode session, decision wiring, per-app notes, replay/bench timing, MCP server in the Go brain
           - Linux build, iOS guide-only mode, Zepa pack registry + custom instant pack import
+          - Linux executor/screen via brain, Android named-target click + typing, optional TTS speak results
           - Instant commands in English + Burmese, no model and no key
           - Offline Demo planner; optional OpenAI-compatible / Ollama planner
           - Safety gate: send/delete/pay/submit need confirmation, passwords always refused
