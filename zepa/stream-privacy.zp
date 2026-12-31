@@ -1,0 +1,217 @@
+# Mm Freefall — stream session + privacy policy (Phase 6).
+#
+# The readable mirror of core/rust/src/stream.rs and coord.rs, and
+# of the Go brain's POST /v1/stream/session, private_mode and
+# excluded_apps handling. One set of numbers and decisions every
+# surface must agree on: consent to start a stream, private mode
+# blocks capture, excluded apps are never compared, an attached
+# plan image is blocked when an exclusion list is set (absence of
+# an excluded app from an image cannot be verified), frames are
+# counted and never stored, and screenshot points rescale back to
+# the real display. If a number changes here, change it in Rust
+# and Go in the same pass.
+#
+# Run:  zepa run stream-privacy.zp
+
+# Caps and gate numbers, same as stream.rs / stream.go. Zepa
+# numbers here are integers, so the 2.0% change threshold is 20
+# permille of the 32x18 = 576 signature cells, and a downscale
+# factor of 0.5 is 500 permille.
+fn max_excluded_apps():
+    return 20
+
+fn max_excluded_app_chars():
+    return 100
+
+fn max_screen_width():
+    return 1280
+
+fn change_gate():
+    return {"grid_width": 32, "grid_height": 18, "cells": 576,
+        "cell_change_delta": 16, "threshold_permille": 20,
+        "min_interval_ms": 750}
+
+# May a frame be captured/compared right now? Private mode
+# first, then an excluded app in front. current_excluded is the
+# exact-match result (trimmed, case-insensitive, no substring:
+# excluding "Mail" does not block "Mailbox") from Rust/Go.
+fn capture_decision(private_mode, current_excluded):
+    if private_mode:
+        return "blocked_private_mode"
+    if current_excluded:
+        return "blocked_excluded_app"
+    return "allowed"
+
+# May an attached screenshot/description be used for planning?
+# Stricter than capture: any exclusion list blocks it, because
+# the brain cannot verify an excluded app is absent from an
+# image. Masking excluded regions out of the pixels is not
+# implemented yet; blocking is the honest behaviour.
+fn plan_screen_decision(private_mode, excluded_count):
+    if private_mode:
+        return "blocked_private_mode"
+    if excluded_count > 0:
+        return "blocked_excluded_app"
+    return "allowed"
+
+# A stream session starts only with consent for that session,
+# never in private mode, and never twice.
+fn stream_start_decision(consent, private_mode, already_active):
+    if private_mode:
+        return "refused_private_mode"
+    if consent == false:
+        return "refused_no_consent"
+    if already_active:
+        return "refused_already_active"
+    return "start"
+
+# One submitted frame -> outcome, same strings as Rust
+# StreamFrameOutcome and the Go frame response. Privacy is
+# checked before the change gate: a blocked frame is counted
+# and otherwise untouched, so it neither triggers a send nor
+# poisons the remembered signature. A too-soon change is not
+# lost; the next frame after the interval still sends.
+fn frame_outcome(private_mode, current_excluded, is_first, changed_cells, ms_since_last_changed):
+    let blocked = capture_decision(private_mode, current_excluded)
+    if blocked != "allowed":
+        return blocked
+    if is_first:
+        return "changed"
+    if changed_cells * 1000 / change_gate()["cells"] <= change_gate()["threshold_permille"]:
+        return "unchanged"
+    if ms_since_last_changed < change_gate()["min_interval_ms"]:
+        return "too_soon"
+    return "changed"
+
+# Frame counters always satisfy this; rejected frames (bad PNG,
+# wrong session) are not counted at all.
+fn counters_ok(received, changed, skipped, blocked):
+    return received == changed + skipped + blocked
+
+# --- Coordinate rescaling --------------------------------------
+# The brain returns screenshots at most 1280 wide and reports
+# width/height, original_width/original_height and
+# downscale_factor (returned / original, 0.5 for 2560 -> 1280).
+# A planner names points inside the returned image; the executor
+# clicks the real display. Integer permille here, float in
+# Rust/Go, same value. 0 means "no valid factor" (unknown size
+# or an upscale, which is not a downscale).
+fn downscale_factor_permille(original_width, returned_width):
+    if original_width == 0:
+        return 0
+    if returned_width == 0:
+        return 0
+    if returned_width > original_width:
+        return 0
+    return returned_width * 1000 / original_width
+
+# Size after downscaling to at most max_width, aspect kept,
+# height rounded to the nearest pixel (at least 1). Same maths
+# as coord.rs scaled_size and the Go brain's scaledSize.
+fn scaled_width(width, max_width):
+    if width <= max_width:
+        return width
+    return max_width
+
+fn scaled_height(width, height, max_width):
+    if width <= max_width:
+        return height
+    let scaled = (height * max_width + width / 2) / width
+    if scaled < 1:
+        return 1
+    return scaled
+
+# One coordinate from one pixel space to another, rounded to the
+# nearest pixel and clamped into the target. -1 means refused:
+# the -1,-1 "current pointer" sentinel and empty sizes are
+# never scaled into a real click.
+fn rescale_coord(coord, from_size, to_size):
+    if coord < 0:
+        return -1
+    if from_size == 0:
+        return -1
+    if to_size == 0:
+        return -1
+    let scaled = (coord * to_size + from_size / 2) / from_size
+    if scaled >= to_size:
+        return to_size - 1
+    return scaled
+
+fn privacy_rules():
+    return [
+        {"en": "A stream session starts only with consent for that session, and stopping it deletes the frame signature and counters.",
+         "mm": "stream session ကို သဘောတူညီမှုနဲ့သာ စတင်ပြီး ရပ်လိုက်ရင် frame signature နဲ့ counter တွေကို ဖျက်ပါတယ်။"},
+        {"en": "Private mode blocks capture outright: no screenshot, no stream start, and frames are blocked without being compared.",
+         "mm": "private mode က ရိုက်ယူမှုကို လုံးဝ ပိတ်ပါတယ်: screenshot မရ၊ stream မစတင်ရ၊ frame တွေကို မနှိုင်းယှဉ်ဘဲ ပိတ်ပါတယ်။"},
+        {"en": "Excluded apps must never be seen: a frame with an excluded app in front is blocked, and a plan image is dropped when an exclusion list is set.",
+         "mm": "ဖယ်ထားတဲ့ app တွေကို မမြင်ရပါ: ရှေ့မှာ ရှိနေတဲ့ frame ကို ပိတ်ပြီး exclusion list ရှိရင် plan image ကို ဖယ်ပါတယ်။"},
+        {"en": "Frames are reduced to a coarse change signature and counted; the frame itself is never stored, logged or returned.",
+         "mm": "frame တွေကို ကြမ်းတမ်းတဲ့ change signature အဖြစ် လျှော့ပြီး ရေတွက်ပါတယ်၊ frame ကိုယ်တိုင်ကို သိမ်း၊ log၊ ပြန် မပေးပါ။"},
+        {"en": "Only changed frames are worth sending: unchanged and too-soon frames are skipped, and a too-soon change is not lost.",
+         "mm": "ပြောင်းလဲတဲ့ frame တွေကိုသာ ပို့သင့်ပါတယ်၊ မပြောင်းတာနဲ့ စောလွန်းတာကို ကျော်ပြီး စောလွန်းတဲ့ ပြောင်းလဲမှု မပျောက်ပါ။"},
+        {"en": "Screenshot points rescale to the real display by the downscale factor, rounded and clamped so a click never lands off-screen.",
+         "mm": "screenshot point တွေကို downscale factor နဲ့ တကယ့် display သို့ ပြန်ချဲ့ပြီး မျက်နှာပြင်ပြင် မကျအောင် ကန့်သတ်ပါတယ်။"}
+    ]
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall stream session + privacy policy (Phase 6)")
+    let gate = change_gate()
+    lines = append(lines, "change gate: grid " + str(gate["grid_width"]) + "x" + str(gate["grid_height"]) + " (" + str(gate["cells"]) + " cells), cell delta " + str(gate["cell_change_delta"]) + ", threshold " + str(gate["threshold_permille"]) + " permille (2.0%), minimum interval " + str(gate["min_interval_ms"]) + "ms")
+    lines = append(lines, "exclusions: at most " + str(max_excluded_apps()) + " apps of " + str(max_excluded_app_chars()) + " chars, exact match only")
+    lines = append(lines, "  start without consent -> " + stream_start_decision(false, false, false))
+    lines = append(lines, "  start in private mode -> " + stream_start_decision(true, true, false))
+    lines = append(lines, "  first frame -> " + frame_outcome(false, false, true, 0, 0))
+    lines = append(lines, "  identical frame -> " + frame_outcome(false, false, false, 0, 5000))
+    lines = append(lines, "  half the screen changes -> " + frame_outcome(false, false, false, 288, 5000))
+    lines = append(lines, "  half changes 200ms after a change -> " + frame_outcome(false, false, false, 288, 200))
+    lines = append(lines, "  excluded app in front -> " + frame_outcome(false, true, false, 288, 5000))
+    lines = append(lines, "  private mode frame -> " + frame_outcome(true, false, false, 288, 5000))
+    lines = append(lines, "  plan image, exclusion list set -> " + plan_screen_decision(false, 1))
+    lines = append(lines, "  plan image, no exclusions -> " + plan_screen_decision(false, 0))
+    lines = append(lines, "coordinates: 2560x1440 capture -> " + str(scaled_width(2560, max_screen_width())) + "x" + str(scaled_height(2560, 1440, max_screen_width())) + " image, downscale factor " + str(downscale_factor_permille(2560, 1280)) + " permille")
+    lines = append(lines, "  planner point (640, 360) in image -> display (" + str(rescale_coord(640, 1280, 2560)) + ", " + str(rescale_coord(360, 720, 1440)) + ")")
+    for rule in privacy_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(capture_decision(false, false) == "allowed", "open capture allowed")
+assert(capture_decision(true, false) == "blocked_private_mode", "private blocks capture")
+assert(capture_decision(true, true) == "blocked_private_mode", "private checked first")
+assert(capture_decision(false, true) == "blocked_excluded_app", "excluded app blocks")
+assert(plan_screen_decision(false, 0) == "allowed", "no exclusions, image allowed")
+assert(plan_screen_decision(false, 1) == "blocked_excluded_app", "any list blocks plan image")
+assert(plan_screen_decision(true, 0) == "blocked_private_mode", "private blocks plan image")
+assert(stream_start_decision(true, false, false) == "start", "consented start")
+assert(stream_start_decision(false, false, false) == "refused_no_consent", "consent required")
+assert(stream_start_decision(true, true, false) == "refused_private_mode", "private start refused")
+assert(stream_start_decision(true, false, true) == "refused_already_active", "double start refused")
+assert(frame_outcome(false, false, true, 0, 0) == "changed", "first frame changed")
+assert(frame_outcome(false, false, false, 0, 5000) == "unchanged", "identical unchanged")
+assert(frame_outcome(false, false, false, 1, 5000) == "unchanged", "one cell below threshold")
+assert(frame_outcome(false, false, false, 288, 5000) == "changed", "half screen changed")
+assert(frame_outcome(false, false, false, 288, 200) == "too_soon", "too soon skipped")
+assert(frame_outcome(false, false, false, 288, 750) == "changed", "interval reached")
+assert(frame_outcome(false, true, true, 576, 5000) == "blocked_excluded_app", "blocked before gate")
+assert(frame_outcome(true, false, true, 576, 5000) == "blocked_private_mode", "private before gate")
+assert(counters_ok(5, 2, 1, 2) == true, "counter invariant holds")
+assert(counters_ok(5, 2, 1, 1) == false, "counter invariant catches loss")
+assert(downscale_factor_permille(2560, 1280) == 500, "half size is 500 permille")
+assert(downscale_factor_permille(1280, 1280) == 1000, "unchanged is 1000 permille")
+assert(downscale_factor_permille(0, 1280) == 0, "unknown original has no factor")
+assert(downscale_factor_permille(1280, 2560) == 0, "upscale is not a downscale")
+assert(scaled_width(2560, 1280) == 1280, "wide capture scaled")
+assert(scaled_height(2560, 1440, 1280) == 720, "aspect kept")
+assert(scaled_height(2000, 3000, 1280) == 1920, "portrait aspect kept")
+assert(scaled_height(4000, 10, 1280) == 3, "height rounds to nearest")
+assert(scaled_width(800, 1280) == 800, "narrow capture unchanged")
+assert(rescale_coord(640, 1280, 2560) == 1280, "centre rescales to centre")
+assert(rescale_coord(1279, 1280, 2560) == 2558, "last pixel stays on display")
+assert(rescale_coord(5000, 1280, 2560) == 2559, "past edge clamps")
+assert(rescale_coord(-1, 1280, 2560) == -1, "sentinel refused")
+assert(rescale_coord(10, 0, 2560) == -1, "empty source refused")
+assert(len(privacy_rules()) == 6, "six privacy rules")
+
+say render()
+say "frame demo: excluded app -> " + frame_outcome(false, true, false, 288, 5000) + ", plan image with exclusions -> " + plan_screen_decision(false, 1)

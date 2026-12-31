@@ -14,6 +14,7 @@ risky word changes, change it in every surface in the same pass.
 | `live-notes.zp` | Phase 3 live + notes rules: six live states EN + MM, consent rules, Esc-twice window (700ms) + turn/time caps, decision verdicts (`for_me`/`done`/`risky`/`stale`) with the never-downgrade combine rule, notes-never-override policy |
 | `pack-registry.zp` | Phase 4 community pack registry rules: three kinds (instant/app-notes/policy), shared plain-text format, low-risk-only instant actions, packs never disable confirmations/consent, SHA-256-verified index |
 | `platform-tts.zp` | Phase 5 platform capability matrix (Android/macOS/Windows/Linux/iOS/other: voice/screen/execution/guide-only, EN + MM limit notes, mode coercion) + TTS speak policy (result summary only, never secrets/screen text, 240-char cap, en-US/my-MM locale) |
+| `stream-privacy.zp` | Phase 6 stream session + privacy policy: consent to start, private mode blocks capture, excluded apps (max 20 × 100 chars, exact match) never compared, plan image blocked when an exclusion list is set, frame outcomes/counters, downscale factor (permille) + coordinate rescaling with clamping |
 | `app-notes.example.zp` | Per-app notes example (Mail sign-off style, draft-before-send, …). Copy to `app-notes.zp` and edit. Notes guide style only — they can never override the safety policy |
 
 ## Run
@@ -28,6 +29,7 @@ zepa run voice-screen.zp
 zepa run live-notes.zp
 zepa run pack-registry.zp
 zepa run platform-tts.zp
+zepa run stream-privacy.zp
 ```
 
 Each pack prints its contents and runs `assert` self-checks first,
@@ -39,8 +41,9 @@ so a broken edit fails loudly instead of printing wrong rules.
   gate (with screen bounds and whole-word English matching), modes,
   decider (incl. structured verdicts), timing, frame change-gate,
   transcript logic, live-session state machine, bench log, notes
-  policy, platform capability matrix, TTS speak policy. Its tests
-  pin the behaviour.
+  policy, platform capability matrix, TTS speak policy, stream
+  session + privacy policy, coordinate rescaling. Its tests pin
+  the behaviour.
 - **Go brain** (`../brain/go/`): planner/executor on desktop; speaks
   the same one-action-per-line protocol and must pass every line
   through the gate rules before performing it.
@@ -72,6 +75,8 @@ so a broken edit fails loudly instead of printing wrong rules.
   2026-12-31: `error: null`, asserts passed, output checked.
   `platform-tts.zp` (Phase 5) plus all six earlier packs were run
   the same way on 2026-12-31: all seven `error: null`, asserts
-  passed, output checked. Re-run with a native `zepa run` when one
+  passed, output checked. `stream-privacy.zp` (Phase 6) plus all
+  seven earlier packs were run the same way on 2027-01-01: all
+  eight `error: null`, asserts passed, output checked. Re-run with a native `zepa run` when one
   is available; behaviour differences, if any, would most likely
   come from the newer native version, not the pack contents.
