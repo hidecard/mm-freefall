@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
+
+import 'platform_capabilities.dart';
 
 /// Push-to-talk voice input (v0.2.0: real recognition).
 ///
@@ -14,9 +15,10 @@ import 'package:flutter/services.dart';
 ///
 /// Android uses the system SpeechRecognizer and macOS uses
 /// SFSpeechRecognizer; both may send audio to the platform speech service
-/// depending on the device — the UI says so plainly. Windows has no native
-/// recognizer wired in v0.2.0, so [start] explains that and the user types.
-/// No transcription is ever faked.
+/// depending on the device — the UI says so plainly. Windows, Linux and
+/// iOS have no native recognizer wired, so [start] explains that plainly
+/// (per [PlatformCapabilities]) and the user types. No transcription is
+/// ever faked.
 enum VoiceEventType { started, partial, finalResult, error, stopped }
 
 class VoiceEvent {
@@ -126,21 +128,35 @@ class VoiceInput {
     MethodChannel? channel,
     EventChannel? eventChannel,
     bool? nativeSupported,
+    PlatformCapabilities? capabilities,
   }) : _channel = channel ?? const MethodChannel('mm_freefall/voice'),
        _eventChannel =
            eventChannel ?? const EventChannel('mm_freefall/voice_events'),
+       capabilities = capabilities ?? PlatformCapabilities.current(),
        _nativeSupported =
-           nativeSupported ?? (Platform.isAndroid || Platform.isMacOS);
+           nativeSupported ??
+           (capabilities ?? PlatformCapabilities.current()).voiceNativeWired;
 
   final MethodChannel _channel;
   final EventChannel _eventChannel;
   final bool _nativeSupported;
+
+  /// The platform capability matrix this instance follows.
+  final PlatformCapabilities capabilities;
 
   /// True on platforms with a native recognizer wired (Android, macOS).
   bool get nativeSupported => _nativeSupported;
 
   static const windowsMessage =
       'Voice input is not available on Windows in this version — '
+      'type your request instead. Nothing was recorded.';
+
+  static const linuxMessage =
+      'Voice input is not available on Linux in this version — '
+      'type your request instead. Nothing was recorded.';
+
+  static const iosMessage =
+      'Voice input is not available on iOS in this version — '
       'type your request instead. Nothing was recorded.';
 
   static const notWiredMessage =
@@ -191,7 +207,7 @@ class VoiceInput {
       return VoiceStartResult(
         ok: false,
         code: 'UNSUPPORTED_PLATFORM',
-        message: Platform.isWindows ? windowsMessage : notWiredMessage,
+        message: capabilities.voiceUnavailableMessage(burmese: false),
       );
     }
     try {

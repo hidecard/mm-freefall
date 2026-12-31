@@ -11,6 +11,7 @@ class PersistedSettings {
     this.screenConsentGiven = false,
     this.appNotes = const [],
     this.askModelToDecide = false,
+    this.customPackText = '',
   });
 
   final ProviderSettings provider;
@@ -29,18 +30,26 @@ class PersistedSettings {
   /// heuristic decides each step.
   final bool askModelToDecide;
 
+  /// The user's imported custom instant pack, as the raw text they
+  /// pasted (v0.4.0). '' when no pack is imported. It is re-validated
+  /// by CustomPackParser on load, so a stored pack can never contain
+  /// a risky action even if the stored text was tampered with.
+  final String customPackText;
+
   PersistedSettings copyWith({
     ProviderSettings? provider,
     bool? sendScreenToModel,
     bool? screenConsentGiven,
     List<AppNote>? appNotes,
     bool? askModelToDecide,
+    String? customPackText,
   }) => PersistedSettings(
     provider: provider ?? this.provider,
     sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
     screenConsentGiven: screenConsentGiven ?? this.screenConsentGiven,
     appNotes: appNotes ?? this.appNotes,
     askModelToDecide: askModelToDecide ?? this.askModelToDecide,
+    customPackText: customPackText ?? this.customPackText,
   );
 }
 
@@ -63,7 +72,8 @@ abstract class SettingsStore {
 }
 
 /// OS secure storage via flutter_secure_storage: Android Keystore-backed
-/// encrypted storage, macOS Keychain, Windows DPAPI-backed storage.
+/// encrypted storage, macOS/iOS Keychain, Windows DPAPI-backed storage,
+/// Linux libsecret (GNOME Keyring / KWallet via the Secret Service).
 /// The API key is never logged and never written anywhere else.
 class SecureSettingsStore implements SettingsStore {
   SecureSettingsStore({FlutterSecureStorage? storage})
@@ -79,6 +89,7 @@ class SecureSettingsStore implements SettingsStore {
   static const _kScreenConsent = 'screen_consent_given';
   static const _kAppNotes = 'app_notes';
   static const _kAskModelDecide = 'ask_model_to_decide';
+  static const _kCustomPack = 'custom_instant_pack';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -90,6 +101,7 @@ class SecureSettingsStore implements SettingsStore {
     _kScreenConsent: settings.screenConsentGiven.toString(),
     _kAppNotes: AppNotes.encodeList(settings.appNotes),
     _kAskModelDecide: settings.askModelToDecide.toString(),
+    _kCustomPack: settings.customPackText,
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -112,6 +124,7 @@ class SecureSettingsStore implements SettingsStore {
       screenConsentGiven: values[_kScreenConsent] == 'true',
       appNotes: AppNotes.decodeList(values[_kAppNotes]),
       askModelToDecide: values[_kAskModelDecide] == 'true',
+      customPackText: values[_kCustomPack] ?? '',
     );
   }
 

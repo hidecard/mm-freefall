@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../models/action.dart';
+import 'platform_capabilities.dart';
 
 class ExecutionResult {
   const ExecutionResult({required this.ok, required this.message});
@@ -19,6 +20,10 @@ class ExecutionResult {
 /// - Android: uses the `mm_freefall/accessibility` MethodChannel backed
 ///   by this app's AccessibilityService (click, swipe/scroll, and the
 ///   global back/home/recents actions).
+/// - Linux: execution would go through the Go brain, whose Linux
+///   executor is unsupported yet, so each step reports that plainly.
+/// - iOS: guide-only (iOS cannot control other apps); executing modes
+///   are disabled in the UI and refused here as a second line.
 ///
 /// Dry-run and Guide never call this. Failures are reported plainly;
 /// nothing here pretends an action happened when it did not.
@@ -26,12 +31,17 @@ class AgentExecutor {
   AgentExecutor({
     MethodChannel? accessibilityChannel,
     this.brainBaseUrl = 'http://127.0.0.1:8765',
+    PlatformCapabilities? capabilities,
   }) : _accessibility =
            accessibilityChannel ??
-           const MethodChannel('mm_freefall/accessibility');
+           const MethodChannel('mm_freefall/accessibility'),
+       capabilities = capabilities ?? PlatformCapabilities.current();
 
   final MethodChannel _accessibility;
   final String brainBaseUrl;
+
+  /// The platform capability matrix this instance follows.
+  final PlatformCapabilities capabilities;
 
   static const accessibilityInstructions =
       'Mm Freefall accessibility service is not enabled yet. '
@@ -55,7 +65,19 @@ class AgentExecutor {
       await Future<void>.delayed(const Duration(milliseconds: 800));
       return const ExecutionResult(ok: true, message: 'Waited.');
     }
-    if (Platform.isAndroid) return _executeAndroid(action);
+    if (!capabilities.executionSupported) {
+      // Linux (brain executor unsupported yet) and iOS/other
+      // (guide-only): plain message, nothing executed, no pretending
+      // the brain ran it. Flip executionSupported in the matrix when
+      // the brain gains a Linux executor.
+      return ExecutionResult(
+        ok: false,
+        message: capabilities.executionUnavailableMessage(burmese: false),
+      );
+    }
+    if (capabilities.platform == AppPlatform.android) {
+      return _executeAndroid(action);
+    }
     return _executeViaBrain(
       action,
       mode,

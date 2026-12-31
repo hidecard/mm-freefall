@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../models/screen_frame.dart';
+import 'platform_capabilities.dart';
 
 class ScreenCaptureException implements Exception {
   ScreenCaptureException(this.message, {this.code});
@@ -19,9 +20,13 @@ class ScreenCaptureException implements Exception {
 /// - Android: MethodChannel `mm_freefall/screen`, method `capture`.
 ///   The native side shows the system MediaProjection consent dialog and
 ///   returns `{bytes, width, height}` for a single frame.
-/// - Desktop (Windows/macOS): asks the local Go brain at
-///   `POST http://127.0.0.1:8765/v1/screen`, which returns
-///   `{png_base64, width, height, format}` (the brain downscales).
+/// - Desktop (Windows/macOS/Linux): asks the local Go brain at
+///   `POST http://127.0.0.1:8765/v1/screen` with `{"consent": true}`,
+///   which returns `{png_base64, width, height, format}` (the brain
+///   downscales). On Linux the brain has no screen capturer yet and
+///   answers 501; that plain message is surfaced as-is.
+/// - iOS: screen attach is unavailable in this version; [capture]
+///   explains plainly and captures nothing.
 ///
 /// There is no continuous streaming and nothing is captured in the
 /// background: capture happens only from the "Attach screen" button, the
@@ -32,15 +37,32 @@ class ScreenCapture {
     MethodChannel? channel,
     this.brainBaseUrl = 'http://127.0.0.1:8765',
     bool? useAndroidChannel,
+    PlatformCapabilities? capabilities,
   }) : _channel = channel ?? const MethodChannel('mm_freefall/screen'),
-       _useAndroidChannel = useAndroidChannel ?? Platform.isAndroid;
+       capabilities = capabilities ?? PlatformCapabilities.current(),
+       _useAndroidChannel =
+           useAndroidChannel ??
+           (capabilities ?? PlatformCapabilities.current()).platform ==
+               AppPlatform.android;
 
   final MethodChannel _channel;
   final String brainBaseUrl;
   final bool _useAndroidChannel;
 
-  Future<ScreenFrame> capture() =>
-      _useAndroidChannel ? _captureAndroid() : _captureViaBrain();
+  /// The platform capability matrix this instance follows.
+  final PlatformCapabilities capabilities;
+
+  Future<ScreenFrame> capture() {
+    if (!capabilities.screenAttachAttemptable) {
+      // iOS / unknown platform: no route at all. Say so plainly;
+      // nothing is captured, attached or sent.
+      throw ScreenCaptureException(
+        capabilities.screenUnavailableMessage(burmese: false),
+        code: 'UNSUPPORTED_PLATFORM',
+      );
+    }
+    return _useAndroidChannel ? _captureAndroid() : _captureViaBrain();
+  }
 
   Future<ScreenFrame> _captureAndroid() async {
     try {
@@ -92,16 +114,28 @@ class ScreenCapture {
     try {
       final request = await client.postUrl(uri);
       request.headers.contentType = ContentType.json;
-      request.write('{}');
+      // The brain requires explicit per-capture consent; the user
+      // just tapped "Attach screen" and accepted the consent dialog.
+      request.write(jsonEncode({'consent': true}));
       final response = await request.close().timeout(
         const Duration(seconds: 15),
       );
       final body = await response.transform(utf8.decoder).join();
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        // Surface the brain's own plain reason when it sends one —
+        // e.g. HTTP 501 on Linux: "screen capture is not supported
+        // on this platform". Never dress a refusal up as success.
+        final brainError = parseBrainError(body);
         throw ScreenCaptureException(
-          'Go brain could not capture the screen '
-          '(HTTP ${response.statusCode}). Nothing was attached or sent.',
-          code: 'BRAIN_HTTP',
+          brainError == null
+              ? 'Go brain could not capture the screen '
+                    '(HTTP ${response.statusCode}). '
+                    'Nothing was attached or sent.'
+              : 'Go brain could not capture the screen: $brainError '
+                    'Nothing was attached or sent.',
+          code: response.statusCode == 501
+              ? 'UNSUPPORTED_PLATFORM'
+              : 'BRAIN_HTTP',
         );
       }
       final decoded = jsonDecode(body);
@@ -123,9 +157,14 @@ class ScreenCapture {
       );
     } on SocketException {
       throw ScreenCaptureException(
-        'Go brain is not reachable at $brainBaseUrl — start it first, '
-        'then attach the screen again. Nothing was attached or sent.',
-        code: 'BRAIN_UNREACHABLE',
+        capabilities.isLinux
+            ? capabilities.screenUnavailableMessage(burmese: false)
+            : 'Go brain is not reachable at $brainBaseUrl — start it '
+                  'first, then attach the screen again. '
+                  'Nothing was attached or sent.',
+        code: capabilities.isLinux
+            ? 'UNSUPPORTED_PLATFORM'
+            : 'BRAIN_UNREACHABLE',
       );
     } on FormatException {
       throw ScreenCaptureException(
@@ -136,6 +175,20 @@ class ScreenCapture {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// Extracts the brain's `{"error": "..."}` message, or null.
+  static String? parseBrainError(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['error'] is String) {
+        final error = (decoded['error'] as String).trim();
+        if (error.isNotEmpty) return error;
+      }
+    } on FormatException {
+      // Not JSON; caller falls back to the HTTP status message.
+    }
+    return null;
   }
 
   /// Parses the Go brain reply `{png_base64, width, height, format}`.
