@@ -8,6 +8,7 @@
 //! mm-freefall-core frame-demo         change-gate decisions on synthetic frames
 //! mm-freefall-core live-demo          live-session transitions (consent, pause, Esc-twice)
 //! mm-freefall-core bench-demo         bench table from synthetic run records
+//! mm-freefall-core platform-demo      platform capability matrix + TTS speak policy
 //! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
@@ -22,6 +23,8 @@ use mm_freefall_core::bench::{BenchLog, RunOutcome, RunRecord};
 use mm_freefall_core::frame::{ChangeGate, FrameSignature, MaskRect};
 use mm_freefall_core::gate::{classify, ScreenBounds};
 use mm_freefall_core::live::{EscOutcome, LiveSession};
+use mm_freefall_core::platform::Platform;
+use mm_freefall_core::tts::{evaluate_speak, SpeakSource, MAX_SPEAK_CHARS};
 use mm_freefall_core::{parse_request, Action, Mode, VERSION};
 
 /// Assumed screen for demo/parse verdicts when the real one is unknown.
@@ -41,6 +44,7 @@ fn print_help() {
          \x20 mm-freefall-core frame-demo         change-gate decisions on synthetic frames (no capture)\n\
          \x20 mm-freefall-core live-demo          live-session transitions (consent, pause, Esc-twice)\n\
          \x20 mm-freefall-core bench-demo         bench table from synthetic run records\n\
+         \x20 mm-freefall-core platform-demo      platform capability matrix + TTS speak policy\n\
          \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
@@ -156,7 +160,7 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
-    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack");
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts");
     println!(
         "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
         mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
@@ -190,6 +194,22 @@ fn doctor() -> ExitCode {
     );
     println!(
         "community packs: instant/app-notes/policy, low-risk instant actions only, packs can never disable confirmations (pack-validate <file>)"
+    );
+    let platform = Platform::current();
+    println!(
+        "platform capabilities (this build): {}",
+        platform.capabilities().summary_line()
+    );
+    if let Some((en, mm)) = platform.capabilities().platform_limit_note() {
+        println!("  limit: {en}");
+        println!("  {mm}");
+    }
+    println!(
+        "platform matrix: Android/macOS voice+screen+execution, Windows screen+execution (voice not wired), Linux planning only yet, iOS/other guide-only (platform-demo prints the full matrix)"
+    );
+    println!(
+        "tts speak policy: result summary only, never passwords/secrets/screen text, max {} chars, locale en-US/my-MM follows the text",
+        MAX_SPEAK_CHARS
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -333,6 +353,39 @@ fn bench_demo() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Platform capability matrix + TTS speak policy, printed from the
+/// same tables the app surfaces follow. Nothing is captured,
+/// executed or spoken — the TTS lines are policy verdicts only.
+fn platform_demo() -> ExitCode {
+    println!("platform-demo: capability matrix + speak policy (nothing is executed or spoken)");
+    println!("{}", mm_freefall_core::platform::format_matrix());
+    println!(
+        "tts speak policy: result summary only, never passwords/secrets/screen text, max {MAX_SPEAK_CHARS} chars, locale en-US/my-MM follows the text"
+    );
+    for (source, text, prefer_burmese) in [
+        (SpeakSource::ResultSummary, "Opened Calculator.", false),
+        (SpeakSource::ResultSummary, "ပြီးပါပြီ။", false),
+        (SpeakSource::ScreenText, "Welcome back", false),
+        (
+            SpeakSource::ResultSummary,
+            "Your password is hunter2",
+            false,
+        ),
+    ] {
+        let d = evaluate_speak(source, text, prefer_burmese);
+        println!(
+            "  speak {:<15} {:?} -> {} [{}] {} / {}",
+            source.as_str(),
+            text,
+            if d.allowed { "SPEAK" } else { "REFUSE" },
+            d.locale.as_str(),
+            d.reason_en,
+            d.reason_mm
+        );
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
@@ -357,6 +410,7 @@ fn main() -> ExitCode {
         Some("frame-demo") => frame_demo(),
         Some("live-demo") => live_demo(),
         Some("bench-demo") => bench_demo(),
+        Some("platform-demo") => platform_demo(),
         Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");

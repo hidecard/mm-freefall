@@ -33,6 +33,13 @@
 //!   instant / app-notes / policy packs in the shared plain-text
 //!   format; instant packs carry low-risk actions only, and no
 //!   pack may disable confirmations or consent.
+//! - [`platform`] — platform capability matrix (Phase 5): voice /
+//!   screen / execution / guide-only per platform, mirroring the
+//!   Flutter app's `platform_capabilities.dart`, with EN + MM
+//!   limit lines.
+//! - [`tts`] — speak policy (Phase 5): only a short result summary
+//!   may be spoken aloud, never passwords/secrets/screen text;
+//!   locale follows the text (en-US / my-MM), length capped.
 //! - [`transcript`] — partial/final transcript buffer, wake/stop
 //!   phrases EN + MM, and the start-planning-while-talking
 //!   heuristic (speculative only; execution needs the final text).
@@ -53,8 +60,10 @@ pub mod live;
 pub mod mode;
 pub mod notes;
 pub mod pack;
+pub mod platform;
 pub mod timing;
 pub mod transcript;
+pub mod tts;
 
 pub use action::Action;
 pub use gate::{classify, GateDecision, Risk, ScreenBounds};
