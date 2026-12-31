@@ -30,6 +30,8 @@ an action after the gate approves it and the mode allows it.
 | `transcript` | Partial/final `TranscriptBuffer`, wake/stop phrases EN + MM, complete-request + start-planning heuristics |
 | `platform` | Platform capability matrix (Phase 5): `Platform` (Android/macOS/Windows/Linux/iOS/other) → voice/screen/execution/guide-only, mode coercion, EN + MM limit lines — mirror of Flutter `platform_capabilities.dart` |
 | `tts` | Speak policy (Phase 5): only a short result summary may be spoken aloud (never passwords/secrets/screen text), 240-char cap, locale en-US/my-MM follows the text |
+| `stream` | Stream session + privacy policy (Phase 6): consent to start, private mode blocks capture, excluded apps never compared, stricter plan-image blocking, frame counters, signature deleted on stop |
+| `coord` | Coordinate rescaling (Phase 6): downscaled screenshot points ↔ real display points, `downscale_factor`, rounding + clamping, `-1,-1` sentinel refused |
 
 ## Action protocol
 
@@ -99,6 +101,7 @@ cargo run -- frame-demo             # change-gate decisions on synthetic frames 
 cargo run -- live-demo              # live-session transitions (consent, pause, Esc-twice)
 cargo run -- bench-demo             # bench table from synthetic run records
 cargo run -- platform-demo          # platform capability matrix + TTS speak policy
+cargo run -- stream-demo            # stream session + privacy policy + coordinate rescaling
 cargo run -- pack-validate ../../registry/packs/browser-basics.txt  # validate a community pack
 cargo run -- --help
 ```
@@ -227,6 +230,46 @@ word boundary with an ellipsis); the voice follows the text —
 Burmese script → `my-MM`, Latin → `en-US`, neither → UI preference.
 This crate has no TTS engine and makes no sound; it is the policy
 the app surfaces must pass utterances through.
+
+## Stream session, privacy policy, coordinates (Phase 6)
+
+`stream::StreamSession` wraps the frame change-gate in a
+consent-gated session: `start(now_ms, consent)` refuses without
+consent, in private mode, or when already active;
+`submit_frame(now_ms, signature, current_app)` answers
+changed/unchanged/too-soon from the gate, counts
+received/changed/skipped/blocked (always received = changed +
+skipped + blocked), and checks privacy *before* comparing — a
+frame in private mode or with an excluded app in front is blocked
+without touching the remembered signature. `stop()` returns the
+final status and deletes the signature and counters, so a new
+session's first frame always counts as changed. The session holds
+only the gate's coarse 32×18 signature; it never captures, stores
+a frame, or sends anything. `stream::StreamPolicy` normalises the
+exclusion list (trim, de-duplicate case-insensitively, at most 20
+names of 100 chars, over-cap is an error — never silently
+truncated), matches current apps exactly (no substring), and
+answers two questions: `capture_decision(current_app)` for
+capture/frames, and the stricter `plan_screen_decision()` — with
+private mode on *or any exclusion list set*, an attached plan
+image must not be used, because absence of an excluded app from
+an image cannot be verified and pixel masking does not exist yet.
+This mirrors the Go brain's `/v1/stream/session`, `private_mode`
+and `excluded_apps` handling; `stream-demo` prints the whole flow
+on synthetic frames.
+
+`coord` is the shared arithmetic for downscaled screenshots:
+`scaled_size` (at most `MAX_SCREEN_WIDTH` = 1280 wide, aspect
+kept, same rounding as the Go brain), `downscale_factor`
+(returned ÷ original width, `None` for unknown sizes or an
+upscale), and `image_to_screen` / `screen_to_image` point
+rescaling with nearest-pixel rounding and clamping into the
+target bounds. Negative coordinates — the `-1,-1` current-pointer
+sentinel — return `None` so callers handle the sentinel instead
+of scaling it into a click. Limits: the image is assumed to be
+the whole display, uniformly scaled; multi-monitor offsets,
+display scaling factors and letterboxing are the caller's to
+apply.
 
 ## Build & test
 
