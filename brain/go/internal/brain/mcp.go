@@ -234,6 +234,13 @@ func mcpTools() []mcpTool {
 				"provider":          enumProp("planner provider override", "demo", "openai-compatible", "ollama"),
 				"screen":            stringProp("optional short description of what is on screen"),
 				"screen_png_base64": stringProp("optional base64 PNG screenshot for vision planning"),
+				"private_mode":      boolProp("when true, any attached screenshot/description is dropped and never reaches the planner"),
+				"excluded_apps": map[string]any{
+					"type":        "array",
+					"description": "apps that must never be seen (max 20); with a non-empty list the screen image/description is dropped entirely, since the brain cannot verify an excluded app is absent from an image",
+					"items":       map[string]any{"type": "string"},
+				},
+				"current_app": stringProp("optional foreground app name, for the exclusion check"),
 				"app_notes": map[string]any{
 					"type":        "array",
 					"description": "per-app guidance notes, capped at 20 notes of 500 characters; shown to a model planner as untrusted guidance, never to the safety gate",
@@ -273,10 +280,11 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "freefall_screen",
-			Description: "Capture one screenshot, only with consent:true confirming the person agreed to this one capture. Returns a PNG image block plus its dimensions. Without consent it refuses and captures nothing. The image is downscaled to at most 1280 wide and never stored or logged.",
+			Description: "Capture one screenshot, only with consent:true confirming the person agreed to this one capture. Returns a PNG image block plus its dimensions, original dimensions and downscale_factor. Without consent, or with private_mode:true, it refuses and captures nothing. The image is downscaled to at most 1280 wide and never stored or logged.",
 			InputSchema: objectSchema(map[string]any{
-				"consent": boolProp("must be true: the person agreed to this one screenshot"),
-				"mode":    enumProp("current mode, recorded for honesty; consent gates capture in every mode", "dry-run", "guide", "background", "drive"),
+				"consent":      boolProp("must be true: the person agreed to this one screenshot"),
+				"mode":         enumProp("current mode, recorded for honesty; consent gates capture in every mode", "dry-run", "guide", "background", "drive"),
+				"private_mode": boolProp("when true, capture is blocked outright even with consent"),
 			}, "consent"),
 		},
 	}
@@ -385,11 +393,14 @@ func (m *MCPServer) callTool(params json.RawMessage) (any, *rpcError) {
 			return toolError(err.Error()), nil
 		}
 		dims := map[string]any{
-			"width":       resp.Width,
-			"height":      resp.Height,
-			"format":      resp.Format,
-			"captured_at": resp.CapturedAt,
-			"notes":       resp.Notes,
+			"width":            resp.Width,
+			"height":           resp.Height,
+			"original_width":   resp.OriginalWidth,
+			"original_height":  resp.OriginalHeight,
+			"downscale_factor": resp.DownscaleFactor,
+			"format":           resp.Format,
+			"captured_at":      resp.CapturedAt,
+			"notes":            resp.Notes,
 		}
 		dimsJSON, _ := json.Marshal(dims)
 		return map[string]any{

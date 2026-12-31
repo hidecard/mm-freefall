@@ -135,7 +135,10 @@ func TestDownscalePNGMath(t *testing.T) {
 	}
 	for _, tc := range cases {
 		raw := syntheticPNG(t, tc.w, tc.h)
-		out, w, h, note := downscalePNG(raw, MaxScreenWidth)
+		out, w, h, origW, origH, note := downscalePNG(raw, MaxScreenWidth)
+		if origW != tc.w || origH != tc.h {
+			t.Errorf("%dx%d original reported %dx%d", tc.w, tc.h, origW, origH)
+		}
 		if w != tc.wantW || h != tc.wantH {
 			t.Errorf("%dx%d -> %dx%d, want %dx%d", tc.w, tc.h, w, h, tc.wantW, tc.wantH)
 		}

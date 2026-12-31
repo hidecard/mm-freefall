@@ -36,6 +36,9 @@ type Server struct {
 
 	benchMu sync.Mutex
 	bench   []BenchRecord // recent runs, metadata only (bench.go)
+
+	streamMu sync.Mutex
+	stream   *streamSession // one in-memory stream session (stream.go)
 }
 
 // NewServer builds a server with the platform executor.
@@ -52,6 +55,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/decide", s.only(http.MethodPost, s.handleDecide))
 	mux.HandleFunc("/v1/execute", s.only(http.MethodPost, s.handleExecute))
 	mux.HandleFunc("/v1/screen", s.only(http.MethodPost, s.handleScreen))
+	mux.HandleFunc("/v1/stream/session", s.only(http.MethodPost, s.handleStreamSession))
+	mux.HandleFunc("/v1/stream/session/start", s.only(http.MethodPost, s.handleStreamSessionAction("start")))
+	mux.HandleFunc("/v1/stream/session/stop", s.only(http.MethodPost, s.handleStreamSessionAction("stop")))
+	mux.HandleFunc("/v1/stream/session/status", s.only(http.MethodPost, s.handleStreamSessionAction("status")))
+	mux.HandleFunc("/v1/stream/session/frame", s.only(http.MethodPost, s.handleStreamSessionAction("frame")))
 	mux.HandleFunc("/v1/transcribe", s.only(http.MethodPost, s.handleTranscribe))
 	mux.HandleFunc("/v1/bench", s.only(http.MethodGet, s.handleBench))
 	mux.HandleFunc("/v1/packs", s.only(http.MethodGet, s.handlePacks))
@@ -220,6 +228,21 @@ type PlanRequest struct {
 	// demo planning ignore notes and say so. Notes never reach
 	// the safety gate.
 	AppNotes []AppNote `json:"app_notes,omitempty"`
+	// PrivateMode blocks screen use for this request (Phase 6):
+	// any attached screenshot/description is dropped and never
+	// reaches the planner, and the plan notes say so.
+	PrivateMode bool `json:"private_mode,omitempty"`
+	// ExcludedApps names apps that must never be seen (capped at
+	// 20 names of 100 characters). The brain cannot verify an
+	// excluded app is absent from an attached image, so with a
+	// non-empty list the screen image/description is dropped
+	// entirely and the plan notes say so. Planning from text
+	// alone still proceeds.
+	ExcludedApps []string `json:"excluded_apps,omitempty"`
+	// CurrentApp optionally names the foreground app; it is
+	// recorded for the exclusion check and never sent to the
+	// planner as guidance.
+	CurrentApp string `json:"current_app,omitempty"`
 }
 
 // PlanResponse wraps a plan with the mode it was planned for.
@@ -264,6 +287,23 @@ func (s *Server) plan(ctx context.Context, req PlanRequest, origin string) (Plan
 	cfg, err := s.Cfg.WithProvider(req.Provider)
 	if err != nil {
 		return PlanResponse{}, badRequest("%s", err.Error())
+	}
+	excludedApps, err := normalizeExcludedApps(req.ExcludedApps)
+	if err != nil {
+		return PlanResponse{}, err
+	}
+	if len([]rune(strings.TrimSpace(req.CurrentApp))) > MaxExcludedAppChars {
+		return PlanResponse{}, badRequest("current_app must be at most %d characters", MaxExcludedAppChars)
+	}
+	// Phase 6 privacy: private_mode or an exclusion list blocks
+	// screen use. The image/description is dropped before
+	// validation or planning, so it is never decoded, sent to a
+	// provider, or echoed; the notes below say it was not used.
+	hadScreen := strings.TrimSpace(req.ScreenPNGBase64) != "" || strings.TrimSpace(req.Screen) != ""
+	screenBlockNotes := planScreenBlockNotes(req.PrivateMode, excludedApps, hadScreen)
+	if len(screenBlockNotes) > 0 {
+		req.ScreenPNGBase64 = ""
+		req.Screen = ""
 	}
 	if strings.TrimSpace(req.ScreenPNGBase64) != "" {
 		if err := ValidateScreenImage(req.ScreenPNGBase64); err != nil {
@@ -336,6 +376,7 @@ func (s *Server) plan(ctx context.Context, req PlanRequest, origin string) (Plan
 	if plan.Actions == nil {
 		plan.Actions = []Action{}
 	}
+	plan.Notes = append(plan.Notes, screenBlockNotes...)
 	if strings.TrimSpace(req.ScreenPNGBase64) != "" && (instant || cfg.Provider == ProviderDemo) {
 		plan.Notes = append(plan.Notes,
 			"screen image was not used: instant and demo planning do not look at images (use the ollama or openai-compatible provider with a vision model)")

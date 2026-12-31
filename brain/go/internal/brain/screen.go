@@ -50,16 +50,29 @@ type ScreenCapturer func(ctx context.Context) ([]byte, error)
 type ScreenRequest struct {
 	Mode    Mode `json:"mode,omitempty"`
 	Consent bool `json:"consent"`
+	// PrivateMode blocks capture outright (Phase 6): with it on,
+	// no screenshot is taken even with consent.
+	PrivateMode bool `json:"private_mode,omitempty"`
 }
 
 // ScreenResponse is one captured, downscaled screenshot.
 type ScreenResponse struct {
-	PNGBase64  string   `json:"png_base64"`
-	Width      int      `json:"width"`
-	Height     int      `json:"height"`
-	Format     string   `json:"format"` // always "png"
-	CapturedAt string   `json:"captured_at"`
-	Notes      []string `json:"notes,omitempty"`
+	PNGBase64 string `json:"png_base64"`
+	// Width/Height are the returned (possibly downscaled) image
+	// size; OriginalWidth/OriginalHeight are the capture's size
+	// before downscaling. DownscaleFactor is
+	// Width/OriginalWidth (0.5 for 2560 -> 1280, 1.0 when
+	// unchanged, 0 when the capture could not be decoded), so a
+	// client can rescale a point in the returned image back to
+	// the real display by dividing by the factor.
+	Width           int      `json:"width"`
+	Height          int      `json:"height"`
+	OriginalWidth   int      `json:"original_width"`
+	OriginalHeight  int      `json:"original_height"`
+	DownscaleFactor float64  `json:"downscale_factor"`
+	Format          string   `json:"format"` // always "png"
+	CapturedAt      string   `json:"captured_at"`
+	Notes           []string `json:"notes,omitempty"`
 }
 
 func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +94,10 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 func (s *Server) screen(ctx context.Context, req ScreenRequest) (ScreenResponse, error) {
 	if req.Mode != "" && !req.Mode.Valid() {
 		return ScreenResponse{}, badRequest("mode must be dry-run, guide, background, or drive")
+	}
+	if req.PrivateMode {
+		return ScreenResponse{}, &apiError{status: http.StatusForbidden,
+			msg: "screen capture refused: private_mode is on, so no screenshot was taken"}
 	}
 	if !req.Consent {
 		return ScreenResponse{}, badRequest(
@@ -104,17 +121,22 @@ func (s *Server) screen(ctx context.Context, req ScreenRequest) (ScreenResponse,
 		return ScreenResponse{}, &apiError{status: http.StatusInternalServerError,
 			msg: "screen capture returned no usable image"}
 	}
-	out, width, height, note := downscalePNG(raw, MaxScreenWidth)
+	out, width, height, origWidth, origHeight, note := downscalePNG(raw, MaxScreenWidth)
 	if len(out) > MaxScreenPNGBytes {
 		return ScreenResponse{}, &apiError{status: http.StatusInternalServerError,
 			msg: fmt.Sprintf("screenshot is too large to return (%d bytes, cap %d)", len(out), MaxScreenPNGBytes)}
 	}
 	resp := ScreenResponse{
-		PNGBase64:  base64.StdEncoding.EncodeToString(out),
-		Width:      width,
-		Height:     height,
-		Format:     "png",
-		CapturedAt: time.Now().UTC().Format(time.RFC3339),
+		PNGBase64:      base64.StdEncoding.EncodeToString(out),
+		Width:          width,
+		Height:         height,
+		OriginalWidth:  origWidth,
+		OriginalHeight: origHeight,
+		Format:         "png",
+		CapturedAt:     time.Now().UTC().Format(time.RFC3339),
+	}
+	if origWidth > 0 {
+		resp.DownscaleFactor = float64(width) / float64(origWidth)
 	}
 	if note != "" {
 		resp.Notes = append(resp.Notes, note)
@@ -127,25 +149,25 @@ func (s *Server) screen(ctx context.Context, req ScreenRequest) (ScreenResponse,
 // already narrow enough are returned byte-for-byte. If the bytes do
 // not decode as PNG, the original is returned with width/height 0 and
 // a note saying so, rather than failing the capture outright.
-func downscalePNG(data []byte, maxWidth int) (out []byte, width, height int, note string) {
+func downscalePNG(data []byte, maxWidth int) (out []byte, width, height, origWidth, origHeight int, note string) {
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return data, 0, 0, "screenshot could not be decoded as PNG, so it was returned unchanged and not downscaled"
+		return data, 0, 0, 0, 0, "screenshot could not be decoded as PNG, so it was returned unchanged and not downscaled"
 	}
 	if cfg.Width <= maxWidth {
-		return data, cfg.Width, cfg.Height, ""
+		return data, cfg.Width, cfg.Height, cfg.Width, cfg.Height, ""
 	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return data, cfg.Width, cfg.Height, "screenshot could not be decoded for downscaling, so it was returned at full size"
+		return data, cfg.Width, cfg.Height, cfg.Width, cfg.Height, "screenshot could not be decoded for downscaling, so it was returned at full size"
 	}
 	newW, newH := scaledSize(cfg.Width, cfg.Height, maxWidth)
 	scaled := nearestNeighbour(img, newW, newH)
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, scaled); err != nil {
-		return data, cfg.Width, cfg.Height, "screenshot could not be re-encoded after downscaling, so it was returned at full size"
+		return data, cfg.Width, cfg.Height, cfg.Width, cfg.Height, "screenshot could not be re-encoded after downscaling, so it was returned at full size"
 	}
-	return buf.Bytes(), newW, newH, ""
+	return buf.Bytes(), newW, newH, cfg.Width, cfg.Height, ""
 }
 
 // scaledSize returns the size that fits width into maxWidth keeping
