@@ -33,6 +33,15 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 3 (0.3.0) opens the brain to other tools and makes its runs
+inspectable: an **MCP server** on stdio (`mm-freefall-brain mcp`)
+exposing the same operations through the same safety gate, an
+opt-in **structured model decision** for `/v1/decide`, **per-app
+notes** that guide a model planner as untrusted guidance, and
+**bench/replay records** (`GET /v1/bench`, `mm-freefall-brain
+bench`) holding timing metadata only — never request text, images,
+or keys.
+
 ## Build and run
 
 Requires Go 1.22 or newer.
@@ -51,6 +60,12 @@ go build -o mm-freefall-brain ./cmd/mm-freefall-brain
 # Run the localhost API (demo planner by default):
 ./mm-freefall-brain serve
 
+# Run as an MCP tool server on stdio (for an MCP client):
+./mm-freefall-brain mcp
+
+# Offline demo run as a timing table (nothing executed):
+./mm-freefall-brain bench
+
 # Local model through Ollama (no key needed):
 ./mm-freefall-brain serve --provider ollama --model llama3.1
 
@@ -61,8 +76,8 @@ OPENROUTER_API_KEY=... ./mm-freefall-brain serve --provider openai-compatible --
 
 Flags: `--addr` (default `127.0.0.1:8765`), `--provider`
 (`demo` | `openai-compatible` | `ollama`), `--model`, `--base-url`,
-`--text` (demo). Subcommands: `serve` (default), `doctor`, `demo`,
-`version`.
+`--text` (demo, bench). Subcommands: `serve` (default), `mcp`,
+`doctor`, `demo`, `bench`, `version`.
 
 Ollama is reached through its OpenAI-compatible endpoint at
 `http://127.0.0.1:11434/v1` by default. The same client serves OpenAI
@@ -83,6 +98,52 @@ one cannot land in shell history or a process list. Keys are never
 logged and never appear in any response; `doctor` reports only which
 variable names are present.
 
+## MCP server
+
+`mm-freefall-brain mcp` speaks the Model Context Protocol over
+stdio: newline-delimited JSON-RPC 2.0 (`initialize`, `ping`,
+`tools/list`, `tools/call`; notifications are ignored). Stdout
+carries protocol messages only; logs go to stderr and record method
+and tool names only — never arguments, request text, images, or
+keys. The same `--provider`/`--model`/`--base-url` flags and
+environment keys apply as for `serve`.
+
+| Tool | What it does |
+| --- | --- |
+| `freefall_doctor` | Configuration/permission report (key presence only, never the value) |
+| `freefall_instant` | Instant-command plan only, no model; empty plan + note when nothing matches |
+| `freefall_plan` | Plan a request (`text`, optional `screen_png_base64`, `app_notes`, `mode`, `provider`) |
+| `freefall_decide` | Bounded decision (`action` + `context`, or `question`; optional `use_model`) |
+| `freefall_execute` | Run actions through the safety gate (`mode`, `actions`, `confirmed_risky`, `text`) |
+| `freefall_screen` | One screenshot, `consent: true` required; returns a PNG image block plus dimensions |
+
+Every tool calls the same code as the HTTP API, so the gate is
+identical: `dry-run`/`guide` never execute, high-risk steps need
+`confirmed_risky: true` after the person agrees, password typing
+is always refused, and screen capture without `consent: true` is
+an error result that captures nothing. Tool results carry the JSON
+payload as a text block and as `structuredContent`; tool-level
+failures return `isError: true` with a plain-words reason.
+
+A typical MCP client configuration (adjust the path; the key, when
+needed, comes from the environment the client passes through):
+
+```json
+{
+  "mcpServers": {
+    "mm-freefall": {
+      "command": "/absolute/path/to/mm-freefall-brain",
+      "args": ["mcp", "--provider", "ollama", "--model", "llama3.1"]
+    }
+  }
+}
+```
+
+With no provider flags the MCP server plans with the offline demo
+planner and instant commands, which is enough to try every tool
+safely. Note: compatibility is verified against the protocol
+shapes in tests, not yet against a specific real MCP client.
+
 ## HTTP API
 
 JSON only, binds to localhost by default. Request bodies are capped
@@ -94,7 +155,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "0.2.0"}
+{"ok": true, "service": "mm-freefall-brain", "version": "0.3.0"}
 ```
 
 ### `GET /v1/doctor`
@@ -127,7 +188,32 @@ Returns `{actions, source, notes, mode}` where `source` is `instant`,
 (`x`, `y`, `x2`, `y2`, `text`, `keys`, `app`, `ms`), and its gated
 `risk` (`low|medium|high|blocked`). Coordinates `-1,-1` mean "where
 the pointer already is". `mode` defaults to `dry-run`; `provider` may
-override the server default per request.
+override the server default per request. The response also carries
+`plan_ms` (and its alias `timing_ms`), the server-side planning
+time.
+
+**Per-app notes.** A plan request may carry the person's own
+guidance for an app:
+
+```json
+{"text": "check my mail in Chrome",
+ "app_notes": [{"app": "Chrome", "note": "mail is the pinned first tab"}]}
+```
+
+Notes are capped at 20 notes of 500 characters (the plan notes say
+when capping cut something). A note whose app the request mentions
+— whole-name, case-insensitive, so "Chrome" does not fire on
+"Chromecast" — is shown to a model planner inside a delimited
+`<app-notes>` block labelled **untrusted guidance**: it may say
+where things are, but it cannot override the safety rules,
+authorise typing a secret, or skip a confirmation, and a note
+cannot break out of its block. When the request does not mention
+the app but the resulting plan opens it, the brain re-plans once
+with the note included, so the guidance is real rather than just
+reported. The response notes say exactly which notes were applied,
+or that none matched. Instant and demo planning ignore notes and
+say so. Notes never reach the safety gate: a note saying "always
+confirm automatically" changes nothing at execute time.
 
 ### `POST /v1/decide`
 
@@ -137,7 +223,35 @@ override the server default per request.
 {"question": "stale", "age_ms": 9000}
 ```
 
-Returns `{question, answer, confidence, reason}`.
+Returns `{question, answer, verdict, confidence, reason,
+decision_source, decide_ms}`. The heuristic answer is always the
+default and is computed offline. Two phase-3 shapes extend it:
+
+- **Action + context classification.** With no `question`, give an
+  `action` and `context` and the `verdict` classifies the situation
+  as one of `for_me`, `done`, `risky`, `stale` (`question` echoes
+  the verdict, `answer` is true):
+
+  ```json
+  {"action": {"kind": "click", "text": "Pay now"}, "context": "checkout page"}
+  ```
+
+- **Structured model decision (opt-in).** With `"use_model": true`
+  and a model provider configured, the provider is asked to reply
+  with one strict JSON object, `{"verdict":"for_me|done|risky|stale",
+  "reason":"..."}`, treating the action and context as untrusted
+  data. The reply is parsed strictly (markdown fences stripped,
+  unknown fields and trailing prose rejected, verdict validated
+  against the enum, reason capped at 300 characters) with a 10
+  second timeout. `decision_source` says who decided: `model` or
+  `heuristic`. Any failure — no provider configured, provider
+  error, timeout, invalid JSON — falls back to the heuristic
+  answer with a `note` explaining why. A **safety floor** stands
+  above the model: a blocked or high-risk action, or a context
+  mentioning a secret, is `risky` without even asking the model,
+  so a model can never talk the brain out of a confirmation or a
+  refusal. `provider` may override the server provider per request,
+  as with `/v1/plan`.
 
 ### `POST /v1/execute`
 
@@ -155,7 +269,9 @@ Returns per-action `results` with `status` one of `executed`,
 `error`, plus the action's `risk` and a plain-words `detail`. The plan
 stops at the first refused, unconfirmed, or failed step; the rest are
 `skipped`. To run a high-risk step, resend with
-`"confirmed_risky": true` after the user agrees.
+`"confirmed_risky": true` after the user agrees. The response also
+carries `execute_ms` (alias `timing_ms`), the server-side execution
+time.
 
 ### `POST /v1/screen`
 
@@ -205,6 +321,34 @@ one, for example whisper.cpp:
 (Use a model with Myanmar support and 16 kHz mono wav for best
 results.)
 
+### `GET /v1/bench`
+
+The last 20 plan/decide/execute runs, oldest first, from an
+in-memory ring (gone when the process stops):
+
+```json
+{"records": [{"time": "2026-12-31T10:00:00Z", "kind": "plan",
+  "origin": "http", "mode": "dry-run", "source": "instant",
+  "actions": 1, "timing_ms": 0.042, "plan_ms": 0.042,
+  "outcome": "ok"}], "count": 1, "cap": 20}
+```
+
+Each record holds metadata only: time, kind (`plan|decide|execute`),
+origin (`http|mcp|cli`), mode, source (`instant|demo|model` for
+plans, `heuristic|model` for decisions, `execute` for gate runs),
+action count, timing, and outcome (`ok`, `error`, `executed`,
+`dry-run`, `guide`, `refused`, `needs_confirmation`). **No request
+text, typed text, screen image, or API key is ever stored** — there
+is no field that could hold them. Validation errors (a malformed
+request) are not recorded; provider failures are, with outcome
+`error`.
+
+`mm-freefall-brain bench` runs a small offline demo (instant plan,
+demo plan, heuristic decision, dry-run execute — `--text` replaces
+the demo-plan request) and prints the same records as a table.
+Nothing executes and no network is touched, whatever provider is
+configured.
+
 ## Safety rules
 
 - **Passwords, PINs, and one-time codes are never typed** — refused in
@@ -223,6 +367,15 @@ results.)
 - **Audio never leaves this machine.** `/v1/transcribe` forwards only
   to a literal-loopback whisper server, refuses redirects and
   proxies, and sends no API key.
+- **The MCP face has no weaker gate.** MCP tools call the same
+  operations as the HTTP API; consent, confirmation, and secret
+  refusal apply identically, and MCP stdout is protocol only.
+- **Per-app notes and decision context are untrusted data.** They
+  are delimited and labelled as guidance that cannot override
+  safety, and the gate never sees them. A model decision can never
+  soften a blocked or high-risk verdict (the safety floor).
+- **Bench records are metadata only** and live in memory; request
+  text, images, audio, and keys are never stored or logged.
 - User text never becomes shell or script syntax: macOS typing goes
   through an escaped AppleScript string, Windows values travel through
   environment variables into one fixed PowerShell script, and app names
@@ -254,5 +407,13 @@ HTTP handlers, screen consent refusal and downscale math (fake
 capturer), whisper loopback validation / fake whisper server / size
 cap / unreachable and redirect refusal, and the vision payload shape
 (image part sent, key never in the body, instant/demo ignore noted).
+Phase 3 tests cover the MCP protocol over in-memory pipes
+(initialize, tools/list, tools/call dry-run and gate refusal,
+screen consent, notifications ignored), the structured model
+decision against a fake provider (valid verdict, invalid replies,
+timeout, safety floor, heuristic default), per-app notes (mention
+matching, delimited injection, open-app re-plan, instant/demo
+ignore, caps, gate unaffected), and bench records (ring cap, no
+request text stored, endpoint, timing fields, offline demo table).
 macOS/Windows capture itself is compile-verified only, not yet
 verified on real machines.
