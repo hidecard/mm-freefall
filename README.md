@@ -54,7 +54,7 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.5.0
+## Features in v0.6.0
 
 - **Instant commands, no model** — scroll, next tab, zoom, press keys,
   click, type, open app, again, a little more/less, back/home/recents,
@@ -101,6 +101,7 @@ Run anyway; macOS — right-click → Open.
   they can never disable confirmations.
 - **Replay + bench (v0.3)** — per-step plan/decide/execute timing
   table with copy export.
+- **Continuous screen + private mode (v0.6)** — change-gated frames in Live, per-app exclusion, coordinate rescaling.
 - **Linux execution + Android named target + TTS (v0.5)** — xdotool/scrot via brain, click by name + type on Android (password refused), speak results optional.
 - **Linux + iOS guide-only (v0.4)** — iOS guide-only; Linux now executes via brain (v0.5),
   iOS cannot control other apps, so Guide/Dry-run only, stated plainly.
@@ -109,19 +110,18 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v0.5.0)
+## Honest limits (v0.6.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows has no native
   recognizer wired yet — typing, or whisper-local via the brain.
-- Screen is one-shot attach, not continuous streaming. Per-app
-  exclusion / private mode and the flying companion overlay are
-  Phase 3 (Rust frame change-gate groundwork shipped in v0.2.0).
-- Vision click coordinates are in the downscaled image's pixel space.
+- Screen attach is one-shot; continuous change-gated frames run
+  inside Live sessions (v0.6). Vision coordinates are rescaled
+  frame→display when dimensions are known, never guessed.
 - Builds are unsigned; macOS/Windows executors are CI-built and
   cross-compiled, real-machine verification is in progress.
-- Android named-target finding and typing via accessibility are not
-  wired yet; coordinate clicks, scroll/swipe and global actions work.
+- Android named-target finding and typing shipped in v0.5.0;
+  real-device verification is still owed.
 
 Full roadmap: [docs/PLAN.md](docs/PLAN.md).
 
