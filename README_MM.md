@@ -48,7 +48,7 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v0.3.0 မှာ ပါတာ
+## v0.4.0 မှာ ပါတာ
 
 - Instant commands English + မြန်မာ၊ model/key/network မလို
 - Offline Demo planner — request ကို step plan အဖြစ် မြင်ရတယ်
@@ -67,8 +67,9 @@ macOS: right-click → Open။
 - **Decision + per-app notes + bench (v0.3)** — step တိုင်း စစ်တယ်၊
   app note က planner ကိုပဲ လမ်းညွှန်တယ်၊ confirm မပိတ်နိုင်
 - **MCP server (v0.3)** — တခြား agent တွေ gate ဖြတ်ပြီး သုံးလို့ရတယ်
+- **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.3.0)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.4.0)
 
 - Voice က Android + macOS ပဲ (မြန်မာ ရမရက စက်ပေါ်မူတည်)၊
   Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။
