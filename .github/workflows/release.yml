@@ -165,6 +165,7 @@ jobs:
           ### In this release
           - Modes: Dry-run (default), Guide, Background, Drive — consent before acting
           - Voice push-to-talk (Android/macOS, Burmese + English), screen attach with consent + preview, secure key storage
+          - Live mode session, decision wiring, per-app notes, replay/bench timing, MCP server in the Go brain
           - Instant commands in English + Burmese, no model and no key
           - Offline Demo planner; optional OpenAI-compatible / Ollama planner
           - Safety gate: send/delete/pay/submit need confirmation, passwords always refused
