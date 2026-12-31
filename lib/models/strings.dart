@@ -315,6 +315,57 @@ class AppStrings {
       pick('No excluded apps yet.', 'ပိတ်ထားတဲ့ app မရှိသေးပါ။');
   String get deleteExcludedApp => pick('Remove app', 'App ဖြုတ်ပါ');
 
+  // Windows voice via brain whisper + update check (v0.7.0).
+  String get transcribing => pick(
+    'Transcribing on this machine (local whisper)…',
+    'ဒီစက်ထဲမှာပဲ စာသားပြောင်းနေပါတယ် (local whisper)…',
+  );
+  String get updates => pick('Updates', 'Update များ');
+  String get checkForUpdates =>
+      pick('Check for updates', 'Update ရှိမရှိ စစ်ပါ');
+  String get checkingForUpdates => pick(
+    'Checking GitHub for the latest release…',
+    'GitHub မှာ နောက်ဆုံး release စစ်နေပါတယ်…',
+  );
+  String get autoCheckUpdates =>
+      pick('Check for updates on start', 'စတင်ချိန်မှာ update စစ်ပါ');
+  String get autoCheckUpdatesHint => pick(
+    'Off by default. When on, the app asks GitHub once on start '
+        'whether a newer Mm Freefall release exists. It never '
+        'downloads or installs anything by itself — you get the '
+        'release link to open or copy.',
+    'ပုံမှန် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် app စတင်ချိန်မှာ GitHub ကို '
+        'တစ်ခါ မေးပြီး release အသစ် ရှိမရှိ စစ်ပါတယ်။ အလိုအလျောက် '
+        'download / install ဘယ်တော့မှ မလုပ်ပါ — release link ကို '
+        'ဖွင့်ဖို့ သို့မဟုတ် ကူးဖို့ ပြပေးပါမယ်။',
+  );
+  String currentVersionLabel(String version) =>
+      pick('This version: $version', 'ဒီဗားရှင်း: $version');
+  String updateAvailableTitle(String version) =>
+      pick('Update available: $version', 'Update အသစ် ရှိပါတယ်: $version');
+  String get upToDateTitle =>
+      pick('You are up to date', 'နောက်ဆုံးဗားရှင်း ဖြစ်ပါတယ်');
+  String upToDateBody(String current, String latest) => pick(
+    'This version ($current) is the latest release on GitHub '
+        '($latest). Nothing was downloaded.',
+    'ဒီဗားရှင်း ($current) က GitHub မှာ နောက်ဆုံး release '
+        '($latest) ဖြစ်ပါတယ်။ ဘာမှ download မလုပ်ပါ။',
+  );
+  String updateAvailableBody(String current, String latest) => pick(
+    'Mm Freefall $latest is available (you have $current). '
+        'Nothing is downloaded or installed automatically — '
+        'copy the release link below and get it yourself when '
+        'you are ready.',
+    'Mm Freefall $latest ရပါပြီ (သင့်မှာ $current ရှိပါတယ်)။ '
+        'အလိုအလျောက် download / install မလုပ်ပါ — အောက်က '
+        'release link ကို ကူးပြီး အဆင်သင့်ဖြစ်မှ ကိုယ်တိုင် ယူပါ။',
+  );
+  String get copyReleaseLink => pick('Copy link', 'Link ကူးပါ');
+  String get releaseLinkCopied =>
+      pick('Release link copied.', 'Release link ကူးပြီးပါပြီ။');
+  String get updateCheckFailed =>
+      pick('Update check failed', 'Update စစ်တာ မအောင်မြင်ပါ');
+
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
       'Dry-run: plans the steps and shows them. Nothing on your device is touched.',
