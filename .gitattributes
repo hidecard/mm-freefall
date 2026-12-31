@@ -1,0 +1,3 @@
+# Pack registry hashes are over LF bytes; keep checkouts LF everywhere.
+registry/** text eol=lf
+zepa/*.zp text eol=lf
