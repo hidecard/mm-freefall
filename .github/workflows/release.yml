@@ -86,6 +86,27 @@ jobs:
           path: mm-freefall-macos.zip
           if-no-files-found: error
 
+  build-linux:
+    name: Build Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop deps
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.7
+          cache: true
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - name: Tar the bundle
+        run: tar -czf mm-freefall-linux.tar.gz -C build/linux/x64/release bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: mm-freefall-linux.tar.gz
+          if-no-files-found: error
+
   build-brain-core:
     name: Build Go brain + Rust core (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
@@ -129,8 +150,8 @@ jobs:
 
   release:
     name: Publish release
-    needs: [build-android, build-windows, build-macos, build-brain-core]
-    if: ${{ always() && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-brain-core.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') }}
+    needs: [build-android, build-windows, build-macos, build-linux, build-brain-core]
+    if: ${{ always() && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success' && needs.build-brain-core.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -149,7 +170,7 @@ jobs:
           cat > notes.md <<'EOF'
           ## Mm Freefall ${{ inputs.version }}
 
-          Talk, it clicks. Voice + screen agent for **macOS, Windows and Android**,
+          Talk, it clicks. Voice + screen agent for **macOS, Windows, Android and Linux** (iOS guide-only),
           built with **Flutter + Go + Rust + Zepa**. Any model — or no model:
           instant commands and the Demo planner work offline with no key.
           Dry-run first, safety gate always.
@@ -158,6 +179,7 @@ jobs:
           - `mm-freefall-android.apk` — Android app (debug-signed; allow unknown sources)
           - `mm-freefall-windows.zip` — Windows app (unsigned; SmartScreen: More info → Run anyway)
           - `mm-freefall-macos.zip` — macOS app (unsigned; right-click → Open first time)
+          - `mm-freefall-linux.tar.gz` — Linux app bundle (planner/guide/instant; execution via brain not yet)
           - `mm-freefall-brain-*` — Go brain CLI/server for desktop execution
           - `mm-freefall-core-*` — Rust core CLI (gate/grammar demo, parse, doctor)
           - `SHA256SUMS` — verify every download: `sha256sum -c --ignore-missing SHA256SUMS`
@@ -166,6 +188,7 @@ jobs:
           - Modes: Dry-run (default), Guide, Background, Drive — consent before acting
           - Voice push-to-talk (Android/macOS, Burmese + English), screen attach with consent + preview, secure key storage
           - Live mode session, decision wiring, per-app notes, replay/bench timing, MCP server in the Go brain
+          - Linux build, iOS guide-only mode, Zepa pack registry + custom instant pack import
           - Instant commands in English + Burmese, no model and no key
           - Offline Demo planner; optional OpenAI-compatible / Ollama planner
           - Safety gate: send/delete/pay/submit need confirmation, passwords always refused
