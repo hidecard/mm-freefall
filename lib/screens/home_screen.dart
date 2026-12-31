@@ -9,6 +9,8 @@ import '../engine/decider.dart';
 import '../engine/executor.dart';
 import '../engine/frame_signature.dart';
 import '../engine/live_session.dart';
+import '../engine/packs.dart';
+import '../engine/platform_capabilities.dart';
 import '../engine/instant_commands.dart';
 import '../engine/provider_planner.dart';
 import '../engine/safety_gate.dart';
@@ -28,6 +30,7 @@ class HomeScreen extends StatefulWidget {
     this.voice,
     this.screenCapture,
     this.providerDecideOverride,
+    this.capabilities,
   });
 
   /// Injectable for tests; defaults are the real secure store, native
@@ -40,6 +43,11 @@ class HomeScreen extends StatefulWidget {
   /// provider call.
   final ProviderDecideFn? providerDecideOverride;
 
+  /// Platform capability matrix; defaults to the running platform.
+  /// Injectable so iOS guide-only / Linux limits are widget-testable
+  /// on any host.
+  final PlatformCapabilities? capabilities;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -50,7 +58,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final _instant = const InstantCommands();
   final _gate = const SafetyGate();
   final _planner = const ProviderPlanner();
-  final _executor = AgentExecutor();
+  late final AgentExecutor _executor;
+  late final PlatformCapabilities _caps;
   late final VoiceInput _voice;
   late final ScreenCapture _screenCapture;
   late SettingsStore _store;
@@ -77,6 +86,8 @@ class _HomeScreenState extends State<HomeScreen> {
   // v0.3.0: per-app notes, decider toggle, bench, pause, live session.
   List<AppNote> _notes = const [];
   bool _askModelToDecide = false;
+  CustomInstantPack? _customPack;
+  String _customPackText = '';
   RunBench? _lastBench;
   String? _lastRequest;
   bool _paused = false;
@@ -97,8 +108,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _voice = widget.voice ?? VoiceInput();
-    _screenCapture = widget.screenCapture ?? ScreenCapture();
+    _caps = widget.capabilities ?? PlatformCapabilities.current();
+    _mode = _caps.coerceMode(_mode);
+    _voice = widget.voice ?? VoiceInput(capabilities: _caps);
+    _screenCapture = widget.screenCapture ?? ScreenCapture(capabilities: _caps);
+    _executor = AgentExecutor(capabilities: _caps);
     _store = widget.store ?? SecureSettingsStore();
     // Only platforms with a native recognizer have the event channel;
     // elsewhere Talk explains plainly when tapped (e.g. Windows).
@@ -128,6 +142,20 @@ class _HomeScreenState extends State<HomeScreen> {
         _screen.consentGiven = saved.screenConsentGiven;
         _notes = saved.appNotes;
         _askModelToDecide = saved.askModelToDecide;
+        _customPackText = saved.customPackText;
+        _customPack = null;
+        if (saved.customPackText.trim().isNotEmpty) {
+          // Re-validate on load: a stored pack never bypasses the
+          // import checks, even if the stored text was tampered with.
+          final result = const CustomPackParser().parse(saved.customPackText);
+          _customPack = result.pack;
+          if (!result.isOk) {
+            _customPackText = '';
+            _storageNote =
+                'Saved custom pack was not loaded: '
+                '${result.errors.first}';
+          }
+        }
       });
     } on SettingsStoreException catch (e) {
       // Secure storage unavailable: fall back to memory, say so plainly.
@@ -145,6 +173,7 @@ class _HomeScreenState extends State<HomeScreen> {
           screenConsentGiven: _screen.consentGiven,
           appNotes: _notes,
           askModelToDecide: _askModelToDecide,
+          customPackText: _customPackText,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -155,6 +184,16 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------------------------------------------------------------- actions
 
   Future<void> _selectMode(AgentMode mode) async {
+    if (!_caps.modeAllowed(mode)) {
+      // Guide-only platform (iOS): executing modes are disabled in
+      // the UI; this is the second line if one is requested anyway.
+      final message = _caps.modeDisabledReason(mode, burmese: _burmese)!;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+      setState(() => _mode = _caps.coerceMode(mode));
+      return;
+    }
     if (mode == _mode) return;
     if (mode.needsConsent && !_consented.contains(mode)) {
       final ok = await showDialog<bool>(
@@ -357,6 +396,20 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<bool> _attachScreen({bool fromStep = false}) async {
     if (_screen.capturing || (_running && !fromStep)) return false;
     final s = _s;
+    if (!_caps.screenAttachAttemptable) {
+      // iOS / unknown platform: no capture route. Explain plainly
+      // before any consent dialog; nothing is attached or sent.
+      final message = _caps.screenUnavailableMessage(burmese: _burmese);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+      _addLog(
+        const AgentAction(kind: ActionKind.note, label: 'Attach screen'),
+        StepStatus.failed,
+        message,
+      );
+      return false;
+    }
     if (_settings.kind == ProviderKind.demo) {
       // Demo never captures or sends the screen.
       ScaffoldMessenger.of(context).showSnackBar(
@@ -524,13 +577,29 @@ class _HomeScreenState extends State<HomeScreen> {
     DateTime? planScreenCapturedAt = screenCapturedAt;
     final planStart = _clock.nowMs();
     try {
-      final instant = _instant.parse(request, last: _lastAction);
+      // Custom pack phrases match first, before built-in instant
+      // commands and before the planner. The matched step still goes
+      // through the safety gate below like every other step.
+      final packMatch = _customPack?.match(request);
+      final instant = packMatch == null
+          ? _instant.parse(request, last: _lastAction)
+          : [packMatch.action];
+      if (packMatch != null) {
+        _addLog(
+          AgentAction(kind: ActionKind.note, label: request),
+          StepStatus.planned,
+          'pack phrase matched: "${packMatch.entry.phrase}" => '
+          '${packMatch.entry.actionLine}',
+        );
+      }
       if (instant != null) {
         if (_screen.hasFrame && !liveTurn) {
           _addLog(
             AgentAction(kind: ActionKind.note, label: request),
             StepStatus.planned,
-            'Instant command — the attached screen was not sent anywhere.',
+            packMatch != null
+                ? 'Pack phrase — the attached screen was not sent anywhere.'
+                : 'Instant command — the attached screen was not sent anywhere.',
           );
         }
         for (final note in AppNotes.matching(_notes, request: request)) {
@@ -793,7 +862,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 'are typed.',
             'ဒီစက်မှာ အသံ မရလို့ live အလှည့်တွေကို ရိုက်ရပါမယ်။',
           );
-    final screenLine = _screen.sendEnabled
+    final screenLine = _screen.sendEnabled && !_caps.screenAttachAttemptable
+        ? _caps.screenUnavailableMessage(burmese: _burmese)
+        : _screen.sendEnabled
         ? s.pick(
             '"Send screen to model" is ON: a fresh screen frame is '
                 'captured for each turn and sent to $destination, '
@@ -920,7 +991,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       ScreenFrame? frameToSend;
       DateTime? capturedAt;
-      if (_screen.sendEnabled) {
+      if (_screen.sendEnabled && _caps.screenAttachAttemptable) {
         try {
           final frame = await _screenCapture.capture();
           capturedAt = DateTime.now();
@@ -1030,6 +1101,7 @@ class _HomeScreenState extends State<HomeScreen> {
           initialSendScreenToModel: _screen.sendEnabled,
           initialAppNotes: _notes,
           initialAskModelToDecide: _askModelToDecide,
+          initialCustomPackText: _customPackText,
           store: _store,
         ),
       ),
@@ -1040,6 +1112,10 @@ class _HomeScreenState extends State<HomeScreen> {
         _screen.sendEnabled = result.sendScreenToModel;
         _notes = result.appNotes;
         _askModelToDecide = result.askModelToDecide;
+        _customPackText = result.customPackText;
+        _customPack = result.customPackText.trim().isEmpty
+            ? null
+            : const CustomPackParser().parse(result.customPackText).pack;
       });
       await _persistSettings();
     }
@@ -1189,6 +1265,22 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 16),
         ],
         Text(s.tagline, style: Theme.of(context).textTheme.bodyLarge),
+        if (_caps.platformLimitNote(burmese: _burmese) case final note?) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.info_outline),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(note)),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         Text(s.mode, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
@@ -1197,6 +1289,7 @@ class _HomeScreenState extends State<HomeScreen> {
             for (final mode in AgentMode.values)
               ButtonSegment<AgentMode>(
                 value: mode,
+                enabled: _caps.modeAllowed(mode),
                 icon: Icon(_modeIcon(mode), size: 18),
                 label: Text(mode.label, style: const TextStyle(fontSize: 12)),
               ),
@@ -1215,6 +1308,13 @@ class _HomeScreenState extends State<HomeScreen> {
           s.modeExplanation(_mode.name),
           style: Theme.of(context).textTheme.bodyMedium,
         ),
+        if (_caps.guideOnly) ...[
+          const SizedBox(height: 8),
+          Text(
+            _caps.executionUnavailableMessage(burmese: _burmese),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
         const SizedBox(height: 16),
         TextField(
           controller: _askController,
@@ -1566,6 +1666,21 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.inventory_2_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _customPack == null
+                            ? s.noCustomPack
+                            : s.customPackCount(_customPack!.length),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
                 if (_storageNote != null) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -1661,8 +1776,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     'commands never capture or send the screen.\n\n'
                     'Voice: hold Talk on Android/macOS (English UI listens '
                     'in English, မြန်မာ UI in Burmese); the system speech '
-                    'service may process the audio. On Windows voice is not '
-                    'available yet — typing always works. Heard words fill '
+                    'service may process the audio. On Windows, Linux and iOS voice '
+                    'is not available yet — typing always works. Heard words fill '
                     'the box; you check them and tap Run.\n\n'
                     'Settings and your API key are saved in this device\'s '
                     'secure storage. Permissions: microphone for Talk, '

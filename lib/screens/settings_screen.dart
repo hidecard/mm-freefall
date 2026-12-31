@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../engine/app_notes.dart';
+import '../engine/packs.dart';
 import '../engine/settings_store.dart';
 import '../models/action.dart';
 import '../models/strings.dart';
@@ -12,6 +13,7 @@ class SettingsResult {
     required this.sendScreenToModel,
     this.appNotes = const [],
     this.askModelToDecide = false,
+    this.customPackText = '',
   });
 
   final ProviderSettings provider;
@@ -22,6 +24,10 @@ class SettingsResult {
 
   /// "Ask model to decide" toggle (v0.3.0), default OFF.
   final bool askModelToDecide;
+
+  /// Custom instant pack text as imported on this screen (v0.4.0);
+  /// '' means no pack (never imported, or deleted here).
+  final String customPackText;
 }
 
 /// Provider settings: Demo / OpenAI-compatible / Ollama local, plus the
@@ -39,6 +45,7 @@ class SettingsScreen extends StatefulWidget {
     this.initialSendScreenToModel = false,
     this.initialAppNotes = const [],
     this.initialAskModelToDecide = false,
+    this.initialCustomPackText = '',
     this.store,
   });
 
@@ -47,6 +54,9 @@ class SettingsScreen extends StatefulWidget {
   final bool initialSendScreenToModel;
   final List<AppNote> initialAppNotes;
   final bool initialAskModelToDecide;
+
+  /// The currently saved custom instant pack text (v0.4.0), '' if none.
+  final String initialCustomPackText;
 
   /// Used only for the immediate "Clear saved key" action.
   final SettingsStore? store;
@@ -63,6 +73,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _sendScreenToModel;
   late List<AppNote> _notes;
   late bool _askModelToDecide;
+  late final TextEditingController _packText;
+  CustomInstantPack? _customPack;
+  String _importedPackText = '';
+  String? _packStatus;
+  bool _packStatusIsError = false;
   bool _showKey = false;
   bool _clearingKey = false;
 
@@ -76,6 +91,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _sendScreenToModel = widget.initialSendScreenToModel;
     _notes = List.of(widget.initialAppNotes);
     _askModelToDecide = widget.initialAskModelToDecide;
+    _packText = TextEditingController(text: widget.initialCustomPackText);
+    if (widget.initialCustomPackText.trim().isNotEmpty) {
+      // Re-validate what was saved; a pack that no longer validates
+      // is shown as an error instead of being silently kept.
+      final result = const CustomPackParser().parse(
+        widget.initialCustomPackText,
+      );
+      _customPack = result.pack;
+      if (result.isOk) _importedPackText = widget.initialCustomPackText.trim();
+      if (!result.isOk) {
+        _packStatus = result.errors.join('\n');
+        _packStatusIsError = true;
+      }
+    }
   }
 
   @override
@@ -83,6 +112,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _baseUrl.dispose();
     _model.dispose();
     _apiKey.dispose();
+    _packText.dispose();
     super.dispose();
   }
 
@@ -123,6 +153,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         sendScreenToModel: _sendScreenToModel,
         appNotes: List.unmodifiable(_notes),
         askModelToDecide: _askModelToDecide,
+        // Only a validated pack is saved; un-imported text in the box
+        // is not silently kept.
+        customPackText: _customPack == null ? '' : _importedPackText,
       ),
     );
   }
@@ -145,6 +178,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  /// Validates the pasted pack text. All-or-nothing: on any error the
+  /// previously imported pack (if any) stays as it was.
+  void _importPack() {
+    final s = widget.strings;
+    final result = const CustomPackParser().parse(_packText.text);
+    setState(() {
+      if (result.isOk) {
+        _customPack = result.pack;
+        _importedPackText = _packText.text.trim();
+        _packStatusIsError = false;
+        _packStatus = s.pick(
+          'Imported ${_customPack!.length} '
+              'phrase${_customPack!.length == 1 ? '' : 's'}. '
+              'Tap Save below to keep the pack.',
+          'စကားစု ${_customPack!.length} ခု ထည့်ပြီးပါပြီ။ '
+              'Pack ကို သိမ်းဖို့ အောက်က Save နှိပ်ပါ။',
+        );
+      } else {
+        _packStatusIsError = true;
+        _packStatus = result.errors.take(5).join('\n');
+      }
+    });
+  }
+
+  void _deletePack() {
+    final s = widget.strings;
+    setState(() {
+      _customPack = null;
+      _importedPackText = '';
+      _packText.clear();
+      _packStatusIsError = false;
+      _packStatus = s.pick(
+        'Pack deleted. Tap Save below to keep the deletion.',
+        'Pack ဖျက်ပြီးပါပြီ။ ဖျက်တာကို သိမ်းဖို့ အောက်က Save နှိပ်ပါ။',
+      );
+    });
+  }
+
   Future<void> _clearSavedKey() async {
     final s = widget.strings;
     setState(() => _clearingKey = true);
@@ -164,6 +235,113 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Bundled packs list + custom instant pack import (v0.4.0).
+  Widget _packsCard(AppStrings s) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.inventory_2_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.packs,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(s.bundledPacks, style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              s.bundledPacksHint,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            for (final pack in bundledPacks)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.description_outlined),
+                title: Text(pack.fileName),
+                subtitle: Text(pack.description(burmese: s.burmese)),
+              ),
+            const Divider(),
+            Text(s.customPack, style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              s.customPackHint,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            if (_customPack == null)
+              Text(s.noCustomPack, style: Theme.of(context).textTheme.bodySmall)
+            else ...[
+              Text(
+                s.customPackCount(_customPack!.length),
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              for (final entry in _customPack!.entries)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: const Icon(Icons.bolt_outlined),
+                  title: Text(entry.phrase),
+                  subtitle: Text('${entry.actionLine} — ${entry.action.label}'),
+                ),
+            ],
+            const SizedBox(height: 8),
+            TextField(
+              controller: _packText,
+              minLines: 4,
+              maxLines: 8,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'phrase => action',
+                hintText:
+                    '# my phrases\nopen gmail => open_app Gmail\n'
+                    'reading mode => scroll_down',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (_packStatus != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _packStatus!,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: _packStatusIsError ? scheme.error : null,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _importPack,
+              icon: const Icon(Icons.file_upload_outlined),
+              label: Text(s.importPack),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+            ),
+            if (_customPack != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _deletePack,
+                icon: const Icon(Icons.delete_outline),
+                label: Text(s.deletePack),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -396,6 +574,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 16),
+            _packsCard(s),
             const SizedBox(height: 24),
             FilledButton.icon(
               onPressed: _save,
