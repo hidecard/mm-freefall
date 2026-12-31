@@ -28,6 +28,8 @@ an action after the gate approves it and the mode allows it.
 | `timing` | Six clocks per step (observation/transport/inference/dispatch/app/feedback), median/p95 summary |
 | `frame` | Screen-frame change gate: 32×18 luminance signature + FNV hash, changed ratio, threshold/min-interval `ChangeGate`, exclusion-rect masking (pure, never captures) |
 | `transcript` | Partial/final `TranscriptBuffer`, wake/stop phrases EN + MM, complete-request + start-planning heuristics |
+| `platform` | Platform capability matrix (Phase 5): `Platform` (Android/macOS/Windows/Linux/iOS/other) → voice/screen/execution/guide-only, mode coercion, EN + MM limit lines — mirror of Flutter `platform_capabilities.dart` |
+| `tts` | Speak policy (Phase 5): only a short result summary may be spoken aloud (never passwords/secrets/screen text), 240-char cap, locale en-US/my-MM follows the text |
 
 ## Action protocol
 
@@ -96,6 +98,7 @@ cargo run -- doctor                 # version, platform, modules, mode defaults
 cargo run -- frame-demo             # change-gate decisions on synthetic frames (no capture)
 cargo run -- live-demo              # live-session transitions (consent, pause, Esc-twice)
 cargo run -- bench-demo             # bench table from synthetic run records
+cargo run -- platform-demo          # platform capability matrix + TTS speak policy
 cargo run -- pack-validate ../../registry/packs/browser-basics.txt  # validate a community pack
 cargo run -- --help
 ```
@@ -198,6 +201,32 @@ or consent, and caps/duplicates are checked with line-numbered
 errors. `cargo run -- pack-validate <file>` is the CLI face.
 Packs themselves live in `../../registry/`; the registry index
 and its SHA-256 verification are the Go brain's side.
+
+## Platform matrix + speak policy (Phase 5)
+
+`platform::Platform::capabilities()` is the Rust mirror of the
+Flutter app's `lib/engine/platform_capabilities.dart` — same flags,
+same EN + MM limit lines, so no surface promises what another fails
+at: Android and macOS have voice + screen + execution (Android
+captures on-device, macOS via the Go brain); Windows executes and
+captures via the brain but voice is not wired; Linux plans/guides
+only for now (brain capturer/executor unsupported yet, modes stay
+selectable); iOS and unknown platforms are guide-only, with
+executing modes coerced to Guide (`coerce_mode`). `doctor` prints
+this build's row; `platform-demo` prints the whole matrix.
+
+`tts::evaluate_speak(source, text, prefer_burmese)` judges every
+candidate utterance before a TTS engine may speak it. Only
+`SpeakSource::ResultSummary` is speakable — screen text, the user's
+request, raw planner output and step detail stay on screen.
+Secret-shaped summaries (password/OTP/API-key wording EN + MM,
+16-digit cards, long token-shaped runs) are refused outright and
+the refusal carries no text. Allowed summaries are whitespace-
+cleaned and capped at 240 characters (`MAX_SPEAK_CHARS`, cut at a
+word boundary with an ellipsis); the voice follows the text —
+Burmese script → `my-MM`, Latin → `en-US`, neither → UI preference.
+This crate has no TTS engine and makes no sound; it is the policy
+the app surfaces must pass utterances through.
 
 ## Build & test
 
