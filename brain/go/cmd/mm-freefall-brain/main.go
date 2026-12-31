@@ -5,8 +5,10 @@
 // Subcommands:
 //
 //	serve    run the localhost HTTP API (default)
+//	mcp      run the MCP tool server on stdio (stdout is protocol only)
 //	doctor   print configuration and permission hints in plain words
 //	demo     offline dry-run plan for --text, no model, no network
+//	bench    offline demo run, printed as a timing table
 //	version  print the version
 //
 // API keys come from the environment only (MM_FREEFALL_API_KEY,
@@ -45,7 +47,7 @@ func run(args []string) error {
 		"planner provider: demo, openai-compatible, or ollama")
 	model := fs.String("model", "", "planner model name (default depends on provider)")
 	baseURL := fs.String("base-url", "", "planner base URL (default depends on provider)")
-	text := fs.String("text", "", "request text (demo)")
+	text := fs.String("text", "", "request text (demo, bench)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -69,6 +71,17 @@ func run(args []string) error {
 		return nil
 	case "demo":
 		return runDemo(*text)
+	case "bench":
+		return runBench(cfg, *text)
+	case "mcp":
+		// Stdout is the MCP protocol channel: nothing human may
+		// be printed there. Logs (method/tool names only) go to
+		// stderr.
+		mcp := &brain.MCPServer{
+			Server: brain.NewServer(cfg),
+			Logger: log.New(os.Stderr, "", log.LstdFlags),
+		}
+		return mcp.Serve(os.Stdin, os.Stdout)
 	case "serve":
 		server := brain.NewServer(cfg)
 		server.Logger = log.New(os.Stderr, "", log.LstdFlags)
@@ -77,7 +90,7 @@ func run(args []string) error {
 		fmt.Println("dry-run is the default mode; nothing executes unless a request asks for background/drive")
 		return server.ListenAndServe()
 	default:
-		return fmt.Errorf("unknown command %q (want serve, doctor, demo, or version)", command)
+		return fmt.Errorf("unknown command %q (want serve, mcp, doctor, demo, bench, or version)", command)
 	}
 }
 
@@ -99,6 +112,20 @@ func runDemo(text string) error {
 	}
 	fmt.Println(string(out))
 	fmt.Println("demo only: nothing was executed")
+	return nil
+}
+
+// runBench performs the offline demo run (instant plan, demo plan,
+// heuristic decision, dry-run execute) and prints its bench table.
+// Nothing executes and no network is touched; the table carries
+// timing metadata only, never request text.
+func runBench(cfg brain.Config, text string) error {
+	records, err := brain.RunBenchDemo(cfg, text)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Mm Freefall brain bench (offline demo run, nothing executed)")
+	brain.FormatBenchTable(os.Stdout, records)
 	return nil
 }
 
