@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../engine/app_notes.dart';
+import '../engine/continuous_screen.dart';
 import '../engine/packs.dart';
+import '../engine/screen_privacy.dart';
 import '../engine/settings_store.dart';
 import '../models/action.dart';
 import '../models/strings.dart';
@@ -15,6 +17,11 @@ class SettingsResult {
     this.askModelToDecide = false,
     this.customPackText = '',
     this.speakResults = false,
+    this.continuousScreenInLive = false,
+    this.continuousIntervalSeconds =
+        ContinuousScreenCapture.defaultIntervalSeconds,
+    this.privateMode = false,
+    this.excludedApps = const [],
   });
 
   final ProviderSettings provider;
@@ -32,6 +39,18 @@ class SettingsResult {
 
   /// "Speak results" toggle (v0.5.0), default OFF.
   final bool speakResults;
+
+  /// "Continuous screen in Live" toggle (v0.6.0), default OFF.
+  final bool continuousScreenInLive;
+
+  /// Continuous capture interval seconds (v0.6.0): 3, 5 or 10.
+  final int continuousIntervalSeconds;
+
+  /// Private mode (v0.6.0), default OFF.
+  final bool privateMode;
+
+  /// Per-app screen exclusions as edited here (v0.6.0).
+  final List<String> excludedApps;
 }
 
 /// Provider settings: Demo / OpenAI-compatible / Ollama local, plus the
@@ -51,6 +70,11 @@ class SettingsScreen extends StatefulWidget {
     this.initialAskModelToDecide = false,
     this.initialCustomPackText = '',
     this.initialSpeakResults = false,
+    this.initialContinuousScreenInLive = false,
+    this.initialContinuousIntervalSeconds =
+        ContinuousScreenCapture.defaultIntervalSeconds,
+    this.initialPrivateMode = false,
+    this.initialExcludedApps = const [],
     this.store,
   });
 
@@ -65,6 +89,18 @@ class SettingsScreen extends StatefulWidget {
 
   /// Current "Speak results" toggle (v0.5.0), default OFF.
   final bool initialSpeakResults;
+
+  /// Current "Continuous screen in Live" toggle (v0.6.0), OFF.
+  final bool initialContinuousScreenInLive;
+
+  /// Current continuous interval seconds (v0.6.0): 3, 5 or 10.
+  final int initialContinuousIntervalSeconds;
+
+  /// Current private mode (v0.6.0), default OFF.
+  final bool initialPrivateMode;
+
+  /// Current per-app screen exclusions (v0.6.0).
+  final List<String> initialExcludedApps;
 
   /// Used only for the immediate "Clear saved key" action.
   final SettingsStore? store;
@@ -82,6 +118,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late List<AppNote> _notes;
   late bool _askModelToDecide;
   late bool _speakResults;
+  late bool _continuousScreen;
+  late int _continuousInterval;
+  late bool _privateMode;
+  late List<String> _excludedApps;
+  late final TextEditingController _excludedAppText;
   late final TextEditingController _packText;
   CustomInstantPack? _customPack;
   String _importedPackText = '';
@@ -101,6 +142,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _notes = List.of(widget.initialAppNotes);
     _askModelToDecide = widget.initialAskModelToDecide;
     _speakResults = widget.initialSpeakResults;
+    _continuousScreen = widget.initialContinuousScreenInLive;
+    _continuousInterval = ContinuousScreenCapture.sanitizeIntervalSeconds(
+      widget.initialContinuousIntervalSeconds,
+    );
+    _privateMode = widget.initialPrivateMode;
+    _excludedApps = List.of(
+      ScreenPrivacy.sanitizeList(widget.initialExcludedApps),
+    );
+    _excludedAppText = TextEditingController();
     _packText = TextEditingController(text: widget.initialCustomPackText);
     if (widget.initialCustomPackText.trim().isNotEmpty) {
       // Re-validate what was saved; a pack that no longer validates
@@ -123,6 +173,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _model.dispose();
     _apiKey.dispose();
     _packText.dispose();
+    _excludedAppText.dispose();
     super.dispose();
   }
 
@@ -167,6 +218,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // is not silently kept.
         customPackText: _customPack == null ? '' : _importedPackText,
         speakResults: _speakResults,
+        continuousScreenInLive: _continuousScreen,
+        continuousIntervalSeconds: _continuousInterval,
+        privateMode: _privateMode,
+        excludedApps: List.unmodifiable(_excludedApps),
       ),
     );
   }
@@ -246,6 +301,128 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Adds the typed app name to the exclusion list (de-duplicated,
+  /// capped — see ScreenPrivacy.sanitizeList).
+  void _addExcludedApp() {
+    final name = _excludedAppText.text.trim();
+    if (name.isEmpty) return;
+    setState(() {
+      _excludedApps = List.of(
+        ScreenPrivacy.sanitizeList([..._excludedApps, name]),
+      );
+      _excludedAppText.clear();
+    });
+  }
+
+  /// Continuous screen + private mode + exclusions card (v0.6.0).
+  Widget _screenPrivacyCard(AppStrings s, {required bool isDemo}) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _continuousScreen,
+              onChanged: isDemo
+                  ? null
+                  : (v) => setState(() => _continuousScreen = v),
+              secondary: const Icon(Icons.video_camera_front_outlined),
+              title: Text(s.continuousScreen),
+              subtitle: Text(s.continuousScreenHint),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              s.continuousInterval,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<int>(
+              segments: [
+                for (final seconds
+                    in ContinuousScreenCapture.allowedIntervalSeconds)
+                  ButtonSegment<int>(
+                    value: seconds,
+                    label: Text(s.continuousIntervalLabel(seconds)),
+                  ),
+              ],
+              selected: {_continuousInterval},
+              onSelectionChanged: (isDemo || !_continuousScreen)
+                  ? null
+                  : (selection) =>
+                        setState(() => _continuousInterval = selection.first),
+              style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48)),
+            ),
+            const Divider(height: 32),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _privateMode,
+              onChanged: (v) => setState(() => _privateMode = v),
+              secondary: const Icon(Icons.visibility_off_outlined),
+              title: Text(s.privateMode),
+              subtitle: Text(s.privateModeHint),
+            ),
+            const Divider(height: 32),
+            Text(s.excludedApps, style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              s.excludedAppsHint,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            if (_excludedApps.isEmpty)
+              Text(
+                s.noExcludedApps,
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
+              for (var i = 0; i < _excludedApps.length; i++)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: const Icon(Icons.block_outlined),
+                  title: Text(_excludedApps[i]),
+                  trailing: IconButton(
+                    tooltip: s.deleteExcludedApp,
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => setState(() => _excludedApps.removeAt(i)),
+                  ),
+                ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _excludedAppText,
+                    maxLength: ScreenPrivacy.maxAppNameChars,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _addExcludedApp(),
+                    decoration: InputDecoration(
+                      labelText: s.excludedAppLabel,
+                      hintText: 'Bank',
+                      border: const OutlineInputBorder(),
+                      counterText: '',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  onPressed: _addExcludedApp,
+                  icon: const Icon(Icons.add),
+                  label: Text(s.addExcludedApp),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 52),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Bundled packs list + custom instant pack import (v0.4.0).
@@ -493,19 +670,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'Off by default. When on, a screen image you attach '
                         'with "Attach screen" is sent to the provider above '
                         'together with your request when you tap Run. One '
-                        'still image per attach — no continuous streaming, '
-                        'nothing captured in the background. Demo and '
-                        'instant commands never capture or send the screen.',
+                        'still image per attach. Continuous capture '
+                        'exists only as the separate opt-in below, '
+                        'during a live session. Demo and instant '
+                        'commands never capture or send the screen, '
+                        'and private mode / excluded apps block it.',
                     'ပုံမှန်အားဖြင့် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် "မျက်နှာပြင် '
                         'တွဲပါ" နဲ့ တွဲထားတဲ့ပုံကို Run နှိပ်တဲ့အခါ '
                         'တောင်းဆိုချက်နဲ့အတူ provider ဆီ ပို့ပါတယ်။ '
-                        'တစ်ခါတွဲ ပုံတစ်ပုံပဲ — ဆက်တိုက် မပို့ပါ၊ '
-                        'နောက်ကွယ်မှာ မဖမ်းပါ။ Demo နဲ့ အမြန်အမိန့်တွေက '
-                        'မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။',
+                        'တစ်ခါတွဲ ပုံတစ်ပုံပဲ။ ဆက်တိုက်ဖမ်းတာက '
+                        'အောက်က သီးသန့် ရွေးချယ်မှုအဖြစ်ပဲ live session '
+                        'အတွင်း ရှိပါတယ်။ Demo နဲ့ အမြန်အမိန့်တွေက '
+                        'မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။ Private mode / '
+                        'ပိတ်ထားတဲ့ app တွေက ပိတ်ထားပါတယ်။',
                   ),
                 ),
               ),
             ),
+            const SizedBox(height: 16),
+            _screenPrivacyCard(s, isDemo: isDemo),
             const SizedBox(height: 16),
             Card(
               child: SwitchListTile(

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../engine/app_notes.dart';
 import '../engine/bench.dart';
+import '../engine/continuous_screen.dart';
+import '../engine/coordinate_scaler.dart';
 import '../engine/decider.dart';
 import '../engine/executor.dart';
 import '../engine/frame_signature.dart';
@@ -14,6 +16,7 @@ import '../engine/platform_capabilities.dart';
 import '../engine/instant_commands.dart';
 import '../engine/provider_planner.dart';
 import '../engine/safety_gate.dart';
+import '../engine/screen_privacy.dart';
 import '../engine/screen_capture.dart';
 import '../engine/settings_store.dart';
 import '../engine/tts.dart';
@@ -24,6 +27,18 @@ import '../models/strings.dart';
 import '../widgets/companion_overlay.dart';
 import 'settings_screen.dart';
 
+/// Planner call shape (ProviderPlanner.plan), injectable for tests
+/// so screen-privacy / coordinate-scaling paths can be exercised
+/// without a real provider HTTP call.
+typedef PlannerFn =
+    Future<List<AgentAction>> Function(
+      String request,
+      ProviderSettings settings, {
+      ScreenFrame? screen,
+      List<AppNote> notes,
+      void Function(String note)? onNote,
+    });
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -31,6 +46,7 @@ class HomeScreen extends StatefulWidget {
     this.voice,
     this.screenCapture,
     this.providerDecideOverride,
+    this.plannerOverride,
     this.capabilities,
     this.tts,
   });
@@ -45,6 +61,9 @@ class HomeScreen extends StatefulWidget {
   /// provider call.
   final ProviderDecideFn? providerDecideOverride;
 
+  /// Test seam for the planner; null uses the real provider call.
+  final PlannerFn? plannerOverride;
+
   /// Platform capability matrix; defaults to the running platform.
   /// Injectable so iOS guide-only / Linux limits are widget-testable
   /// on any host.
@@ -57,7 +76,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _askController = TextEditingController();
   final _askFocus = FocusNode();
   final _instant = const InstantCommands();
@@ -108,6 +127,28 @@ class _HomeScreenState extends State<HomeScreen> {
   Completer<String?>? _liveTypedCompleter;
   DateTime? _frameCapturedAt;
   bool _showOnboarding = true;
+
+  // v0.6.0: continuous screen in Live, private mode, exclusions.
+  bool _continuousEnabled = false;
+  int _continuousIntervalSeconds =
+      ContinuousScreenCapture.defaultIntervalSeconds;
+  bool _privateMode = false;
+  List<String> _excludedApps = const [];
+  bool _appBackgrounded = false;
+
+  /// Continuous capture was started (or attempted) for the current
+  /// live session. While true, live turns take the pending
+  /// continuous frame instead of capturing per turn — including
+  /// after a capture failure, so a denied consent is never
+  /// re-prompted every turn.
+  bool _continuousForSession = false;
+  bool _continuousCountsLogged = false;
+  late final ContinuousScreenCapture _continuous;
+
+  /// Companion preview reference size after coordinate rescaling:
+  /// display space when known, else the frame size.
+  double? _previewReferenceWidth;
+  double? _previewReferenceHeight;
   final Set<AgentMode> _consented = {};
 
   AppStrings get _s => AppStrings(burmese: _burmese);
@@ -122,6 +163,25 @@ class _HomeScreenState extends State<HomeScreen> {
     _executor = AgentExecutor(capabilities: _caps);
     _tts = widget.tts ?? SpeechOutput(capabilities: _caps);
     _store = widget.store ?? SecureSettingsStore();
+    _continuous = ContinuousScreenCapture(
+      capture: () => _screenCapture.captureContinuousFrame(),
+      canCapture: _canCaptureContinuous,
+      onError: (error) {
+        // One plain log line, then continuous capture stays off
+        // for this session (no re-prompting every interval).
+        unawaited(_screenCapture.stopContinuousSession());
+        _addLog(
+          const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
+          StepStatus.failed,
+          'Continuous screen capture stopped: $error '
+          'The live session continues without screen frames.',
+        );
+      },
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
+    WidgetsBinding.instance.addObserver(this);
     // Only platforms with a native recognizer have the event channel;
     // elsewhere Talk explains plainly when tapped (e.g. Windows).
     if (_voice.nativeSupported) {
@@ -131,7 +191,68 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Continuous capture pauses while the app is backgrounded.
+    // `inactive` (a dialog, notification shade, focus loss) is
+    // transient and does not pause it.
+    final backgrounded =
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached;
+    if (backgrounded == _appBackgrounded) return;
+    _appBackgrounded = backgrounded;
+    if (_live.active && _continuousForSession) {
+      _addLog(
+        const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
+        StepStatus.planned,
+        backgrounded
+            ? 'App backgrounded — continuous screen capture paused. '
+                  'No frames are captured while backgrounded.'
+            : 'App foregrounded — continuous screen capture resumed.',
+      );
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Whether a continuous tick may capture right now.
+  bool _canCaptureContinuous() =>
+      _live.active &&
+      _continuousForSession &&
+      _continuousEnabled &&
+      _screen.sendEnabled &&
+      !_privateMode &&
+      !_appBackgrounded &&
+      !_paused &&
+      _caps.screenAttachAttemptable &&
+      _settings.kind != ProviderKind.demo;
+
+  /// Stops continuous capture and its native session, logging the
+  /// kept/skipped counts once. Safe to call repeatedly.
+  void _stopContinuous({bool logCounts = false}) {
+    if (!_continuousForSession) {
+      _continuous.stop();
+      return;
+    }
+    _continuousForSession = false;
+    final counts = _continuous.countsLabel;
+    _continuous.stop();
+    unawaited(_screenCapture.stopContinuousSession());
+    if (logCounts && !_continuousCountsLogged) {
+      _continuousCountsLogged = true;
+      _addLog(
+        const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
+        StepStatus.planned,
+        'Continuous screen capture stopped with the live session '
+        '($counts). Any pending frame was dropped, not sent.',
+      );
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _continuous.stop();
+    unawaited(_screenCapture.stopContinuousSession());
     unawaited(_tts.stop());
     _voiceSub?.cancel();
     _askController.dispose();
@@ -152,6 +273,12 @@ class _HomeScreenState extends State<HomeScreen> {
         _notes = saved.appNotes;
         _askModelToDecide = saved.askModelToDecide;
         _speakResults = saved.speakResults;
+        _continuousEnabled = saved.continuousScreenInLive;
+        _continuousIntervalSeconds = saved.continuousIntervalSeconds;
+        _privateMode = saved.privateMode;
+        _screen.privateMode = saved.privateMode;
+        _excludedApps = saved.excludedApps;
+        if (_privateMode) _screen.detach();
         _customPackText = saved.customPackText;
         _customPack = null;
         if (saved.customPackText.trim().isNotEmpty) {
@@ -185,6 +312,10 @@ class _HomeScreenState extends State<HomeScreen> {
           askModelToDecide: _askModelToDecide,
           customPackText: _customPackText,
           speakResults: _speakResults,
+          continuousScreenInLive: _continuousEnabled,
+          continuousIntervalSeconds: _continuousIntervalSeconds,
+          privateMode: _privateMode,
+          excludedApps: _excludedApps,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -319,6 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _stopFully() {
     unawaited(_tts.stop());
     _escTracker.reset();
+    _stopContinuous(logCounts: true);
     _live.stop();
     final voiceCompleter = _liveVoiceCompleter;
     if (voiceCompleter != null && !voiceCompleter.isCompleted) {
@@ -408,9 +540,52 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------------------------------------------------------- screen attach
 
-  Future<bool> _attachScreen({bool fromStep = false}) async {
+  Future<bool> _attachScreen({
+    bool fromStep = false,
+    String? requestText,
+  }) async {
     if (_screen.capturing || (_running && !fromStep)) return false;
     final s = _s;
+    if (_privateMode) {
+      // Private mode blocks attaching entirely (v0.6.0).
+      final message = s.pick(
+        'Private mode is ON, so no screen was attached or captured. '
+            'Turn private mode off in Provider settings to attach '
+            'the screen.',
+        'Private mode ဖွင့်ထားလို့ မျက်နှာပြင် မတွဲပါ၊ မဖမ်းပါ။ '
+            'မျက်နှာပြင် တွဲဖို့ Provider ဆက်တင်မှာ private mode '
+            'ပိတ်ပါ။',
+      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+      _addLog(
+        const AgentAction(kind: ActionKind.note, label: 'Attach screen'),
+        StepStatus.refused,
+        message,
+      );
+      return false;
+    }
+    final excluded = requestText == null
+        ? null
+        : ScreenPrivacy.matchingExcludedApp(
+            _excludedApps,
+            request: requestText,
+          );
+    if (excluded != null) {
+      final message =
+          '"$excluded" is on your never-attach list, so no screen '
+          'was attached or captured for this turn.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+      _addLog(
+        const AgentAction(kind: ActionKind.note, label: 'Attach screen'),
+        StepStatus.refused,
+        message,
+      );
+      return false;
+    }
     if (!_caps.screenAttachAttemptable) {
       // iOS / unknown platform: no capture route. Explain plainly
       // before any consent dialog; nothing is attached or sent.
@@ -496,9 +671,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 'tap Run. It then goes to: $destination, together with '
                 'your request text. Anything visible on screen — '
                 'messages, names, numbers — would be in that image.\n\n'
-                'There is no continuous streaming and nothing is captured '
-                'in the background. Demo and instant commands never '
-                'capture or send the screen.',
+                'This attach is one image only. Continuous capture '
+                'happens only if you separately turn on "Continuous '
+                'screen in Live" (currently '
+                '${_continuousEnabled ? 'ON, every $_continuousIntervalSeconds seconds during a live session; unchanged frames are skipped, a changed frame is attached to your next live turn and never sent by itself, capture pauses in private mode or while the app is backgrounded, and it stops with the session' : 'OFF'}). '
+                'Private mode (currently ${_privateMode ? 'ON' : 'OFF'}) '
+                'and your never-attach app list'
+                '${_excludedApps.isEmpty ? '' : ' (${_excludedApps.join(', ')})'} '
+                'block screen attaching. Demo and instant commands '
+                'never capture or send the screen.',
             'Mm Freefall က အခု မျက်နှာပြင်ပုံ တစ်ပုံ ဖမ်းပါမယ် (စက်ကလည်း '
                 'မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက် တောင်းနိုင်ပါတယ်)။ '
                 'အကြိုမြင်ကွင်း အရင် မြင်ရပါမယ်။\n\n'
@@ -507,7 +688,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 'ထားပါတယ်) Run နှိပ်မှသာ ပို့ပါတယ်။ ပို့မယ့်နေရာ: '
                 '$destination၊ တောင်းဆိုစာသားနဲ့အတူပါ။ မျက်နှာပြင်မှာ '
                 'မြင်ရသမျှ — စာတွေ၊ နာမည်တွေ၊ နံပါတ်တွေ — ပုံထဲ ပါပါမယ်။\n\n'
-                'ဆက်တိုက် မပို့ပါ၊ နောက်ကွယ်မှာ မဖမ်းပါ။ Demo နဲ့ '
+                'ဒီတွဲတာက ပုံတစ်ပုံပဲ ဖြစ်ပါတယ်။ ဆက်တိုက်ဖမ်းတာက '
+                '"Live မှာ မျက်နှာပြင် ဆက်တိုက်ဖမ်းပါ" ကို သီးသန့် '
+                'ဖွင့်ထားမှသာ ဖြစ်ပါတယ် (အခု '
+                '${_continuousEnabled ? 'ဖွင့်၊ live session အတွင်း $_continuousIntervalSeconds စက္ကန့်တိုင်း၊ မပြောင်းတဲ့ပုံ ကျော်၊ ပြောင်းတဲ့ပုံကို နောက် live အလှည့်နဲ့ တွဲ၊ သီးသန့် မပို့၊ private mode / app နောက်ကွယ်မှာ ရပ်ထား၊ session နဲ့ ရပ်' : 'ပိတ်'} '
+                'ထားပါတယ်)။ Private mode (အခု '
+                '${_privateMode ? 'ဖွင့်' : 'ပိတ်'}) နဲ့ မတွဲရမယ့် app '
+                'စာရင်း${_excludedApps.isEmpty ? '' : ' (${_excludedApps.join(', ')})'} '
+                'က မျက်နှာပြင် တွဲတာကို ပိတ်ပါတယ်။ Demo နဲ့ '
                 'အမြန်အမိန့်တွေက မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။',
           ),
         ),
@@ -625,15 +813,48 @@ class _HomeScreenState extends State<HomeScreen> {
           '${packMatch.entry.actionLine}',
         );
       }
+      // Screen-privacy gate (v0.6.0): private mode and per-app
+      // exclusions block attaching a screen to this turn. They
+      // never block the instant/Demo/planner work itself.
+      final excludedMatch = ScreenPrivacy.matchingExcludedApp(
+        _excludedApps,
+        request: request,
+        actions: instant ?? const [],
+      );
+      void logScreenBlocked(String detail) => _addLog(
+        AgentAction(kind: ActionKind.note, label: request),
+        StepStatus.planned,
+        detail,
+      );
       if (instant != null) {
-        if (_screen.hasFrame && !liveTurn) {
-          _addLog(
-            AgentAction(kind: ActionKind.note, label: request),
-            StepStatus.planned,
-            packMatch != null
+        if (liveFrame != null) {
+          // A pending continuous frame is never sent alone, and
+          // instant commands never send it: keep it for a later
+          // turn by resetting the change-gate baseline.
+          _continuous.noteFrameNotSent();
+          logScreenBlocked(
+            'Instant command — the pending continuous screen frame '
+            'was not sent anywhere.',
+          );
+        } else if (_screen.hasFrame && !liveTurn) {
+          logScreenBlocked(
+            _privateMode
+                ? 'Private mode is ON — the attached screen was not '
+                      'sent anywhere and has been removed.'
+                : excludedMatch != null
+                ? '"$excludedMatch" is on your never-attach list, so '
+                      'the attached screen was not sent anywhere and '
+                      'has been removed for this turn.'
+                : packMatch != null
                 ? 'Pack phrase — the attached screen was not sent anywhere.'
                 : 'Instant command — the attached screen was not sent anywhere.',
           );
+          if ((_privateMode || excludedMatch != null) && mounted) {
+            setState(() {
+              _screen.detach();
+              _frameCapturedAt = null;
+            });
+          }
         }
         for (final note in AppNotes.matching(_notes, request: request)) {
           _addLog(
@@ -644,15 +865,45 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         plan = instant;
       } else {
-        final frameToSend = liveTurn
+        var frameToSend = liveTurn
             ? liveFrame
             : (_screen.willSend && _settings.kind != ProviderKind.demo
                   ? _screen.frame
                   : null);
-        if (!liveTurn && _screen.hasFrame && frameToSend == null) {
-          _addLog(
-            AgentAction(kind: ActionKind.note, label: request),
-            StepStatus.planned,
+        // Private mode / excluded app: no planner screen, plainly
+        // logged, frame dropped so it cannot ride a later turn.
+        if (_privateMode) {
+          if (frameToSend != null || _screen.hasFrame) {
+            logScreenBlocked(
+              'Private mode is ON — no screen was attached to the '
+              'planner for this turn.',
+            );
+          }
+          if (liveFrame != null) _continuous.noteFrameNotSent();
+          frameToSend = null;
+          if (!liveTurn && _screen.hasFrame && mounted) {
+            setState(() {
+              _screen.detach();
+              _frameCapturedAt = null;
+            });
+          }
+        } else if (excludedMatch != null) {
+          if (frameToSend != null || _screen.hasFrame) {
+            logScreenBlocked(
+              '"$excludedMatch" is on your never-attach list, so no '
+              'screen was attached to the planner for this turn.',
+            );
+          }
+          if (liveFrame != null) _continuous.noteFrameNotSent();
+          frameToSend = null;
+          if (!liveTurn && _screen.hasFrame && mounted) {
+            setState(() {
+              _screen.detach();
+              _frameCapturedAt = null;
+            });
+          }
+        } else if (!liveTurn && _screen.hasFrame && frameToSend == null) {
+          logScreenBlocked(
             _settings.kind == ProviderKind.demo
                 ? 'Demo plan — the attached screen was not sent anywhere.'
                 : 'Screen attached but not sent: "Send screen to model" '
@@ -662,17 +913,82 @@ class _HomeScreenState extends State<HomeScreen> {
         if (frameToSend != null && !liveTurn) {
           planScreenCapturedAt = _frameCapturedAt;
         }
-        plan = await _planner.plan(
-          request,
-          _settings,
-          screen: frameToSend,
-          notes: _notes,
-          onNote: (note) => _addLog(
-            AgentAction(kind: ActionKind.note, label: request),
-            StepStatus.planned,
-            note,
-          ),
+        void plannerNote(String note) => _addLog(
+          AgentAction(kind: ActionKind.note, label: request),
+          StepStatus.planned,
+          note,
         );
+        if (frameToSend != null && _excludedApps.isNotEmpty) {
+          // The plan itself might open an excluded app even when
+          // the request never named it. The only way to guarantee
+          // "screen never attached for that turn" is to check a
+          // text-only first plan before any image is sent. This
+          // extra provider call happens only when exclusions are
+          // set and a screen would otherwise be sent.
+          logScreenBlocked(
+            'Never-attach list is set, so this turn was planned '
+            'first without the screen to check for an excluded '
+            'open-app step before sending any image.',
+          );
+          final textOnlyPlan = await (widget.plannerOverride ?? _planner.plan)(
+            request,
+            _settings,
+            notes: _notes,
+            onNote: plannerNote,
+          );
+          final openMatch = ScreenPrivacy.matchingExcludedApp(
+            _excludedApps,
+            actions: textOnlyPlan,
+          );
+          if (openMatch != null) {
+            logScreenBlocked(
+              'The plan opens "$openMatch", which is on your '
+              'never-attach list, so no screen was attached to '
+              'this turn. The text-only plan is used.',
+            );
+            if (liveFrame != null) _continuous.noteFrameNotSent();
+            frameToSend = null;
+            if (!liveTurn && mounted) {
+              setState(() {
+                _screen.detach();
+                _frameCapturedAt = null;
+              });
+            }
+            plan = textOnlyPlan;
+          } else {
+            plan = await (widget.plannerOverride ?? _planner.plan)(
+              request,
+              _settings,
+              screen: frameToSend,
+              notes: _notes,
+              onNote: plannerNote,
+            );
+            // Honest limit: the screen plan can differ from the
+            // text-only check. If it opens an excluded app, the
+            // image has already been sent for this turn and cannot
+            // be unsent — say so plainly instead of hiding it.
+            final lateMatch = ScreenPrivacy.matchingExcludedApp(
+              _excludedApps,
+              actions: plan,
+            );
+            if (lateMatch != null) {
+              logScreenBlocked(
+                'Warning: the screen plan opens "$lateMatch" '
+                '(never-attach list) even though the text-only '
+                'check did not. The screen image was already sent '
+                'for this turn and cannot be unsent.',
+              );
+            }
+          }
+        } else {
+          plan = await (widget.plannerOverride ?? _planner.plan)(
+            request,
+            _settings,
+            screen: frameToSend,
+            notes: _notes,
+            onNote: plannerNote,
+          );
+        }
         if (frameToSend != null) {
           _addLog(
             AgentAction(kind: ActionKind.note, label: request),
@@ -680,6 +996,26 @@ class _HomeScreenState extends State<HomeScreen> {
             'One screen image (${frameToSend.sizeLabel}) was sent to '
             '${_settings.kind.label} with this request.',
           );
+          // Rescale planner click/drag coordinates from frame
+          // space to display space (v0.6.0); log every scaled or
+          // deliberately unscaled coordinate. No guessing when a
+          // size is unknown.
+          final scaled = CoordinateScaler.scalePlan(plan, frameToSend);
+          plan = scaled.plan;
+          for (final line in scaled.logLines) {
+            _addLog(
+              AgentAction(kind: ActionKind.note, label: request),
+              StepStatus.planned,
+              line,
+            );
+          }
+          final display = CoordinateScaler.knownDisplaySize(frameToSend);
+          _previewReferenceWidth =
+              (display?.width ?? frameToSend.effectiveWidth).toDouble();
+          _previewReferenceHeight =
+              (display?.height ?? frameToSend.effectiveHeight).toDouble();
+          if (_previewReferenceWidth == 0) _previewReferenceWidth = null;
+          if (_previewReferenceHeight == 0) _previewReferenceHeight = null;
           if (!liveTurn && mounted) {
             // One-shot: the next request starts with no screen attached.
             setState(() {
@@ -687,6 +1023,9 @@ class _HomeScreenState extends State<HomeScreen> {
               _frameCapturedAt = null;
             });
           }
+        } else {
+          _previewReferenceWidth = null;
+          _previewReferenceHeight = null;
         }
       }
     } on ProviderException catch (e) {
@@ -817,7 +1156,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       final executeStart = _clock.nowMs();
       if (action.kind == ActionKind.screenshot) {
-        final ok = await _attachScreen(fromStep: true);
+        final ok = await _attachScreen(fromStep: true, requestText: request);
         _addLog(
           action,
           ok ? StepStatus.executed : StepStatus.failed,
@@ -917,25 +1256,78 @@ class _HomeScreenState extends State<HomeScreen> {
                 'are typed.',
             'ဒီစက်မှာ အသံ မရလို့ live အလှည့်တွေကို ရိုက်ရပါမယ်။',
           );
-    final screenLine = _screen.sendEnabled && !_caps.screenAttachAttemptable
+    final excludedLine = _excludedApps.isEmpty
+        ? ''
+        : s.pick(
+            '\n\nNever-attach list: ${_excludedApps.join(', ')}. '
+                'A turn that mentions one of these apps, or whose '
+                'plan opens one, gets no screen image.',
+            '\n\nမတွဲရမယ့် စာရင်း: ${_excludedApps.join(', ')}။ '
+                'ဒီ app တစ်ခု ပါတဲ့ အလှည့် သို့မဟုတ် တစ်ခုကို '
+                'ဖွင့်တဲ့ အစီအစဉ်မှာ မျက်နှာပြင်ပုံ မပါပါ။',
+          );
+    final screenLine = _privateMode
+        ? s.pick(
+            'Private mode is ON: no screen frames are captured, '
+                'continuously or per turn, and none are sent in '
+                'this session. Only your turn text goes to '
+                '$destination.',
+            'Private mode ဖွင့်ထားပါတယ်: ဒီ session မှာ '
+                'မျက်နှာပြင်ပုံ ဆက်တိုက်လည်း မဖမ်းပါ၊ အလှည့်တိုင်းလည်း '
+                'မဖမ်းပါ၊ မပို့ပါ။ အလှည့်စာသားပဲ $destination ဆီ '
+                'သွားပါမယ်။',
+          )
+        : _screen.sendEnabled && !_caps.screenAttachAttemptable
         ? _caps.screenUnavailableMessage(burmese: _burmese)
+        : _screen.sendEnabled && _continuousEnabled
+        ? s.pick(
+            '"Send screen to model" and "Continuous screen in '
+                'Live" are ON: a screen frame is captured every '
+                '$_continuousIntervalSeconds seconds during this '
+                'session only (your device may ask once for its '
+                'own screen-capture permission). Unchanged frames '
+                'are skipped on this device; a changed frame is '
+                'attached to your next turn and sent to '
+                '$destination with that turn — never sent by '
+                'itself without a request. Capture pauses while '
+                'private mode is on or the app is backgrounded, '
+                'stops when the session ends, and kept/skipped '
+                'counts are logged.',
+            '"မျက်နှာပြင်ကို model ဆီ ပို့ပါ" နဲ့ "Live မှာ '
+                'မျက်နှာပြင် ဆက်တိုက်ဖမ်းပါ" ဖွင့်ထားပါတယ်: '
+                'ဒီ session အတွင်းမှာပဲ '
+                '$_continuousIntervalSeconds စက္ကန့်တိုင်း '
+                'မျက်နှာပြင်ပုံ ဖမ်းပါတယ် (စက်က မျက်နှာပြင်ဖမ်း '
+                'ခွင့်ပြုချက် တစ်ခါ တောင်းနိုင်ပါတယ်)။ မပြောင်းတဲ့ပုံကို '
+                'ဒီစက်မှာပဲ ကျော်ပါတယ်။ ပြောင်းတဲ့ပုံကို နောက် '
+                'အလှည့်နဲ့ တွဲပြီး $destination ဆီ ပို့ပါတယ် — '
+                'တောင်းဆိုချက်မရှိဘဲ သီးသန့် မပို့ပါ။ Private mode '
+                'ဖွင့်ချိန် သို့မဟုတ် app နောက်ကွယ်မှာ ရပ်ထားပြီး '
+                'session ပြီးရင် ရပ်ပါတယ်။ ထားတဲ့/ကျော်တဲ့ '
+                'အရေအတွက်ကို မှတ်ပါတယ်။',
+          )
         : _screen.sendEnabled
         ? s.pick(
             '"Send screen to model" is ON: a fresh screen frame is '
                 'captured for each turn and sent to $destination, '
                 'unless it looks unchanged (>98% similar) since the '
-                'last frame sent.',
+                'last frame sent. "Continuous screen in Live" is '
+                'OFF, so nothing is captured between turns.',
             '"မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ဖွင့်ထားပါတယ်: '
                 'အလှည့်တိုင်း မျက်နှာပြင်ပုံ အသစ်ဖမ်းပြီး '
                 '$destination ဆီ ပို့ပါမယ်။ နောက်ဆုံးပို့တဲ့ပုံနဲ့ '
-                'မပြောင်းသလိုဖြစ်ရင် (>98% တူ) မပို့ပါ။',
+                'မပြောင်းသလိုဖြစ်ရင် (>98% တူ) မပို့ပါ။ "Live မှာ '
+                'မျက်နှာပြင် ဆက်တိုက်ဖမ်းပါ" ပိတ်ထားလို့ '
+                'အလှည့်ကြားမှာ ဘာမှ မဖမ်းပါ။',
           )
         : s.pick(
             '"Send screen to model" is OFF: no screen frames are '
-                'captured or sent in this session. Only your turn '
-                'text goes to $destination.',
+                'captured or sent in this session'
+                '${_continuousEnabled ? ' ("Continuous screen in Live" needs it on too)' : ''}. '
+                'Only your turn text goes to $destination.',
             '"မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ပိတ်ထားပါတယ်: '
-                'ဒီ session မှာ မျက်နှာပြင်ပုံ မဖမ်းပါ၊ မပို့ပါ။ '
+                'ဒီ session မှာ မျက်နှာပြင်ပုံ မဖမ်းပါ၊ မပို့ပါ'
+                '${_continuousEnabled ? ' ("Live မှာ မျက်နှာပြင် ဆက်တိုက်ဖမ်းပါ" အတွက်လည်း ဖွင့်ထားရပါမယ်)' : ''}။ '
                 'အလှည့်စာသားပဲ $destination ဆီ သွားပါမယ်။',
           );
     final ok = await showDialog<bool>(
@@ -945,7 +1337,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Text(s.liveStart),
         content: SingleChildScrollView(
           child: Text(
-            '${s.liveHonestLabel}\n\n$voiceLine\n\n$screenLine\n\n'
+            '${s.liveHonestLabel}\n\n$voiceLine\n\n$screenLine$excludedLine\n\n'
             '${s.pick('Mode: ${_mode.label}. ${s.modeExplanation(_mode.name)} Risky steps still ask first; passwords are always refused. Stop anytime with the big Stop button, or Esc (pause) then Esc again quickly (stop). Say or type "stop" to end.', 'ပုံစံ: ${_mode.label}။ ${s.modeExplanation(_mode.name)} အန္တရာယ်ရှိတဲ့ အဆင့်က အရင် မေးဆဲပါ။ စကားဝှက်ကို အမြဲ ငြင်းပါတယ်။ Stop ခလုတ်ကြီး သို့မဟုတ် Esc (ခဏရပ်) ပြီးရင် Esc မြန်မြန် (ရပ်) နဲ့ အချိန်မရွေး ရပ်နိုင်ပါတယ်။ "stop" လို့ ပြော/ရိုက်ရင် ပြီးပါတယ်။')}',
           ),
         ),
@@ -978,6 +1370,56 @@ class _HomeScreenState extends State<HomeScreen> {
       'Live session started (${_mode.label}). Turn-based, not '
       'realtime streaming.',
     );
+    if (_continuousEnabled &&
+        _screen.sendEnabled &&
+        !_privateMode &&
+        _caps.screenAttachAttemptable) {
+      // Continuous capture for this session only (v0.6.0). The
+      // native session is opened first (Android shows its system
+      // consent once); a failure is logged plainly and turns stay
+      // text-only rather than re-prompting per turn.
+      _continuousForSession = true;
+      _continuousCountsLogged = false;
+      try {
+        await _screenCapture.startContinuousSession();
+        if (!_live.active || !mounted) {
+          _stopContinuous();
+          return;
+        }
+        _continuous.start(Duration(seconds: _continuousIntervalSeconds));
+        _addLog(
+          const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
+          StepStatus.planned,
+          'Continuous screen capture started: one frame every '
+          '$_continuousIntervalSeconds seconds during this live '
+          'session. Unchanged frames are skipped; a changed frame '
+          'attaches to your next turn and is never sent alone.',
+        );
+      } on ScreenCaptureException catch (e) {
+        _addLog(
+          const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
+          StepStatus.failed,
+          'Continuous screen capture could not start: ${e.message} '
+          'This live session continues without screen frames.',
+        );
+      }
+    } else if (_continuousEnabled) {
+      _addLog(
+        const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
+        StepStatus.planned,
+        _privateMode
+            ? 'Continuous screen is on in settings but private '
+                  'mode is ON, so nothing is captured in this '
+                  'session.'
+            : !_screen.sendEnabled
+            ? 'Continuous screen is on in settings but "Send '
+                  'screen to model" is OFF, so nothing is captured '
+                  'in this session.'
+            : 'Continuous screen is on in settings but screen '
+                  'capture is not available on this platform, so '
+                  'nothing is captured in this session.',
+      );
+    }
     unawaited(_liveLoop());
   }
 
@@ -1046,7 +1488,64 @@ class _HomeScreenState extends State<HomeScreen> {
 
       ScreenFrame? frameToSend;
       DateTime? capturedAt;
-      if (_screen.sendEnabled && _caps.screenAttachAttemptable) {
+      final turnExcluded = ScreenPrivacy.matchingExcludedApp(
+        _excludedApps,
+        request: turnText,
+      );
+      void logTurnScreen(String detail, {bool failed = false}) => _addLog(
+        AgentAction(kind: ActionKind.note, label: 'Live turn $turn screen'),
+        failed ? StepStatus.failed : StepStatus.planned,
+        detail,
+      );
+      if (_privateMode) {
+        // Private mode: continuous capture is paused and any
+        // pending frame is dropped; the turn is text-only.
+        _continuous.discardPending();
+        if (_screen.sendEnabled || _continuousForSession) {
+          logTurnScreen(
+            'Private mode is ON — no screen attached to this turn.',
+          );
+        }
+      } else if (turnExcluded != null) {
+        _continuous.discardPending();
+        if (_screen.sendEnabled || _continuousForSession) {
+          logTurnScreen(
+            '"$turnExcluded" is on your never-attach list, so no '
+            'screen was attached to this turn.',
+          );
+        }
+      } else if (_continuousForSession) {
+        // Continuous mode: take the pending changed frame (never
+        // captured or sent on its own). No pending frame means
+        // the screen has not changed since the last turn.
+        final pending = _continuous.takePending();
+        if (pending != null) {
+          frameToSend = pending.frame;
+          capturedAt = pending.capturedAt;
+          if (mounted) {
+            setState(() {
+              _screen.attach(pending.frame);
+              _frameCapturedAt = capturedAt;
+            });
+          }
+          logTurnScreen(
+            'Changed continuous screen frame '
+            '(${pending.frame.sizeLabel}) attached to this turn '
+            'and sent to ${_settings.kind.label} '
+            '(${_continuous.countsLabel}).',
+          );
+        } else {
+          logTurnScreen(
+            _continuous.failed
+                ? 'Continuous screen capture is stopped after an '
+                      'error, so this turn is text-only '
+                      '(${_continuous.countsLabel}).'
+                : 'Screen unchanged since the last frame sent, so '
+                      'no screen was attached to this turn '
+                      '(${_continuous.countsLabel}).',
+          );
+        }
+      } else if (_screen.sendEnabled && _caps.screenAttachAttemptable) {
         try {
           final frame = await _screenCapture.capture();
           capturedAt = DateTime.now();
@@ -1059,31 +1558,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 _frameCapturedAt = capturedAt;
               });
             }
-            _addLog(
-              AgentAction(
-                kind: ActionKind.note,
-                label: 'Live turn $turn screen',
-              ),
-              StepStatus.planned,
+            logTurnScreen(
               'Fresh screen frame (${frame.sizeLabel}) captured for '
               'this turn and sent to ${_settings.kind.label}.',
             );
           } else {
-            _addLog(
-              AgentAction(
-                kind: ActionKind.note,
-                label: 'Live turn $turn screen',
-              ),
-              StepStatus.planned,
+            logTurnScreen(
               'Screen looks unchanged (>98% similar to the last frame '
               'sent), so it was not re-sent this turn.',
             );
           }
         } on ScreenCaptureException catch (e) {
-          _addLog(
-            AgentAction(kind: ActionKind.note, label: 'Live turn $turn screen'),
-            StepStatus.failed,
+          logTurnScreen(
             '${e.message} This turn continues text-only.',
+            failed: true,
           );
         }
       }
@@ -1109,6 +1597,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) setState(() {});
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
+    _stopContinuous(logCounts: true);
     _live.stop();
     if (_listening) await _stopVoice();
     if (mounted) {
@@ -1158,11 +1647,19 @@ class _HomeScreenState extends State<HomeScreen> {
           initialAskModelToDecide: _askModelToDecide,
           initialCustomPackText: _customPackText,
           initialSpeakResults: _speakResults,
+          initialContinuousScreenInLive: _continuousEnabled,
+          initialContinuousIntervalSeconds: _continuousIntervalSeconds,
+          initialPrivateMode: _privateMode,
+          initialExcludedApps: _excludedApps,
           store: _store,
         ),
       ),
     );
     if (result != null && mounted) {
+      final wasPrivate = _privateMode;
+      final wasContinuous = _continuousEnabled;
+      final oldInterval = _continuousIntervalSeconds;
+      final oldExcluded = _excludedApps;
       setState(() {
         _settings = result.provider;
         _screen.sendEnabled = result.sendScreenToModel;
@@ -1174,7 +1671,87 @@ class _HomeScreenState extends State<HomeScreen> {
         _customPack = result.customPackText.trim().isEmpty
             ? null
             : const CustomPackParser().parse(result.customPackText).pack;
+        _continuousEnabled = result.continuousScreenInLive;
+        _continuousIntervalSeconds = result.continuousIntervalSeconds;
+        _privateMode = result.privateMode;
+        _screen.privateMode = result.privateMode;
+        _excludedApps = result.excludedApps;
       });
+      // Apply privacy changes immediately, mid-session included:
+      // private mode drops any attached/pending frame and pauses
+      // continuous capture (ticks check _privateMode); a changed
+      // exclusion list drops the pending frame, which might show
+      // a newly excluded app; turning continuous off stops it.
+      if (_privateMode && !wasPrivate) {
+        _continuous.discardPending();
+        if (mounted) {
+          setState(() {
+            _screen.detach();
+            _frameCapturedAt = null;
+          });
+        }
+        _addLog(
+          const AgentAction(kind: ActionKind.note, label: 'Private mode'),
+          StepStatus.planned,
+          'Private mode turned ON — attached/pending screen '
+          'frames were dropped and continuous capture is paused.',
+        );
+      }
+      if (oldExcluded.join('\n') != _excludedApps.join('\n')) {
+        _continuous.discardPending();
+      }
+      if (_live.active && _continuousForSession) {
+        if (!_continuousEnabled && wasContinuous) {
+          // Stop capturing now. _continuousForSession stays true
+          // so turns do not silently switch to per-turn capture
+          // (which would re-prompt on Android); the rest of this
+          // session is text-only for screen purposes.
+          final counts = _continuous.countsLabel;
+          _continuous.stop();
+          _continuousCountsLogged = true;
+          unawaited(_screenCapture.stopContinuousSession());
+          _addLog(
+            const AgentAction(
+              kind: ActionKind.note,
+              label: 'Continuous screen',
+            ),
+            StepStatus.planned,
+            'Continuous screen turned off in settings — capture '
+            'stopped ($counts). The rest of this live session '
+            'continues without screen frames.',
+          );
+        } else if (_continuousEnabled &&
+            _continuous.running &&
+            oldInterval != _continuousIntervalSeconds) {
+          final counts = _continuous.countsLabel;
+          _continuous.stop();
+          _continuous.start(Duration(seconds: _continuousIntervalSeconds));
+          _addLog(
+            const AgentAction(
+              kind: ActionKind.note,
+              label: 'Continuous screen',
+            ),
+            StepStatus.planned,
+            'Continuous interval changed to '
+            '$_continuousIntervalSeconds seconds ($counts so far; '
+            'counts restart).',
+          );
+        }
+      }
+      if (_live.active &&
+          !_continuousForSession &&
+          _continuousEnabled &&
+          _screen.sendEnabled &&
+          !_privateMode &&
+          (!wasContinuous || wasPrivate)) {
+        _addLog(
+          const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
+          StepStatus.planned,
+          'Continuous screen will start with the next live '
+          'session; this session keeps the capture mode it '
+          'started with.',
+        );
+      }
       await _persistSettings();
     }
   }
@@ -1318,6 +1895,35 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_privateMode) ...[
+          Card(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.visibility_off_outlined,
+                    color: Theme.of(context).colorScheme.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      s.privateModeBanner,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         if (_showOnboarding) ...[
           _onboardingCard(s),
           const SizedBox(height: 16),
@@ -1429,7 +2035,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: (_running || _screen.capturing)
+                onPressed: (_running || _screen.capturing || _privateMode)
                     ? null
                     : _attachScreen,
                 icon: _screen.capturing
@@ -1682,6 +2288,42 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
+                    Icon(
+                      _privateMode
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _privateMode
+                            ? s.pick(
+                                'Private mode: ON (no screen attached, '
+                                    'captured or sent).',
+                                'Private mode: ဖွင့် (မျက်နှာပြင် '
+                                    'မတွဲ၊ မဖမ်း၊ မပို့)။',
+                              )
+                            : s.pick(
+                                'Private mode: OFF. Continuous screen '
+                                    'in Live: '
+                                    '${_continuousEnabled ? 'ON (every $_continuousIntervalSeconds s)' : 'OFF'}. '
+                                    'Never-attach apps: '
+                                    '${_excludedApps.isEmpty ? 'none' : _excludedApps.join(', ')}.',
+                                'Private mode: ပိတ်။ Live ဆက်တိုက်'
+                                    'မျက်နှာပြင်: '
+                                    '${_continuousEnabled ? 'ဖွင့် ($_continuousIntervalSeconds စက္ကန့်တိုင်း)' : 'ပိတ်'}။ '
+                                    'မတွဲရမယ့် app: '
+                                    '${_excludedApps.isEmpty ? 'မရှိ' : _excludedApps.join(', ')}။',
+                              ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
                     const Icon(Icons.note_alt_outlined, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
@@ -1830,8 +2472,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     'provider. A screen image goes only if you tap "Attach '
                     'screen", turn on "Send screen to model" in settings '
                     '(off by default), and tap Run — one still image, '
-                    'previewed first, no continuous streaming. Instant '
-                    'commands never capture or send the screen.\n\n'
+                    'previewed first. Continuous capture exists only '
+                    'with the separate "Continuous screen in Live" '
+                    'opt-in (off by default): a frame every 3/5/10 '
+                    'seconds during a live session, unchanged frames '
+                    'skipped, a changed frame attached to your next '
+                    'turn and never sent alone, paused in private '
+                    'mode or while backgrounded, stopped with the '
+                    'session. Private mode and a never-attach app '
+                    'list block screen attaching. Instant commands '
+                    'never capture or send the screen.\n\n'
                     'Voice: hold Talk on Android/macOS (English UI listens '
                     'in English, မြန်မာ UI in Burmese); the system speech '
                     'service may process the audio. On Windows, Linux and iOS voice '
@@ -1844,7 +2494,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     'Drive/Background (Settings > Accessibility), and the '
                     'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
                     'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'New: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -1854,8 +2504,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     'သွားပါတယ်။ မျက်နှာပြင်ပုံက "မျက်နှာပြင် တွဲပါ" နှိပ်၊ '
                     'ဆက်တင်မှာ "မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ဖွင့် '
                     '(ပုံမှန် ပိတ်ထားပါတယ်)၊ Run နှိပ်မှသာ သွားပါတယ် — '
-                    'ပုံတစ်ပုံပဲ၊ အရင် အကြိုမြင်ရပါတယ်၊ ဆက်တိုက် မပို့ပါ။ '
-                    'အမြန်အမိန့်တွေက မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။\n\n'
+                    'ပုံတစ်ပုံပဲ၊ အရင် အကြိုမြင်ရပါတယ်။ ဆက်တိုက်ဖမ်းတာက '
+                    '"Live မှာ မျက်နှာပြင် ဆက်တိုက်ဖမ်းပါ" သီးသန့် '
+                    'ရွေးချယ်မှုနဲ့ပဲ ရှိပါတယ် (ပုံမှန် ပိတ်): live '
+                    'session အတွင်း 3/5/10 စက္ကန့်တိုင်း ပုံတစ်ပုံ၊ '
+                    'မပြောင်းတဲ့ပုံ ကျော်၊ ပြောင်းတဲ့ပုံကို နောက် '
+                    'အလှည့်နဲ့ တွဲ၊ သီးသန့် မပို့၊ private mode / '
+                    'နောက်ကွယ်မှာ ရပ်ထား၊ session နဲ့ ရပ်။ Private '
+                    'mode နဲ့ မတွဲရမယ့် app စာရင်းက တွဲတာကို '
+                    'ပိတ်ပါတယ်။ အမြန်အမိန့်တွေက မျက်နှာပြင်ကို '
+                    'မဖမ်းပါ၊ မပို့ပါ။\n\n'
                     'အသံ: Android/macOS မှာ Talk ကို ဖိပြီး ပြောပါ (မြန်မာ UI က '
                     'မြန်မာလို နားထောင်ပါတယ်)။ စနစ် အသံဝန်ဆောင်မှုက အသံကို '
                     'စီမံနိုင်ပါတယ်။ Windows မှာ အသံ မရသေးပါ — ရိုက်တာက '
@@ -1932,8 +2590,16 @@ class _HomeScreenState extends State<HomeScreen> {
             CompanionOverlay(
               action: action,
               mode: _mode,
-              referenceWidth: _screen.frame?.width.toDouble(),
-              referenceHeight: _screen.frame?.height.toDouble(),
+              referenceWidth:
+                  _previewReferenceWidth ??
+                  (_screen.frame != null && _screen.frame!.effectiveWidth > 0
+                      ? _screen.frame!.effectiveWidth.toDouble()
+                      : null),
+              referenceHeight:
+                  _previewReferenceHeight ??
+                  (_screen.frame != null && _screen.frame!.effectiveHeight > 0
+                      ? _screen.frame!.effectiveHeight.toDouble()
+                      : null),
             ),
             const SizedBox(height: 12),
             Text(
@@ -1987,6 +2653,60 @@ class _HomeScreenState extends State<HomeScreen> {
               s.liveHonestLabel,
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            if (_continuousEnabled || _continuousForSession) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    _privateMode
+                        ? Icons.visibility_off_outlined
+                        : Icons.video_camera_front_outlined,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _privateMode
+                          ? s.pick(
+                              'Continuous screen: paused — private '
+                                  'mode is ON, nothing is captured.',
+                              'ဆက်တိုက်မျက်နှာပြင်: ရပ်ထားပါတယ် — '
+                                  'private mode ဖွင့်ထားလို့ ဘာမှ '
+                                  'မဖမ်းပါ။',
+                            )
+                          : _live.active && _continuousForSession
+                          ? s.pick(
+                              'Continuous screen: every '
+                                  '$_continuousIntervalSeconds s'
+                                  '${_appBackgrounded ? ' (paused — app backgrounded)' : ''}'
+                                  '${_continuous.hasPending ? ' · changed frame pending for next turn' : ''}'
+                                  ' · ${_continuous.keptCount} kept / '
+                                  '${_continuous.skippedCount} unchanged '
+                                  'skipped. Frames are never sent '
+                                  'without a turn.',
+                              'ဆက်တိုက်မျက်နှာပြင်: '
+                                  '$_continuousIntervalSeconds စက္ကန့်တိုင်း'
+                                  '${_appBackgrounded ? ' (ရပ်ထားပါတယ် — app နောက်ကွယ်မှာ)' : ''}'
+                                  '${_continuous.hasPending ? ' · ပြောင်းတဲ့ပုံ နောက်အလှည့်အတွက် စောင့်နေပါတယ်' : ''}'
+                                  ' · ${_continuous.keptCount} ထား / '
+                                  '${_continuous.skippedCount} မပြောင်း '
+                                  'ကျော်။ အလှည့်မရှိဘဲ ပုံ မပို့ပါ။',
+                            )
+                          : s.pick(
+                              'Continuous screen: ON (every '
+                                  '$_continuousIntervalSeconds s in '
+                                  'Live${_screen.sendEnabled ? '' : '; needs "Send screen to model" on too'}).',
+                              'ဆက်တိုက်မျက်နှာပြင်: ဖွင့် (Live မှာ '
+                                  '$_continuousIntervalSeconds စက္ကန့်တိုင်း'
+                                  '${_screen.sendEnabled ? '' : '; "မျက်နှာပြင်ကို model ဆီ ပို့ပါ" လည်း ဖွင့်ထားရပါမယ်'})။',
+                            ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (_liveStatus != null) ...[
               const SizedBox(height: 8),
               Text(_liveStatus!),
