@@ -5,6 +5,7 @@ import 'instant_commands.dart';
 ///
 /// Accepted line shapes (case-insensitive, bullets/numbers allowed):
 ///   open: Chrome          click: Search field     click at 120, 340
+///   drag from 120, 340 to 120, 120   (also: drag 120,340 to 120,120)
 ///   type: hello world     press: ctrl+l           scroll_down
 ///   open_app Gmail        type_text hello         press_keys ctrl+l
 ///   scroll down           back   home   zoom in   next tab
@@ -47,6 +48,28 @@ class CommandLineParser {
         label: 'Click at (${x.toStringAsFixed(0)}, ${y.toStringAsFixed(0)})',
         x: x,
         y: y,
+      );
+    }
+
+    // drag from x, y to x2, y2 (v0.6.0 vision drag coordinates)
+    final drag = RegExp(
+      r'^drag\s+(?:from\s+)?(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)'
+      r'\s+to\s+(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)$',
+    ).firstMatch(lower);
+    if (drag != null) {
+      final x = double.parse(drag.group(1)!);
+      final y = double.parse(drag.group(2)!);
+      final x2 = double.parse(drag.group(3)!);
+      final y2 = double.parse(drag.group(4)!);
+      return AgentAction(
+        kind: ActionKind.swipe,
+        label:
+            'Drag from (${x.toStringAsFixed(0)}, ${y.toStringAsFixed(0)}) '
+            'to (${x2.toStringAsFixed(0)}, ${y2.toStringAsFixed(0)})',
+        x: x,
+        y: y,
+        x2: x2,
+        y2: y2,
       );
     }
 

@@ -235,8 +235,11 @@ class AgentExecutor {
           final ok = await _accessibility.invokeMethod<bool>('swipe', {
             'x1': action.x ?? 0,
             'y1': action.y ?? 0,
-            'x2': action.x ?? 0,
-            'y2': (action.y ?? 0) - 400 * action.amount,
+            // Planner drag (v0.6.0) carries its own end point,
+            // already rescaled to display space; a plain swipe
+            // derives its end from the amount as before.
+            'x2': action.x2 ?? action.x ?? 0,
+            'y2': action.y2 ?? (action.y ?? 0) - 400 * action.amount,
           });
           return ExecutionResult(
             ok: ok == true,
@@ -333,8 +336,8 @@ class AgentExecutor {
           'kind': 'drag',
           'x': a.x?.round() ?? 0,
           'y': a.y?.round() ?? 0,
-          'x2': a.x?.round() ?? 0,
-          'y2': ((a.y ?? 0) - 400 * a.amount).round(),
+          'x2': a.x2?.round() ?? a.x?.round() ?? 0,
+          'y2': a.y2?.round() ?? ((a.y ?? 0) - 400 * a.amount).round(),
         };
       case ActionKind.wait:
         return {'kind': 'wait', 'ms': 800};

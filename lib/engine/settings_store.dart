@@ -2,6 +2,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/action.dart';
 import 'app_notes.dart';
+import 'continuous_screen.dart';
+import 'screen_privacy.dart';
 
 /// Everything the app persists between launches (v0.2.0).
 class PersistedSettings {
@@ -13,6 +15,11 @@ class PersistedSettings {
     this.askModelToDecide = false,
     this.customPackText = '',
     this.speakResults = false,
+    this.continuousScreenInLive = false,
+    this.continuousIntervalSeconds =
+        ContinuousScreenCapture.defaultIntervalSeconds,
+    this.privateMode = false,
+    this.excludedApps = const [],
   });
 
   final ProviderSettings provider;
@@ -42,6 +49,23 @@ class PersistedSettings {
   /// where a real speech route exists (see PlatformCapabilities).
   final bool speakResults;
 
+  /// "Continuous screen in Live" toggle (v0.6.0). Default OFF.
+  /// Only takes effect in a live session with "Send screen to
+  /// model" also on and private mode off.
+  final bool continuousScreenInLive;
+
+  /// Continuous capture interval in seconds (v0.6.0): 3, 5 or 10.
+  final int continuousIntervalSeconds;
+
+  /// Private mode (v0.6.0). Default OFF. When on, no screen is
+  /// attached, continuously captured, or sent to the planner;
+  /// instant commands and Demo still work.
+  final bool privateMode;
+
+  /// Per-app screen exclusions (v0.6.0): app names whose screen is
+  /// never attached to a planner request.
+  final List<String> excludedApps;
+
   PersistedSettings copyWith({
     ProviderSettings? provider,
     bool? sendScreenToModel,
@@ -50,6 +74,10 @@ class PersistedSettings {
     bool? askModelToDecide,
     String? customPackText,
     bool? speakResults,
+    bool? continuousScreenInLive,
+    int? continuousIntervalSeconds,
+    bool? privateMode,
+    List<String>? excludedApps,
   }) => PersistedSettings(
     provider: provider ?? this.provider,
     sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
@@ -58,6 +86,12 @@ class PersistedSettings {
     askModelToDecide: askModelToDecide ?? this.askModelToDecide,
     customPackText: customPackText ?? this.customPackText,
     speakResults: speakResults ?? this.speakResults,
+    continuousScreenInLive:
+        continuousScreenInLive ?? this.continuousScreenInLive,
+    continuousIntervalSeconds:
+        continuousIntervalSeconds ?? this.continuousIntervalSeconds,
+    privateMode: privateMode ?? this.privateMode,
+    excludedApps: excludedApps ?? this.excludedApps,
   );
 }
 
@@ -99,6 +133,10 @@ class SecureSettingsStore implements SettingsStore {
   static const _kAskModelDecide = 'ask_model_to_decide';
   static const _kCustomPack = 'custom_instant_pack';
   static const _kSpeakResults = 'speak_results';
+  static const _kContinuousScreen = 'continuous_screen_in_live';
+  static const _kContinuousInterval = 'continuous_interval_seconds';
+  static const _kPrivateMode = 'private_mode';
+  static const _kExcludedApps = 'excluded_apps';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -112,6 +150,12 @@ class SecureSettingsStore implements SettingsStore {
     _kAskModelDecide: settings.askModelToDecide.toString(),
     _kCustomPack: settings.customPackText,
     _kSpeakResults: settings.speakResults.toString(),
+    _kContinuousScreen: settings.continuousScreenInLive.toString(),
+    _kContinuousInterval: ContinuousScreenCapture.sanitizeIntervalSeconds(
+      settings.continuousIntervalSeconds,
+    ).toString(),
+    _kPrivateMode: settings.privateMode.toString(),
+    _kExcludedApps: ScreenPrivacy.encodeList(settings.excludedApps),
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -136,6 +180,13 @@ class SecureSettingsStore implements SettingsStore {
       askModelToDecide: values[_kAskModelDecide] == 'true',
       customPackText: values[_kCustomPack] ?? '',
       speakResults: values[_kSpeakResults] == 'true',
+      continuousScreenInLive: values[_kContinuousScreen] == 'true',
+      continuousIntervalSeconds:
+          ContinuousScreenCapture.sanitizeIntervalSeconds(
+            int.tryParse(values[_kContinuousInterval] ?? ''),
+          ),
+      privateMode: values[_kPrivateMode] == 'true',
+      excludedApps: ScreenPrivacy.decodeList(values[_kExcludedApps]),
     );
   }
 

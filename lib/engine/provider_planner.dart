@@ -39,7 +39,8 @@ class ProviderPlanner {
       'You plan small on-screen actions for a phone/desktop agent. '
       'Reply with ONE command per line and nothing else. '
       'Allowed commands: "open: <app>", "click: <target>", '
-      '"click at <x>, <y>", "type: <text>", "press: <keys>", '
+      '"click at <x>, <y>", "drag from <x>, <y> to <x2>, <y2>", '
+      '"type: <text>", "press: <keys>", '
       '"scroll down", "scroll up", "next tab", "zoom in", "zoom out", '
       '"back", "home", "wait", "send", "delete", "pay", "submit". '
       'Never plan typing a password. Keep the plan under 12 lines.';
@@ -52,7 +53,17 @@ class ProviderPlanner {
   static const visionSystemSuffix =
       ' A screenshot of the user\'s current screen is attached; use it to '
       'choose targets, and give click coordinates as "click at <x>, <y>" '
-      'in image pixels when you can see the target.';
+      'and drags as "drag from <x>, <y> to <x2>, <y2>" in image pixels '
+      'when you can see the target.';
+
+  /// Vision suffix with the attached frame's pixel size when known,
+  /// so the model answers in frame space (the app rescales to
+  /// display space; see coordinate_scaler.dart).
+  static String visionSuffixFor(ScreenFrame screen) => screen.hasKnownSize
+      ? '$visionSystemSuffix The image is ${screen.effectiveWidth}x'
+            '${screen.effectiveHeight} pixels; coordinates must be '
+            'inside that image.'
+      : visionSystemSuffix;
 
   /// Pure request-body builder (unit-tested). With [screen] the user
   /// message becomes OpenAI-compatible content parts: text + image_url
@@ -72,7 +83,7 @@ class ProviderPlanner {
           'role': 'system',
           'content':
               systemPrompt +
-              (screen == null ? '' : visionSystemSuffix) +
+              (screen == null ? '' : visionSuffixFor(screen)) +
               (notes.isEmpty ? '' : notesSystemSuffix),
         },
         {
