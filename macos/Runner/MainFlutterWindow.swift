@@ -6,6 +6,8 @@ import Speech
 class MainFlutterWindow: NSWindow {
   // Kept alive for the life of the window; registers the voice channels.
   private var voiceInput: VoiceInputPlugin?
+  // Kept alive for the life of the window; registers the TTS channel.
+  private var speechOutput: SpeechOutputPlugin?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -15,6 +17,8 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     voiceInput = VoiceInputPlugin(
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    speechOutput = SpeechOutputPlugin(
       binaryMessenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
@@ -243,5 +247,65 @@ class VoiceInputPlugin: NSObject, FlutterStreamHandler {
     DispatchQueue.main.async { [weak self] in
       self?.eventSink?(event)
     }
+  }
+}
+
+
+/// "Speak results" text-to-speech (v0.5.0) with AVSpeechSynthesizer.
+///
+/// Channel matches Android/Dart: MethodChannel "mm_freefall/tts",
+/// speak(text, locale) / stop. Only the final run summary is spoken
+/// (Dart decides; off by default). A missing voice for the locale
+/// (e.g. no Burmese voice installed) is a plain error, never faked.
+class SpeechOutputPlugin: NSObject {
+  private let synthesizer = AVSpeechSynthesizer()
+
+  init(binaryMessenger: FlutterBinaryMessenger) {
+    super.init()
+    let methodChannel = FlutterMethodChannel(
+      name: "mm_freefall/tts", binaryMessenger: binaryMessenger)
+    methodChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterError(
+          code: "UNAVAILABLE",
+          message: "Speech output is not available. The result is in the log.",
+          details: nil))
+        return
+      }
+      switch call.method {
+      case "speak":
+        let args = call.arguments as? [String: Any]
+        let text = (args?["text"] as? String ?? "")
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        let locale = args?["locale"] as? String ?? "en-US"
+        self.speak(text: text, locale: locale, result: result)
+      case "stop":
+        self.synthesizer.stopSpeaking(at: .immediate)
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func speak(text: String, locale: String, result: FlutterResult) {
+    guard !text.isEmpty else {
+      result(FlutterError(
+        code: "BAD_ARGS", message: "Nothing to speak.", details: nil))
+      return
+    }
+    guard let voice = AVSpeechSynthesisVoice(language: locale) else {
+      result(FlutterError(
+        code: "LANGUAGE_UNAVAILABLE",
+        message: "No speech voice for \(locale) is installed on this "
+          + "Mac, so the result was not spoken. It is in the log.",
+        details: nil))
+      return
+    }
+    let utterance = AVSpeechUtterance(string: text)
+    utterance.voice = voice
+    synthesizer.stopSpeaking(at: .immediate)
+    synthesizer.speak(utterance)
+    result(true)
   }
 }
