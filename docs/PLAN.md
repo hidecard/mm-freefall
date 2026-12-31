@@ -107,16 +107,23 @@ Known limits of v0.1.0 (stated plainly, not hidden):
 - Esc-twice global stop; touching mouse/keyboard pauses. (Phase 3;
   v0.2.0 Esc stops run/voice inside the app, stop phrases EN+MM in core.)
 
-### Phase 3 — Smarter + safer
+### Phase 3 — Smarter + safer (v0.3.0, shipped)
 
-- Fast decision model wiring (for-me / done / risky / stale) with
-  structured output from any provider, heuristic fallback offline.
-- Live mode: realtime voice + screen session (opt-in, consent first).
-- MCP server so other agents can use Mm Freefall through the same gate.
-- Per-app notes enforced in planner prompts; notes never disable confirms.
-- Replay + bench: timing table per run, capture/provider latency.
-- Signed builds (Apple Developer ID + notarization, Windows code signing,
-  Android release keystore), auto-update.
+- [x] Decision wiring (for-me / done / risky / stale): heuristic first,
+  optional structured provider decision, gate refusal always wins.
+- [x] Live mode: opt-in turn-based voice + screen session, consent
+  first, frame change-gate, Esc-twice stop, touch pause. (Realtime
+  streaming API: later.)
+- [x] MCP server in the Go brain (`mm-freefall-brain mcp`) — other
+  agents use the same single safety gate.
+- [x] Per-app notes in planner prompts (untrusted, delimited);
+  notes never disable confirms.
+- [x] Replay + bench: per-step plan/decide/execute timing table,
+  copy export, brain /v1/bench ring.
+- [x] Companion overlay flies to the target; Esc-twice + input pause
+  inside the app. (Global hotkey/tray: later, plugin risk.)
+- Signed builds + auto-update: owner-gated (Apple Developer ID,
+  Windows code signing, Android release keystore).
 
 ### Phase 4 — Ecosystem
 
