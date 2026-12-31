@@ -9,6 +9,7 @@
 //! mm-freefall-core live-demo          live-session transitions (consent, pause, Esc-twice)
 //! mm-freefall-core bench-demo         bench table from synthetic run records
 //! mm-freefall-core platform-demo      platform capability matrix + TTS speak policy
+//! mm-freefall-core stream-demo        stream session + privacy policy + coordinate rescaling
 //! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
@@ -20,10 +21,14 @@ use std::io::BufRead;
 use std::process::ExitCode;
 
 use mm_freefall_core::bench::{BenchLog, RunOutcome, RunRecord};
+use mm_freefall_core::coord::{
+    downscale_factor, image_to_screen, scaled_size, Size, MAX_SCREEN_WIDTH,
+};
 use mm_freefall_core::frame::{ChangeGate, FrameSignature, MaskRect};
 use mm_freefall_core::gate::{classify, ScreenBounds};
 use mm_freefall_core::live::{EscOutcome, LiveSession};
 use mm_freefall_core::platform::Platform;
+use mm_freefall_core::stream::{StreamPolicy, StreamSession};
 use mm_freefall_core::tts::{evaluate_speak, SpeakSource, MAX_SPEAK_CHARS};
 use mm_freefall_core::{parse_request, Action, Mode, VERSION};
 
@@ -45,6 +50,7 @@ fn print_help() {
          \x20 mm-freefall-core live-demo          live-session transitions (consent, pause, Esc-twice)\n\
          \x20 mm-freefall-core bench-demo         bench table from synthetic run records\n\
          \x20 mm-freefall-core platform-demo      platform capability matrix + TTS speak policy\n\
+         \x20 mm-freefall-core stream-demo        stream session + privacy policy + coordinate rescaling\n\
          \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
@@ -160,7 +166,7 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
-    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts");
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord");
     println!(
         "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
         mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
@@ -210,6 +216,15 @@ fn doctor() -> ExitCode {
     println!(
         "tts speak policy: result summary only, never passwords/secrets/screen text, max {} chars, locale en-US/my-MM follows the text",
         MAX_SPEAK_CHARS
+    );
+    println!(
+        "stream session: consent to start, private_mode blocks capture, excluded apps (max {} names of {} chars) never compared, plan image blocked when an exclusion list is set, frames counted, signature deleted on stop (stream-demo)",
+        mm_freefall_core::stream::MAX_EXCLUDED_APPS,
+        mm_freefall_core::stream::MAX_EXCLUDED_APP_CHARS
+    );
+    println!(
+        "coordinate rescaling: screenshots at most {}px wide, downscale_factor = returned/original width, image points rescale to the real display with rounding + clamping",
+        MAX_SCREEN_WIDTH
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -411,6 +426,7 @@ fn main() -> ExitCode {
         Some("live-demo") => live_demo(),
         Some("bench-demo") => bench_demo(),
         Some("platform-demo") => platform_demo(),
+        Some("stream-demo") => stream_demo(),
         Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
@@ -418,6 +434,95 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Stream session + privacy policy + coordinate rescaling on
+/// synthetic frames — nothing is captured, compared frames are
+/// signatures only, and no frame is stored.
+fn stream_demo() -> ExitCode {
+    const W: u32 = 320;
+    const H: u32 = 180;
+    let sig = |fill: u8| {
+        FrameSignature::from_gray(&vec![fill; (W * H) as usize], W, H).expect("synthetic frame")
+    };
+    println!("stream-demo: synthetic {W}x{H} frames, nothing is captured or stored");
+    let policy = StreamPolicy::new(false, &["Banking"]).expect("policy");
+    println!(
+        "  plan image with exclusion list   -> {} ({}) / {}",
+        policy.plan_screen_decision().as_str(),
+        policy.plan_screen_decision().reason_en(),
+        policy.plan_screen_decision().reason_mm()
+    );
+    let mut session = StreamSession::with_gate(
+        policy,
+        ChangeGate::new(mm_freefall_core::frame::DEFAULT_THRESHOLD, 0),
+    );
+    match session.start(0, false) {
+        Ok(()) => println!("  start without consent            -> allowed (BUG)"),
+        Err(r) => println!(
+            "  start without consent            -> REFUSED ({}) / {}",
+            r.reason_en, r.reason_mm
+        ),
+    }
+    session.start(0, true).expect("consented start");
+    for (label, now_ms, fill, app) in [
+        ("first frame (Mail)", 0, 40, Some("Mail")),
+        ("identical frame", 1_000, 40, Some("Mail")),
+        (
+            "bright frame, Banking in front",
+            2_000,
+            220,
+            Some("Banking"),
+        ),
+        ("bright frame (Mail)", 3_000, 220, Some("Mail")),
+    ] {
+        let d = session
+            .submit_frame(now_ms, &sig(fill), app)
+            .expect("active session");
+        println!(
+            "  {label:<34} -> {:<22} changed={:<5} {:>5.1}%  received={} changed={} skipped={} blocked={}  {} / {}",
+            d.outcome.as_str(),
+            d.changed,
+            d.changed_ratio * 100.0,
+            d.frames_received,
+            d.frames_changed,
+            d.frames_skipped,
+            d.frames_blocked,
+            d.reason_en,
+            d.reason_mm
+        );
+    }
+    session.set_private_mode(true);
+    let d = session
+        .submit_frame(4_000, &sig(40), Some("Mail"))
+        .expect("active session");
+    println!(
+        "  private_mode turned on           -> {:<22} changed={:<5} {} / {}",
+        d.outcome.as_str(),
+        d.changed,
+        d.reason_en,
+        d.reason_mm
+    );
+    let final_status = session.stop().expect("running session");
+    println!(
+        "  stop                             -> active={} received={} (signature and counters deleted)",
+        final_status.active, final_status.frames_received
+    );
+    let original = Size::new(2560, 1440);
+    let image = scaled_size(original, MAX_SCREEN_WIDTH);
+    println!(
+        "  coordinate rescaling: {}x{} capture -> {}x{} image, downscale_factor {:.2}",
+        original.width,
+        original.height,
+        image.width,
+        image.height,
+        downscale_factor(original.width, image.width).unwrap_or(0.0)
+    );
+    match image_to_screen(640, 360, image, original) {
+        Some((x, y)) => println!("  planner point (640, 360) in image -> display point ({x}, {y})"),
+        None => println!("  planner point (640, 360) -> refused (BUG)"),
+    }
+    ExitCode::SUCCESS
 }
 
 /// Validate one community pack file and report plainly. Reads the

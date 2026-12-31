@@ -40,6 +40,13 @@
 //! - [`tts`] — speak policy (Phase 5): only a short result summary
 //!   may be spoken aloud, never passwords/secrets/screen text;
 //!   locale follows the text (en-US / my-MM), length capped.
+//! - [`stream`] — stream session + privacy policy (Phase 6):
+//!   consent to start, private mode blocks capture, excluded
+//!   apps are never compared, stricter plan-image blocking,
+//!   frame counters, signature deleted on stop.
+//! - [`coord`] — coordinate rescaling (Phase 6): downscaled
+//!   screenshot points ↔ real display points, downscale factor,
+//!   rounding + clamping, `-1,-1` sentinel refused.
 //! - [`transcript`] — partial/final transcript buffer, wake/stop
 //!   phrases EN + MM, and the start-planning-while-talking
 //!   heuristic (speculative only; execution needs the final text).
@@ -52,6 +59,7 @@
 
 pub mod action;
 pub mod bench;
+pub mod coord;
 pub mod decider;
 pub mod frame;
 pub mod gate;
@@ -61,6 +69,7 @@ pub mod mode;
 pub mod notes;
 pub mod pack;
 pub mod platform;
+pub mod stream;
 pub mod timing;
 pub mod transcript;
 pub mod tts;
