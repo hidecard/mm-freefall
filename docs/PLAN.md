@@ -138,6 +138,13 @@ Known limits of v0.1.0 (stated plainly, not hidden):
 - [x] TTS speak results (Android/macOS/Linux, default OFF).
 - Global shortcut/tray: skipped, plugin versions old vs pinned Flutter; revisit on Flutter bump.
 
+### Phase 6 — Screen streaming + privacy (v0.6.0, shipped)
+
+- [x] Continuous screen in Live, change-gated, never sent alone.
+- [x] Private mode + per-app exclusion (screen blocked, instant/demo work).
+- [x] Vision coordinate rescaling frame→display, no guessing.
+- [x] Community files: issue/PR templates, CONTRIBUTING EN+MM, SECURITY, roadmap, launch drafts.
+
 ## Repository layout
 
 ```

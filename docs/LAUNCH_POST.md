@@ -1,0 +1,145 @@
+# Launch post drafts — Mm Freefall
+
+Drafts only; nothing here has been posted. Before posting anywhere,
+check that community's self-promotion and AI-content rules, post once,
+and answer replies in that post's own comments. Keep the disclosure
+and the honest-limits sections in — they are part of the post, not
+fine print to trim for length.
+
+Links used below: repo <https://github.com/hidecard/mm-freefall>,
+releases <https://github.com/hidecard/mm-freefall/releases>.
+
+---
+
+## Draft 1 — dev.to
+
+**Title:** Talk, it clicks: Mm Freefall, a voice + screen agent that
+starts in Dry-run (English + Burmese, any model or no model)
+
+**Tags:** opensource, flutter, ai, accessibility
+
+I built Mm Freefall, an open-source (MIT) voice + screen agent for
+Android, Windows, and macOS, with Linux execution through its local
+brain and an iOS Guide/Dry-run-only mode. You talk or type what you
+want; it plans the steps, shows them, and — only in modes you allow —
+clicks and types for you.
+
+**Disclosure up front:** this project was built with AI assistance,
+under my direction and review. It is an original implementation
+inspired by the open-source Freefall project (MIT); no Freefall code
+is copied. The stack is my own: Flutter app, Go brain (local server +
+CLI + desktop executor), Rust core (safety gate, grammar, protocol),
+and editable Zepa (`.zp`) rule packs.
+
+### The idea: safety is the product
+
+An agent that can click your screen needs fences more than it needs
+cleverness, so:
+
+- **Dry-run is the default.** First launch plans and shows every step.
+  It clicks nothing and sends nothing. Background/Drive modes require
+  explicit consent, and Stop is always available.
+- **One safety gate for everything.** Instant commands, the offline
+  Demo planner, model plans, MCP calls, and community packs all pass
+  the same gate — implemented and tested in Dart, Go, and Rust.
+  Send/delete/pay/submit pause for confirmation. **Password entry is
+  always refused**; you type secrets yourself.
+- **Any model, or no model.** Instant commands (`scroll down`,
+  `အောက်ဆင်း`, `open Calculator`, `press ctrl+t`, `နောက်ပြန်`) and
+  the Demo planner work offline with no key and no network. With a
+  model, it is an OpenAI-compatible endpoint or local Ollama — your
+  choice, your key, stored in OS secure storage or environment
+  variables, never logged.
+- **English + Burmese throughout** — UI, instant phrases, voice
+  (my-MM + English where the OS speech service supports it), and
+  plain-word permission explanations.
+- **Packs are data, never code.** Community instant/app-note packs live
+  in a SHA-256-indexed registry; validators reject risky actions,
+  secrets, and any wording that tries to disable confirmations.
+
+### What is in v0.5.0
+
+Four modes (Dry-run, Guide, Background, Drive), push-to-talk voice
+that fills the field for your review and never auto-runs, one-shot
+screen attach sent to a vision model only when you attached it *and*
+the send-screen toggle is on (default off), opt-in turn-based Live
+sessions, per-app notes that can never disable confirms, replay/bench
+timing, an MCP server behind the same gate, Android named-target
+click + typing, Linux execution via the brain, and optional
+speak-results.
+
+### Honest limits
+
+- Builds are **unsigned** — expect Android unknown-source, Windows
+  SmartScreen, and macOS Gatekeeper first-open warnings. Verify
+  downloads against `SHA256SUMS`. Signing is owner-gated on developer
+  accounts/keystores.
+- Desktop executors are CI-built and cross-compiled; **real-machine
+  verification is still in progress**, so treat Drive mode as early.
+- Voice is native on Android/macOS; **Windows has no native
+  recognizer wired yet** — typing, or whisper-local via the brain.
+  Burmese recognition depends on your device/OS speech service.
+- Screen is one-shot attach plus turn-based Live, **not continuous
+  streaming**; per-app exclusion/private mode is still roadmap.
+  Vision click coordinates are in the downscaled image's pixel space.
+- iOS cannot control other apps, so it is Guide/Dry-run only. Linux
+  execution uses xdotool/scrot, with Wayland limits.
+- The MCP server is built and tested locally; real third-party MCP
+  client verification is still owed.
+
+### Try it / help
+
+Download from the releases page, stay in Dry-run, and tap "See it
+work" — no key, no network, nothing clicked. Then tell me where it
+breaks: real-device reports (device, OS, mode, redacted step log) are
+the most valuable contribution right now. Pack submissions and
+Burmese/English wording fixes are welcome too.
+
+Repo: https://github.com/hidecard/mm-freefall — MIT licensed.
+Roadmap and limits are in the repo docs, kept current with each
+release.
+
+---
+
+## Draft 2 — Reddit
+
+Post only in subreddits whose rules allow project posts, with the
+disclosure intact. Shorter than the dev.to version on purpose.
+
+**Title:** I built Mm Freefall — a voice + screen agent (EN + Burmese)
+that starts in Dry-run and refuses to type passwords [open source]
+
+Hi all. Mm Freefall is an MIT-licensed agent for Android, Windows, and
+macOS (Linux via its local brain; iOS is Guide-only because iOS cannot
+control other apps). You talk or type a task; it shows a step plan
+first, and only clicks/types in modes you explicitly consent to.
+
+Disclosure: built with AI assistance under my direction; original
+implementation inspired by the open-source Freefall project (MIT), no
+code copied. Flutter app + Go brain + Rust safety core + editable
+rule packs.
+
+Why I built it this way:
+
+- Dry-run by default — plans and shows, clicks nothing, sends nothing.
+- One safety gate for instant commands, demo, model plans, MCP, and
+  community packs: send/delete/pay/submit always confirm, passwords
+  are always refused, unknown command lines are reported, not guessed.
+- Works with **no model at all** (instant commands + offline demo, in
+  English and Burmese), or with any OpenAI-compatible endpoint /
+  local Ollama. Keys stay in secure storage / env vars, never logged.
+- Screen frames go to a provider only if you attached one and turned
+  the send-screen toggle on (default off).
+
+Honest limits, so nobody is surprised: builds are unsigned (expect
+SmartScreen/Gatekeeper/unknown-source warnings; SHA256SUMS provided);
+desktop executors are CI-built and real-machine verification is still
+in progress; Windows voice is typing or whisper-local for now; screen
+is one-shot/turn-based, not continuous streaming; Burmese speech
+depends on your device's speech service.
+
+If you try it, start in Dry-run ("See it work" needs no key or
+network). I would especially value: real-device bug reports, Burmese
+phrase/wording corrections, and ideas for low-risk community packs.
+
+Repo + releases: https://github.com/hidecard/mm-freefall
