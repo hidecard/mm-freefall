@@ -364,7 +364,11 @@ void main() {
     );
     await tester.pump();
 
-    // Demo dry-run has several steps with 300ms pacing.
+    // Demo dry-run has several steps with 300ms pacing. (ensureVisible:
+    // the Linux platform-limit note pushes this below the fold on a
+    // Linux test host.)
+    await tester.ensureVisible(find.textContaining('See it work'));
+    await tester.pump();
     await tester.tap(find.textContaining('See it work'));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
