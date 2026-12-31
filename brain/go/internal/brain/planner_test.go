@@ -83,7 +83,7 @@ func TestOpenAIPlannerAgainstFakeServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := PlannerFor(cfg).Plan(context.Background(), "scroll please", "", "")
+	plan, err := PlannerFor(cfg).Plan(context.Background(), PlannerInput{Text: "scroll please"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestPlannerNeedsKeyForHostedProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PlannerFor(cfg).Plan(context.Background(), "hi", "", ""); err == nil {
+	if _, err := PlannerFor(cfg).Plan(context.Background(), PlannerInput{Text: "hi"}); err == nil {
 		t.Error("hosted provider without a key should error with guidance")
 	}
 	// Ollama needs no key and defaults to the local endpoint.

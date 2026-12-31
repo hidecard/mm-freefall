@@ -66,43 +66,47 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Mode != "" && !req.Mode.Valid() {
-		writeJSON(w, http.StatusBadRequest,
-			map[string]string{"error": "mode must be dry-run, guide, background, or drive"})
+	resp, err := s.screen(r.Context(), req)
+	if err != nil {
+		writeJSON(w, errorStatus(err), map[string]string{"error": err.Error()})
 		return
 	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// screen is the shared consent-gated capture behind POST
+// /v1/screen and the MCP freefall_screen tool. Consent is required
+// on every call, from every face; there is no remembered consent.
+func (s *Server) screen(ctx context.Context, req ScreenRequest) (ScreenResponse, error) {
+	if req.Mode != "" && !req.Mode.Valid() {
+		return ScreenResponse{}, badRequest("mode must be dry-run, guide, background, or drive")
+	}
 	if !req.Consent {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "screen capture refused: send \"consent\": true to confirm the person agreed to this one screenshot",
-		})
-		return
+		return ScreenResponse{}, badRequest(
+			"screen capture refused: send \"consent\": true to confirm the person agreed to this one screenshot")
 	}
 	capture := s.Capturer
 	if capture == nil {
 		capture = captureScreen
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	captureCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	raw, err := capture(ctx)
+	raw, err := capture(captureCtx)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, errScreenUnsupported) {
 			status = http.StatusNotImplemented
 		}
-		writeJSON(w, status, map[string]string{"error": err.Error()})
-		return
+		return ScreenResponse{}, &apiError{status: status, msg: err.Error()}
 	}
 	if len(raw) == 0 || len(raw) > maxRawCaptureBytes {
-		writeJSON(w, http.StatusInternalServerError,
-			map[string]string{"error": "screen capture returned no usable image"})
-		return
+		return ScreenResponse{}, &apiError{status: http.StatusInternalServerError,
+			msg: "screen capture returned no usable image"}
 	}
 	out, width, height, note := downscalePNG(raw, MaxScreenWidth)
 	if len(out) > MaxScreenPNGBytes {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{
-			"error": fmt.Sprintf("screenshot is too large to return (%d bytes, cap %d)", len(out), MaxScreenPNGBytes),
-		})
-		return
+		return ScreenResponse{}, &apiError{status: http.StatusInternalServerError,
+			msg: fmt.Sprintf("screenshot is too large to return (%d bytes, cap %d)", len(out), MaxScreenPNGBytes)}
 	}
 	resp := ScreenResponse{
 		PNGBase64:  base64.StdEncoding.EncodeToString(out),
@@ -114,7 +118,7 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 	if note != "" {
 		resp.Notes = append(resp.Notes, note)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	return resp, nil
 }
 
 // downscalePNG shrinks a PNG to at most maxWidth wide, keeping aspect,

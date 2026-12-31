@@ -36,7 +36,7 @@ func TestVisionPlannerSendsImagePart(t *testing.T) {
 		t.Fatal(err)
 	}
 	img := base64.StdEncoding.EncodeToString(syntheticPNG(t, 1280, 720))
-	plan, err := PlannerFor(cfg).Plan(context.Background(), "click the blue button", "", img)
+	plan, err := PlannerFor(cfg).Plan(context.Background(), PlannerInput{Text: "click the blue button", ScreenPNGBase64: img})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestPlannerWithoutImageKeepsPlainContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PlannerFor(cfg).Plan(context.Background(), "hello there friend", "", ""); err != nil {
+	if _, err := PlannerFor(cfg).Plan(context.Background(), PlannerInput{Text: "hello there friend"}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(rawBody), "image_url") {
