@@ -20,6 +20,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import android.util.DisplayMetrics
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -28,11 +29,16 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 
 /**
- * Hosts three small platform channels:
- *  - "mm_freefall/accessibility": click / swipe / scroll / global actions
- *    through [MmAccessibilityService] (only when the user enabled it).
+ * Hosts small platform channels:
+ *  - "mm_freefall/accessibility": click / clickTarget / typeText / swipe /
+ *    scroll / global actions through [MmAccessibilityService] (only when
+ *    the user enabled it). Named-target click reads visible labels
+ *    on-device only; typing into a password field is refused.
+ *  - "mm_freefall/tts": speak/stop the final result summary with the
+ *    system [TextToSpeech] engine (v0.5.0, off by default in Dart).
  *  - "mm_freefall/voice" + "mm_freefall/voice_events": push-to-talk with
  *    the system [SpeechRecognizer] (v0.2.0). Partial/final transcripts and
  *    plain errors are streamed to Dart; nothing is faked when no
@@ -57,6 +63,14 @@ class MainActivity : FlutterActivity() {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Text-to-speech state (engine init is asynchronous; one pending
+    // utterance is kept while it starts).
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingTtsResult: MethodChannel.Result? = null
+    private var pendingTtsText: String = ""
+    private var pendingTtsLocale: String = "en-US"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -106,6 +120,26 @@ class MainActivity : FlutterActivity() {
                             result.success(service.global(action))
                         }
                     }
+                    "clickTarget" -> {
+                        val target = call.argument<String>("target")?.trim().orEmpty()
+                        if (service == null) {
+                            result.error("NOT_ENABLED", NOT_ENABLED_MESSAGE, null)
+                        } else if (target.isEmpty()) {
+                            result.success("not_found")
+                        } else {
+                            result.success(service.clickTarget(target))
+                        }
+                    }
+                    "typeText" -> {
+                        val text = call.argument<String>("text").orEmpty()
+                        if (service == null) {
+                            result.error("NOT_ENABLED", NOT_ENABLED_MESSAGE, null)
+                        } else if (text.isEmpty()) {
+                            result.success("set_text_refused")
+                        } else {
+                            result.success(service.typeText(text))
+                        }
+                    }
                     "openApp" -> {
                         val app = call.argument<String>("app")?.trim().orEmpty()
                         result.success(openAppByPackage(app))
@@ -150,6 +184,121 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(messenger, "mm_freefall/tts")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "speak" -> {
+                        val text = call.argument<String>("text")?.trim().orEmpty()
+                        val locale = call.argument<String>("locale") ?: "en-US"
+                        speakResult(text, locale, result)
+                    }
+                    "stop" -> {
+                        stopSpeaking()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    // ------------------------------------------------------------ tts
+
+    /**
+     * Speaks one short result summary. The engine starts lazily on
+     * first use; while it initializes, the latest request is kept and
+     * spoken (or plainly failed) when init finishes. A missing voice
+     * for the locale is an honest error, never silent pretend-speech.
+     */
+    private fun speakResult(text: String, locale: String, result: MethodChannel.Result) {
+        if (text.isEmpty()) {
+            result.error("BAD_ARGS", "Nothing to speak.", null)
+            return
+        }
+        if (ttsReady) {
+            speakNow(text, locale, result)
+            return
+        }
+        // Replace any older pending utterance; it was never spoken.
+        pendingTtsResult?.success(false)
+        pendingTtsResult = result
+        pendingTtsText = text
+        pendingTtsLocale = locale
+        if (tts == null) {
+            tts = TextToSpeech(this) { status ->
+                mainHandler.post {
+                    val pending = pendingTtsResult
+                    pendingTtsResult = null
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsReady = true
+                        if (pending != null) {
+                            speakNow(pendingTtsText, pendingTtsLocale, pending)
+                        }
+                    } else {
+                        tts = null
+                        ttsReady = false
+                        pending?.error(
+                            "UNAVAILABLE",
+                            "The system speech engine could not start, so " +
+                                "the result was not spoken. It is in the log.",
+                            null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun speakNow(text: String, locale: String, result: MethodChannel.Result) {
+        val engine = tts
+        if (engine == null || !ttsReady) {
+            result.error(
+                "UNAVAILABLE",
+                "The system speech engine is not ready, so the result " +
+                    "was not spoken. It is in the log.",
+                null,
+            )
+            return
+        }
+        val language = engine.setLanguage(Locale.forLanguageTag(locale))
+        if (language == TextToSpeech.LANG_MISSING_DATA ||
+            language == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            result.error(
+                "LANGUAGE_UNAVAILABLE",
+                "No speech voice for $locale is installed on this " +
+                    "device, so the result was not spoken. It is in the log.",
+                null,
+            )
+            return
+        }
+        val queued = engine.speak(
+            text,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "mm-freefall-result",
+        )
+        if (queued == TextToSpeech.SUCCESS) {
+            result.success(true)
+        } else {
+            result.error(
+                "UNAVAILABLE",
+                "The system speech engine refused the summary, so " +
+                    "nothing was spoken. It is in the log.",
+                null,
+            )
+        }
+    }
+
+    private fun stopSpeaking() {
+        // A pending (not yet spoken) summary is cancelled plainly.
+        pendingTtsResult?.success(false)
+        pendingTtsResult = null
+        try {
+            tts?.stop()
+        } catch (e: Exception) {
+            // Best effort.
+        }
     }
 
     // ---------------------------------------------------------------- voice
@@ -586,6 +735,14 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         destroyRecognizer()
         cleanupCapture()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (e: Exception) {
+            // Already gone.
+        }
+        tts = null
+        ttsReady = false
         super.onDestroy()
     }
 
