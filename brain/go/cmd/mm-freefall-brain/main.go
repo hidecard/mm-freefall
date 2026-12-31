@@ -10,6 +10,7 @@
 //	demo     offline dry-run plan for --text, no model, no network
 //	bench    offline demo run, printed as a timing table
 //	pack     community packs: pack list | pack validate <file> | pack show <name>
+//	update-check  ask GitHub for the latest release and compare versions (downloads nothing)
 //	version  print the version
 //
 // API keys come from the environment only (MM_FREEFALL_API_KEY,
@@ -18,12 +19,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"strings"
+	"time"
 
 	"mmfreefall/brain/internal/brain"
 )
@@ -54,6 +58,10 @@ func run(args []string) error {
 	baseURL := fs.String("base-url", "", "planner base URL (default depends on provider)")
 	text := fs.String("text", "", "request text (demo, bench)")
 	registry := fs.String("registry", "", "pack registry directory (serve; default ./registry or MM_FREEFALL_REGISTRY)")
+	current := fs.String("current", brain.Version, "current version to compare (update-check)")
+	platform := fs.String("platform", runtime.GOOS, "platform whose release asset to name (update-check): android, windows, macos, linux, ios")
+	apiURL := fs.String("api-url", brain.DefaultUpdateAPIURL, "latest-release API URL (update-check; https, or http on loopback)")
+	asJSON := fs.Bool("json", false, "print the report as JSON (update-check)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -73,6 +81,8 @@ func run(args []string) error {
 	case "version":
 		fmt.Println("mm-freefall-brain", brain.Version)
 		return nil
+	case "update-check":
+		return runUpdateCheck(*apiURL, *current, *platform, *asJSON)
 	case "doctor":
 		printDoctor(brain.Doctor(cfg, brain.NewExecutor()))
 		return nil
@@ -97,7 +107,7 @@ func run(args []string) error {
 		fmt.Println("dry-run is the default mode; nothing executes unless a request asks for background/drive")
 		return server.ListenAndServe()
 	default:
-		return fmt.Errorf("unknown command %q (want serve, mcp, doctor, demo, bench, pack, or version)", command)
+		return fmt.Errorf("unknown command %q (want serve, mcp, doctor, demo, bench, pack, update-check, or version)", command)
 	}
 }
 
@@ -168,17 +178,56 @@ func printDoctor(report brain.DoctorReport) {
 		fmt.Println("Screen capture:  not available (see hint below)")
 	}
 	fmt.Println(" ", report.ScreenHint)
-	if report.WhisperReachable {
-		fmt.Println("Whisper local:   listening at", report.WhisperURL)
-	} else {
-		fmt.Println("Whisper local:   not reachable at", report.WhisperURL)
+	switch report.WhisperStatus {
+	case brain.WhisperStatusListening:
+		fmt.Println("Whisper local:   listening at", report.WhisperURL, "(dial only; not proven to be whisper)")
+	case brain.WhisperStatusInvalidURL:
+		fmt.Println("Whisper local:   NOT usable — invalid/non-loopback URL", report.WhisperURL)
+	default:
+		fmt.Println("Whisper local:   not running at", report.WhisperURL, "(/v1/transcribe will answer 502)")
 	}
+	fmt.Println("Whisper audio:  ", report.WhisperExpectedFormat)
 	fmt.Println(" ", report.WhisperHint)
 	fmt.Println()
 	fmt.Println("Good to know:")
 	for _, hint := range report.Hints {
 		fmt.Println(" -", hint)
 	}
+}
+
+// runUpdateCheck is check-only: one metadata GET to the GitHub
+// releases API, a version comparison, and the asset name for this
+// platform. Nothing is downloaded or installed, and no key is sent.
+func runUpdateCheck(apiURL, current, platform string, asJSON bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	report, err := brain.CheckForUpdate(ctx, nil, apiURL, current, platform)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		out, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(out))
+		return nil
+	}
+	fmt.Println("Mm Freefall update check (check only — nothing is downloaded)")
+	fmt.Println("Current version:", report.Current)
+	fmt.Println("Latest release: ", report.Latest)
+	fmt.Println("Platform:       ", report.Platform)
+	if report.UpdateAvailable {
+		fmt.Println("Update:          available")
+		if report.Asset != nil {
+			fmt.Printf("Asset for %s: %s (%d bytes)\n  %s\n", report.Platform, report.Asset.Name, report.Asset.Size, report.Asset.URL)
+		}
+	} else {
+		fmt.Println("Update:          none")
+	}
+	fmt.Println("Release page:   ", report.ReleaseURL)
+	fmt.Println(report.Note)
+	return nil
 }
 
 // runPack implements the community-pack CLI:
