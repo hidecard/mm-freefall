@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Mm Freefall</string>
     <string name="accessibility_service_label">Mm Freefall</string>
-    <string name="accessibility_service_description">Lets Mm Freefall click, scroll and use Back/Home for you, only in Drive or Background mode after you consent. It does not read your screen content.</string>
+    <string name="accessibility_service_description">Lets Mm Freefall click, scroll, type and use Back/Home for you, only in Drive or Background mode after you consent. To find a button you named it reads the visible labels on screen on this device only; screen content is never sent anywhere. Typing into a password field is always refused.</string>
 </resources>
