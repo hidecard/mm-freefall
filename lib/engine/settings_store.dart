@@ -12,6 +12,7 @@ class PersistedSettings {
     this.appNotes = const [],
     this.askModelToDecide = false,
     this.customPackText = '',
+    this.speakResults = false,
   });
 
   final ProviderSettings provider;
@@ -36,6 +37,11 @@ class PersistedSettings {
   /// a risky action even if the stored text was tampered with.
   final String customPackText;
 
+  /// "Speak results" toggle (v0.5.0). Default OFF: only the final
+  /// run / live-turn summary is spoken, in the UI language, and only
+  /// where a real speech route exists (see PlatformCapabilities).
+  final bool speakResults;
+
   PersistedSettings copyWith({
     ProviderSettings? provider,
     bool? sendScreenToModel,
@@ -43,6 +49,7 @@ class PersistedSettings {
     List<AppNote>? appNotes,
     bool? askModelToDecide,
     String? customPackText,
+    bool? speakResults,
   }) => PersistedSettings(
     provider: provider ?? this.provider,
     sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
@@ -50,6 +57,7 @@ class PersistedSettings {
     appNotes: appNotes ?? this.appNotes,
     askModelToDecide: askModelToDecide ?? this.askModelToDecide,
     customPackText: customPackText ?? this.customPackText,
+    speakResults: speakResults ?? this.speakResults,
   );
 }
 
@@ -90,6 +98,7 @@ class SecureSettingsStore implements SettingsStore {
   static const _kAppNotes = 'app_notes';
   static const _kAskModelDecide = 'ask_model_to_decide';
   static const _kCustomPack = 'custom_instant_pack';
+  static const _kSpeakResults = 'speak_results';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -102,6 +111,7 @@ class SecureSettingsStore implements SettingsStore {
     _kAppNotes: AppNotes.encodeList(settings.appNotes),
     _kAskModelDecide: settings.askModelToDecide.toString(),
     _kCustomPack: settings.customPackText,
+    _kSpeakResults: settings.speakResults.toString(),
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -125,6 +135,7 @@ class SecureSettingsStore implements SettingsStore {
       appNotes: AppNotes.decodeList(values[_kAppNotes]),
       askModelToDecide: values[_kAskModelDecide] == 'true',
       customPackText: values[_kCustomPack] ?? '',
+      speakResults: values[_kSpeakResults] == 'true',
     );
   }
 

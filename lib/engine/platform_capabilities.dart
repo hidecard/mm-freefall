@@ -8,20 +8,20 @@ import '../models/action.dart';
 /// ones the test host is not.
 enum AppPlatform { android, ios, macos, windows, linux, other }
 
-/// What Mm Freefall can honestly do on one platform (v0.4.0).
+/// What Mm Freefall can honestly do on one platform (v0.5.0).
 ///
 /// This is the single source of truth the UI, voice input, screen
 /// capture and the executor consult, so no surface promises something
 /// another surface then fails at:
 ///
-/// | platform | voice | screen attach | Background/Drive |
-/// |----------|-------|---------------|------------------|
-/// | Android  | native recognizer | on-device consent capture | accessibility service |
-/// | macOS    | native recognizer | via Go brain | via Go brain |
-/// | Windows  | not wired | via Go brain | via Go brain |
-/// | Linux    | not wired | via Go brain, but the brain's Linux capturer is unsupported yet | via Go brain, but the brain's Linux executor is unsupported yet |
-/// | iOS      | not wired | unavailable | guide-only: iOS cannot control other apps |
-/// | other    | not wired | unavailable | guide-only (safe default) |
+/// | platform | voice | screen attach | Background/Drive | speak results |
+/// |----------|-------|---------------|------------------|---------------|
+/// | Android  | native recognizer | on-device consent capture | accessibility service (incl. named-target click + typing) | system TextToSpeech |
+/// | macOS    | native recognizer | via Go brain | via Go brain | AVSpeechSynthesizer |
+/// | Windows  | not wired | via Go brain | via Go brain | not wired |
+/// | Linux    | not wired | via Go brain (scrot) | via Go brain (xdotool) | espeak-ng / spd-say if installed |
+/// | iOS      | not wired | unavailable | guide-only: iOS cannot control other apps | not wired |
+/// | other    | not wired | unavailable | guide-only (safe default) | not wired |
 ///
 /// Dry-run, Guide, the planners (Demo/provider) and instant commands
 /// work on every platform. Nothing here fakes a capability: an
@@ -34,6 +34,7 @@ class PlatformCapabilities {
     required this.screenViaBrain,
     required this.executionSupported,
     required this.guideOnly,
+    required this.ttsWired,
   });
 
   factory PlatformCapabilities.forPlatform(AppPlatform platform) =>
@@ -45,6 +46,7 @@ class PlatformCapabilities {
           screenViaBrain: false,
           executionSupported: true,
           guideOnly: false,
+          ttsWired: true,
         ),
         AppPlatform.macos => const PlatformCapabilities._(
           platform: AppPlatform.macos,
@@ -53,6 +55,7 @@ class PlatformCapabilities {
           screenViaBrain: true,
           executionSupported: true,
           guideOnly: false,
+          ttsWired: true,
         ),
         AppPlatform.windows => const PlatformCapabilities._(
           platform: AppPlatform.windows,
@@ -61,23 +64,25 @@ class PlatformCapabilities {
           screenViaBrain: true,
           executionSupported: true,
           guideOnly: false,
+          ttsWired: false,
         ),
-        // Linux (v0.4.0): the app runs, and Dry-run/Guide/planner/
-        // instant commands work. Voice has no native recognizer wired.
-        // Screen and execution go through the local Go brain, whose
-        // Linux capturer and executor are honestly unsupported yet, so
-        // both report that plainly instead of pretending. Modes stay
-        // selectable so the day the brain gains a Linux executor, only
-        // these flags flip.
+        // Linux (v0.5.0): screen attach and execution go through the
+        // local Go brain, which now has a Linux capturer (scrot) and
+        // executor (xdotool). If those tools or the brain itself are
+        // missing, the brain / this app say so plainly per step —
+        // nothing is pretended. Voice input still has no native
+        // recognizer wired; speak-results uses espeak-ng/spd-say when
+        // installed.
         AppPlatform.linux => const PlatformCapabilities._(
           platform: AppPlatform.linux,
           voiceNativeWired: false,
-          screenAttachSupported: false,
+          screenAttachSupported: true,
           screenViaBrain: true,
-          executionSupported: false,
+          executionSupported: true,
           guideOnly: false,
+          ttsWired: true,
         ),
-        // iOS (v0.4.0) is guide-only by platform design: iOS does not
+        // iOS is guide-only by platform design: iOS does not
         // let one app click, type or scroll inside other apps, so
         // Background/Drive are disabled rather than faked. No native
         // speech recognizer is wired and screen attach is unavailable;
@@ -89,6 +94,7 @@ class PlatformCapabilities {
           screenViaBrain: false,
           executionSupported: false,
           guideOnly: true,
+          ttsWired: false,
         ),
         AppPlatform.other => const PlatformCapabilities._(
           platform: AppPlatform.other,
@@ -97,6 +103,7 @@ class PlatformCapabilities {
           screenViaBrain: false,
           executionSupported: false,
           guideOnly: true,
+          ttsWired: false,
         ),
       };
 
@@ -119,9 +126,9 @@ class PlatformCapabilities {
   /// macOS). Elsewhere Talk explains plainly and the user types.
   final bool voiceNativeWired;
 
-  /// "Attach screen" can really capture one frame here. On Linux this
-  /// is false for now even though [screenViaBrain] is true: the route
-  /// exists, the brain's Linux capturer does not yet.
+  /// "Attach screen" can really capture one frame here (on desktop
+  /// through the brain; on Linux the brain uses scrot, and says
+  /// plainly if it is missing).
   final bool screenAttachSupported;
 
   /// Screen capture is routed to the local Go brain (`POST /v1/screen`)
@@ -136,12 +143,17 @@ class PlatformCapabilities {
   /// explanation, and [coerceMode] maps them back to Guide.
   final bool guideOnly;
 
+  /// "Speak results" (off by default) has a real speech route here:
+  /// Android TextToSpeech, macOS AVSpeechSynthesizer, or on Linux
+  /// espeak-ng/spd-say when installed. Windows/iOS/other explain
+  /// plainly instead of pretending.
+  final bool ttsWired;
+
   bool get isLinux => platform == AppPlatform.linux;
   bool get isIos => platform == AppPlatform.ios;
 
-  /// Whether "Attach screen" should even attempt a capture. True on
-  /// Linux (the brain answers with its own plain unsupported message);
-  /// false where there is no route at all (iOS, other), so the app
+  /// Whether "Attach screen" should even attempt a capture. False
+  /// only where there is no route at all (iOS, other), so the app
   /// explains instead of asking for consent it cannot use.
   bool get screenAttachAttemptable => screenAttachSupported || screenViaBrain;
 
@@ -204,14 +216,14 @@ class PlatformCapabilities {
       switch (platform) {
         AppPlatform.linux => _pick(
           burmese,
-          'Screen attach is not supported on Linux yet: capture goes '
-              'through the local Go brain, and the brain has no Linux '
-              'screen capturer in this version. Nothing was attached '
-              'or sent. Typing, instant commands and planning still work.',
-          'Linux မှာ မျက်နှာပြင် တွဲလို့ မရသေးပါ: ဖမ်းတာက local Go '
-              'brain ကနေ သွားပြီး ဒီဗားရှင်းမှာ brain အတွက် Linux '
-              'screen capturer မရှိသေးပါ။ ဘာမှ မတွဲပါ၊ မပို့ပါ။ '
-              'ရိုက်တာ၊ အမြန်အမိန့်နဲ့ အစီအစဉ်ချတာက အလုပ်လုပ်ပါတယ်။',
+          'Screen attach on Linux goes through the local Go brain '
+              '(which uses scrot). The brain is not reachable — start '
+              'it first, and install scrot if the brain reports it '
+              'missing. Nothing was attached or sent.',
+          'Linux မှာ မျက်နှာပြင် တွဲတာက local Go brain ကနေ '
+              'သွားပါတယ် (scrot သုံးပါတယ်)။ Brain ကို မရောက်ပါ — '
+              'အရင် စပါ၊ brain က scrot မရှိဘူးပြောရင် ထည့်ပါ။ '
+              'ဘာမှ မတွဲပါ၊ မပို့ပါ။',
         ),
         AppPlatform.ios => _pick(
           burmese,
@@ -235,16 +247,12 @@ class PlatformCapabilities {
       switch (platform) {
         AppPlatform.linux => _pick(
           burmese,
-          'Execution is not supported on Linux yet: steps run through '
-              'the local Go brain, and the brain has no Linux executor '
-              'in this version, so nothing was executed. Dry-run and '
-              'Guide show the steps here; use macOS, Windows or Android '
-              'to carry them out.',
-          'Linux မှာ လုပ်ဆောင်လို့ မရသေးပါ: အဆင့်တွေက local Go '
-              'brain ကနေ သွားပြီး ဒီဗားရှင်းမှာ brain အတွက် Linux '
-              'executor မရှိသေးလို့ ဘာမှ မလုပ်ပါ။ Dry-run နဲ့ Guide က '
-              'အဆင့်တွေ ပြပါတယ်။ လုပ်ဆောင်ဖို့ macOS, Windows '
-              'သို့မဟုတ် Android သုံးပါ။',
+          'Execution on Linux goes through the local Go brain (which '
+              'uses xdotool). If the brain or xdotool is missing, the '
+              'step reports that plainly and nothing is executed.',
+          'Linux မှာ လုပ်ဆောင်တာက local Go brain ကနေ သွားပါတယ် '
+              '(xdotool သုံးပါတယ်)။ Brain သို့မဟုတ် xdotool မရှိရင် '
+              'အဆင့်က ရှင်းရှင်း ပြောပြီး ဘာမှ မလုပ်ပါ။',
         ),
         AppPlatform.ios => _pick(
           burmese,
@@ -264,6 +272,40 @@ class PlatformCapabilities {
         ),
       };
 
+  /// Plain explanation when "Speak results" cannot speak here.
+  String ttsUnavailableMessage({required bool burmese}) => switch (platform) {
+    AppPlatform.windows => _pick(
+      burmese,
+      'Speak results is not available on Windows in this version — '
+          'the result is shown in the log instead. Nothing was spoken.',
+      'ဒီဗားရှင်းမှာ Windows အတွက် ရလဒ် ဖတ်ပြလို့ မရပါ — '
+          'ရလဒ်ကို မှတ်တမ်းမှာ ပြပါတယ်။ ဘာမှ မဖတ်ပြပါ။',
+    ),
+    AppPlatform.linux => _pick(
+      burmese,
+      'Speak results on Linux needs espeak-ng or spd-say installed, '
+          'and neither was found — the result is shown in the log '
+          'instead. Nothing was spoken.',
+      'Linux မှာ ရလဒ် ဖတ်ပြဖို့ espeak-ng သို့မဟုတ် spd-say '
+          'ထည့်ထားဖို့ လိုပြီး နှစ်ခုလုံး မတွေ့ပါ — ရလဒ်ကို '
+          'မှတ်တမ်းမှာ ပြပါတယ်။ ဘာမှ မဖတ်ပြပါ။',
+    ),
+    AppPlatform.ios => _pick(
+      burmese,
+      'Speak results is not available on iOS in this version — '
+          'the result is shown in the log instead. Nothing was spoken.',
+      'ဒီဗားရှင်းမှာ iOS အတွက် ရလဒ် ဖတ်ပြလို့ မရပါ — '
+          'ရလဒ်ကို မှတ်တမ်းမှာ ပြပါတယ်။ ဘာမှ မဖတ်ပြပါ။',
+    ),
+    _ => _pick(
+      burmese,
+      'Speak results is not available on this platform yet — '
+          'the result is shown in the log instead. Nothing was spoken.',
+      'ဒီစက်မှာ ရလဒ် ဖတ်ပြလို့ မရသေးပါ — ရလဒ်ကို မှတ်တမ်းမှာ '
+          'ပြပါတယ်။ ဘာမှ မဖတ်ပြပါ။',
+    ),
+  };
+
   /// Why an executing mode is disabled here, or null when it is not.
   String? modeDisabledReason(AgentMode mode, {required bool burmese}) {
     if (modeAllowed(mode)) return null;
@@ -277,14 +319,17 @@ class PlatformCapabilities {
     AppPlatform.linux => _pick(
       burmese,
       'Linux: Dry-run, Guide, planning and instant commands work. '
-          'Voice is not wired yet, and screen attach and execution go '
-          'through the local Go brain, whose Linux screen capturer and '
-          'executor are not supported yet — those steps say so plainly '
-          'instead of pretending.',
+          'Screen attach and Background/Drive execution go through '
+          'the local Go brain (needs scrot and xdotool installed; '
+          'missing tools are reported plainly, never pretended). '
+          'Voice input is not wired yet — type instead. Speak '
+          'results can use espeak-ng or spd-say if installed.',
       'Linux: Dry-run, Guide, အစီအစဉ်ချတာနဲ့ အမြန်အမိန့်တွေ '
-          'အလုပ်လုပ်ပါတယ်။ အသံ မရသေးပါ။ မျက်နှာပြင် တွဲတာနဲ့ '
-          'လုပ်ဆောင်တာက local Go brain ကနေ သွားပြီး Linux အတွက် '
-          'မရသေးလို့ အဲဒီအဆင့်တွေက ဟန်မဆောင်ဘဲ ရှင်းရှင်း ပြောပါမယ်။',
+          'အလုပ်လုပ်ပါတယ်။ မျက်နှာပြင် တွဲတာနဲ့ Background/Drive '
+          'လုပ်ဆောင်တာက local Go brain ကနေ သွားပါတယ် (scrot နဲ့ '
+          'xdotool ထည့်ထားဖို့ လိုပါတယ်၊ မရှိရင် ရှင်းရှင်း '
+          'ပြောပါမယ်)။ အသံထည့်တာ မရသေးပါ — ရိုက်ပါ။ ရလဒ် '
+          'ဖတ်ပြတာက espeak-ng သို့မဟုတ် spd-say ရှိရင် ရပါတယ်။',
     ),
     AppPlatform.ios => _pick(
       burmese,

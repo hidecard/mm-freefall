@@ -15,13 +15,18 @@ class ExecutionResult {
 
 /// Carries out one action in Drive/Background mode.
 ///
-/// - Desktop (Windows/macOS): sends the action as JSON to the local Go
-///   brain at `http://127.0.0.1:8765/v1/execute`.
+/// - Desktop (Windows/macOS/Linux): sends the action as JSON to the
+///   local Go brain at `http://127.0.0.1:8765/v1/execute` (on Linux
+///   the brain executes with xdotool; missing brain/tools are
+///   reported plainly per step).
 /// - Android: uses the `mm_freefall/accessibility` MethodChannel backed
-///   by this app's AccessibilityService (click, swipe/scroll, and the
-///   global back/home/recents actions).
-/// - Linux: execution would go through the Go brain, whose Linux
-///   executor is unsupported yet, so each step reports that plainly.
+///   by this app's AccessibilityService (coordinate click, named-target
+///   click, typing into the focused field, swipe/scroll, and the
+///   global back/home/recents actions). Named-target click reads the
+///   visible labels on this device only to find the target; screen
+///   content is never sent anywhere. Typing into a password field is
+///   refused by the native side as a second line behind the safety
+///   gate.
 /// - iOS: guide-only (iOS cannot control other apps); executing modes
 ///   are disabled in the UI and refused here as a second line.
 ///
@@ -47,7 +52,9 @@ class AgentExecutor {
       'Mm Freefall accessibility service is not enabled yet. '
       'On your phone open Settings > Accessibility > Installed apps > '
       'Mm Freefall, turn it on, then come back and try again. '
-      'Nothing was executed.';
+      'It reads visible button/label text on this device only to '
+      'find a target you named; screen content is never sent '
+      'anywhere. Nothing was executed.';
 
   Future<ExecutionResult> execute(
     AgentAction action,
@@ -66,10 +73,8 @@ class AgentExecutor {
       return const ExecutionResult(ok: true, message: 'Waited.');
     }
     if (!capabilities.executionSupported) {
-      // Linux (brain executor unsupported yet) and iOS/other
-      // (guide-only): plain message, nothing executed, no pretending
-      // the brain ran it. Flip executionSupported in the matrix when
-      // the brain gains a Linux executor.
+      // iOS/other (guide-only): plain message, nothing executed, no
+      // pretending anything ran it.
       return ExecutionResult(
         ok: false,
         message: capabilities.executionUnavailableMessage(burmese: false),
@@ -97,23 +102,123 @@ class AgentExecutor {
       }
       switch (action.kind) {
         case ActionKind.click:
-          if (action.x == null || action.y == null) {
+          if (action.x != null && action.y != null) {
+            final ok = await _accessibility.invokeMethod<bool>('click', {
+              'x': action.x,
+              'y': action.y,
+            });
             return ExecutionResult(
-              ok: false,
-              message:
-                  'Cannot click "${action.text ?? 'target'}" yet: finding a named target on screen is not wired yet. A click with coordinates would work.',
+              ok: ok == true,
+              message: ok == true
+                  ? 'Clicked.'
+                  : 'Accessibility click was refused by Android.',
             );
           }
-          final ok = await _accessibility.invokeMethod<bool>('click', {
-            'x': action.x,
-            'y': action.y,
-          });
-          return ExecutionResult(
-            ok: ok == true,
-            message: ok == true
-                ? 'Clicked.'
-                : 'Accessibility click was refused by Android.',
+          // Named target (v0.5.0): the native side searches the
+          // visible labels on this device only (case-insensitive
+          // contains, exact match preferred) and clicks the match or
+          // its clickable ancestor. The code it returns says exactly
+          // what happened; nothing is dressed up as a click.
+          final target = (action.text ?? '').trim();
+          if (target.isEmpty) {
+            return const ExecutionResult(
+              ok: false,
+              message:
+                  'Click step has no coordinates and no target name, '
+                  'so nothing was clicked.',
+            );
+          }
+          final code = await _accessibility.invokeMethod<String>(
+            'clickTarget',
+            {'target': target},
           );
+          return switch (code) {
+            'clicked' => ExecutionResult(
+              ok: true,
+              message: 'Clicked "$target".',
+            ),
+            'tapped' => ExecutionResult(
+              ok: true,
+              message:
+                  'Found "$target" but it is not a clickable control, '
+                  'so its on-screen location was tapped.',
+            ),
+            'not_found' => ExecutionResult(
+              ok: false,
+              message:
+                  'Could not find "$target" on screen (visible labels '
+                  'were checked on this device only). Nothing was clicked.',
+            ),
+            'disabled' => ExecutionResult(
+              ok: false,
+              message:
+                  'Found "$target" but it is disabled, so it was not clicked.',
+            ),
+            'no_window' => const ExecutionResult(
+              ok: false,
+              message:
+                  'Android gave no active window to search, so nothing '
+                  'was clicked. Open the app you mean and try again.',
+            ),
+            _ => ExecutionResult(
+              ok: false,
+              message:
+                  'Android could not click "$target" (${code ?? 'no reply'}). '
+                  'Nothing was clicked.',
+            ),
+          };
+        case ActionKind.typeText:
+          // Typing (v0.5.0): set-text on the focused editable field.
+          // The native side refuses password fields outright; the
+          // safety gate already refused password requests upstream.
+          final text = action.text ?? '';
+          if (text.isEmpty) {
+            return const ExecutionResult(
+              ok: false,
+              message: 'Type step has no text, so nothing was typed.',
+            );
+          }
+          final code = await _accessibility.invokeMethod<String>('typeText', {
+            'text': text,
+          });
+          return switch (code) {
+            'typed' => const ExecutionResult(
+              ok: true,
+              message:
+                  'Typed into the focused field (its previous text '
+                  'was replaced).',
+            ),
+            'password' => const ExecutionResult(
+              ok: false,
+              message:
+                  'The focused field is a password field, so typing '
+                  'was refused. Type passwords yourself.',
+            ),
+            'no_field' => const ExecutionResult(
+              ok: false,
+              message:
+                  'No text field is focused, so nothing was typed. '
+                  'Tap the field you mean first, then try again.',
+            ),
+            'not_editable' => const ExecutionResult(
+              ok: false,
+              message:
+                  'The focused item is not an editable text field, '
+                  'so nothing was typed.',
+            ),
+            'no_window' => const ExecutionResult(
+              ok: false,
+              message:
+                  'Android gave no active window, so nothing was typed. '
+                  'Open the app you mean and tap its text field first.',
+            ),
+            _ => ExecutionResult(
+              ok: false,
+              message:
+                  'Android refused to set the text (${code ?? 'no reply'}), '
+                  'so nothing was typed. Tap the field and type it yourself.',
+            ),
+          };
         case ActionKind.scrollDown:
         case ActionKind.scrollUp:
           final ok = await _accessibility.invokeMethod<bool>('scroll', {

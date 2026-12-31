@@ -23,8 +23,8 @@ class ScreenCaptureException implements Exception {
 /// - Desktop (Windows/macOS/Linux): asks the local Go brain at
 ///   `POST http://127.0.0.1:8765/v1/screen` with `{"consent": true}`,
 ///   which returns `{png_base64, width, height, format}` (the brain
-///   downscales). On Linux the brain has no screen capturer yet and
-///   answers 501; that plain message is surfaced as-is.
+///   downscales). On Linux the brain captures with scrot; if scrot
+///   (or the brain) is missing, that plain message is surfaced as-is.
 /// - iOS: screen attach is unavailable in this version; [capture]
 ///   explains plainly and captures nothing.
 ///
@@ -123,8 +123,8 @@ class ScreenCapture {
       final body = await response.transform(utf8.decoder).join();
       if (response.statusCode < 200 || response.statusCode >= 300) {
         // Surface the brain's own plain reason when it sends one —
-        // e.g. HTTP 501 on Linux: "screen capture is not supported
-        // on this platform". Never dress a refusal up as success.
+        // e.g. on Linux without scrot installed. Never dress a
+        // refusal up as success.
         final brainError = parseBrainError(body);
         throw ScreenCaptureException(
           brainError == null
@@ -162,9 +162,7 @@ class ScreenCapture {
             : 'Go brain is not reachable at $brainBaseUrl — start it '
                   'first, then attach the screen again. '
                   'Nothing was attached or sent.',
-        code: capabilities.isLinux
-            ? 'UNSUPPORTED_PLATFORM'
-            : 'BRAIN_UNREACHABLE',
+        code: 'BRAIN_UNREACHABLE',
       );
     } on FormatException {
       throw ScreenCaptureException(
