@@ -5,8 +5,10 @@ import '../engine/continuous_screen.dart';
 import '../engine/packs.dart';
 import '../engine/screen_privacy.dart';
 import '../engine/settings_store.dart';
+import '../engine/update_check.dart';
 import '../models/action.dart';
 import '../models/strings.dart';
+import '../widgets/update_dialog.dart';
 
 /// What the settings screen hands back on Save.
 class SettingsResult {
@@ -22,6 +24,7 @@ class SettingsResult {
         ContinuousScreenCapture.defaultIntervalSeconds,
     this.privateMode = false,
     this.excludedApps = const [],
+    this.autoCheckUpdates = false,
   });
 
   final ProviderSettings provider;
@@ -51,6 +54,9 @@ class SettingsResult {
 
   /// Per-app screen exclusions as edited here (v0.6.0).
   final List<String> excludedApps;
+
+  /// "Check for updates on start" toggle (v0.7.0), default OFF.
+  final bool autoCheckUpdates;
 }
 
 /// Provider settings: Demo / OpenAI-compatible / Ollama local, plus the
@@ -75,6 +81,8 @@ class SettingsScreen extends StatefulWidget {
         ContinuousScreenCapture.defaultIntervalSeconds,
     this.initialPrivateMode = false,
     this.initialExcludedApps = const [],
+    this.initialAutoCheckUpdates = false,
+    this.updateChecker,
     this.store,
   });
 
@@ -102,6 +110,12 @@ class SettingsScreen extends StatefulWidget {
   /// Current per-app screen exclusions (v0.6.0).
   final List<String> initialExcludedApps;
 
+  /// Current "Check for updates on start" toggle (v0.7.0), OFF.
+  final bool initialAutoCheckUpdates;
+
+  /// Injectable for tests; defaults to the real GitHub check.
+  final UpdateChecker? updateChecker;
+
   /// Used only for the immediate "Clear saved key" action.
   final SettingsStore? store;
 
@@ -122,6 +136,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late int _continuousInterval;
   late bool _privateMode;
   late List<String> _excludedApps;
+  late bool _autoCheckUpdates;
+  bool _checkingUpdates = false;
   late final TextEditingController _excludedAppText;
   late final TextEditingController _packText;
   CustomInstantPack? _customPack;
@@ -150,6 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _excludedApps = List.of(
       ScreenPrivacy.sanitizeList(widget.initialExcludedApps),
     );
+    _autoCheckUpdates = widget.initialAutoCheckUpdates;
     _excludedAppText = TextEditingController();
     _packText = TextEditingController(text: widget.initialCustomPackText);
     if (widget.initialCustomPackText.trim().isNotEmpty) {
@@ -222,6 +239,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         continuousIntervalSeconds: _continuousInterval,
         privateMode: _privateMode,
         excludedApps: List.unmodifiable(_excludedApps),
+        autoCheckUpdates: _autoCheckUpdates,
       ),
     );
   }
@@ -532,6 +550,73 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Manual update check (v0.7.0): one GitHub request, then the
+  /// result dialog. Nothing is downloaded or installed.
+  Future<void> _checkForUpdates() async {
+    if (_checkingUpdates) return;
+    setState(() => _checkingUpdates = true);
+    final result = await (widget.updateChecker ?? UpdateChecker()).check();
+    if (!mounted) return;
+    setState(() => _checkingUpdates = false);
+    await showUpdateCheckDialog(context, widget.strings, result);
+  }
+
+  /// Updates card (v0.7.0): current version, manual check button,
+  /// and the auto-check-on-start toggle (default OFF).
+  Widget _updatesCard(AppStrings s) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.system_update_alt_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.updates,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Text(
+                  s.currentVersionLabel(UpdateChecker.currentAppVersion),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _checkingUpdates ? null : _checkForUpdates,
+              icon: _checkingUpdates
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_outlined),
+              label: Text(
+                _checkingUpdates ? s.checkingForUpdates : s.checkForUpdates,
+              ),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _autoCheckUpdates,
+              onChanged: (v) => setState(() => _autoCheckUpdates = v),
+              secondary: const Icon(Icons.schedule_outlined),
+              title: Text(s.autoCheckUpdates),
+              subtitle: Text(s.autoCheckUpdatesHint),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
@@ -799,6 +884,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 16),
             _packsCard(s),
+            const SizedBox(height: 16),
+            _updatesCard(s),
             const SizedBox(height: 24),
             FilledButton.icon(
               onPressed: _save,

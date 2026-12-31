@@ -20,11 +20,13 @@ import '../engine/screen_privacy.dart';
 import '../engine/screen_capture.dart';
 import '../engine/settings_store.dart';
 import '../engine/tts.dart';
+import '../engine/update_check.dart';
 import '../engine/voice_input.dart';
 import '../models/action.dart';
 import '../models/screen_frame.dart';
 import '../models/strings.dart';
 import '../widgets/companion_overlay.dart';
+import '../widgets/update_dialog.dart';
 import 'settings_screen.dart';
 
 /// Planner call shape (ProviderPlanner.plan), injectable for tests
@@ -49,6 +51,7 @@ class HomeScreen extends StatefulWidget {
     this.plannerOverride,
     this.capabilities,
     this.tts,
+    this.updateChecker,
   });
 
   /// Injectable for tests; defaults are the real secure store, native
@@ -72,6 +75,10 @@ class HomeScreen extends StatefulWidget {
   /// "Speak results" speech output; injectable for tests.
   final SpeechOutput? tts;
 
+  /// Update checker for the opt-in auto-check on start (v0.7.0,
+  /// default OFF); injectable for tests.
+  final UpdateChecker? updateChecker;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -93,6 +100,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _transcript = VoiceTranscript();
   StreamSubscription<VoiceEvent>? _voiceSub;
   bool _listening = false;
+  bool _transcribing = false;
   String? _voiceStatus;
 
   // Screen attach (one-shot, opt-in send, preview before send).
@@ -134,6 +142,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ContinuousScreenCapture.defaultIntervalSeconds;
   bool _privateMode = false;
   List<String> _excludedApps = const [];
+  bool _autoCheckUpdates = false;
+  bool _autoUpdateChecked = false;
   bool _appBackgrounded = false;
 
   /// Continuous capture was started (or attempted) for the current
@@ -182,9 +192,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
     );
     WidgetsBinding.instance.addObserver(this);
-    // Only platforms with a native recognizer have the event channel;
-    // elsewhere Talk explains plainly when tapped (e.g. Windows).
-    if (_voice.nativeSupported) {
+    // Platforms with a voice route (native recognizer, or Windows
+    // record + local whisper via the brain) deliver events;
+    // elsewhere Talk explains plainly when tapped.
+    if (_voice.supported) {
       _voiceSub = _voice.events.listen(_onVoiceEvent);
     }
     _loadSettings();
@@ -278,6 +289,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _privateMode = saved.privateMode;
         _screen.privateMode = saved.privateMode;
         _excludedApps = saved.excludedApps;
+        _autoCheckUpdates = saved.autoCheckUpdates;
         if (_privateMode) _screen.detach();
         _customPackText = saved.customPackText;
         _customPack = null;
@@ -294,6 +306,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           }
         }
       });
+      // Opt-in auto update check (v0.7.0, default OFF): one GitHub
+      // request after settings load; only a newer release is shown.
+      unawaited(_maybeAutoCheckUpdates());
     } on SettingsStoreException catch (e) {
       // Secure storage unavailable: fall back to memory, say so plainly.
       _store = MemorySettingsStore();
@@ -316,6 +331,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           continuousIntervalSeconds: _continuousIntervalSeconds,
           privateMode: _privateMode,
           excludedApps: _excludedApps,
+          autoCheckUpdates: _autoCheckUpdates,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -324,6 +340,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   // ---------------------------------------------------------------- actions
+
+  /// Auto update check on start (v0.7.0): only when the toggle is
+  /// ON (default OFF), once per launch, and only a newer release
+  /// interrupts with a dialog. Up-to-date and failures stay silent
+  /// here — the manual button in Settings reports every outcome.
+  /// Nothing is downloaded or installed either way.
+  Future<void> _maybeAutoCheckUpdates() async {
+    if (!_autoCheckUpdates || _autoUpdateChecked) return;
+    _autoUpdateChecked = true;
+    final result = await (widget.updateChecker ?? UpdateChecker()).check();
+    if (!mounted || !result.updateAvailable) return;
+    await showUpdateCheckDialog(context, _s, result);
+  }
 
   Future<void> _selectMode(AgentMode mode) async {
     if (!_caps.modeAllowed(mode)) {
@@ -376,6 +405,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _transcript.apply(event);
     setState(() {
       _listening = _transcript.listening;
+      _transcribing = _transcript.transcribing;
       final shown = _transcript.displayText;
       if (shown.isNotEmpty &&
           (event.type == VoiceEventType.partial ||
@@ -385,11 +415,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           selection: TextSelection.collapsed(offset: shown.length),
         );
       }
-      if (event.type == VoiceEventType.finalResult) {
+      if (event.type == VoiceEventType.transcribing) {
+        // Windows: recording done, local whisper is working. The
+        // final text will fill the box; nothing runs by itself.
+        _voiceStatus = _s.transcribing;
+      } else if (event.type == VoiceEventType.finalResult) {
         // Fill only — the user reviews and taps Run. Nothing auto-runs.
         // (In a live session the final text is the turn the user
         // consented to run; see the live consent dialog.)
-        _voiceStatus = _s.voiceFilled;
+        _voiceStatus = event.message == null
+            ? _s.voiceFilled
+            : '${_s.voiceFilled} ${event.message}';
         final completer = _liveVoiceCompleter;
         if (_live.active && completer != null && !completer.isCompleted) {
           completer.complete(_transcript.finalText);
@@ -405,7 +441,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _startVoice() async {
-    if (_listening || _running) return;
+    if (_listening || _transcribing || _running) return;
     _transcript.reset();
     final result = await _voice.start(VoiceInput.localeFor(burmese: _burmese));
     if (!mounted) return;
@@ -430,8 +466,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _stopVoice() async {
     if (!_listening) return;
+    // Windows: stop() records-out, transcribes via local whisper and
+    // emits transcribing/final; _listening clears on those events,
+    // so only clear it here for the native route's best-effort stop.
     await _voice.stop();
-    if (mounted) setState(() => _listening = false);
+    if (mounted && !_voice.viaBrainWhisper) {
+      setState(() => _listening = false);
+    }
+  }
+
+  /// Cancel discards the listening/recording without transcribing.
+  Future<void> _cancelVoice() async {
+    if (!_listening) return;
+    await _voice.cancel();
+    if (mounted) {
+      setState(() {
+        _listening = false;
+        _voiceStatus = null;
+      });
+    }
   }
 
   /// Tap toggles listening (accessibility); hold is push-to-talk.
@@ -1244,7 +1297,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final destination =
         '${_settings.kind.label} at ${_settings.baseUrl} '
         '(model ${_settings.model})';
-    final voiceLine = _voice.nativeSupported
+    final voiceLine = _voice.viaBrainWhisper
+        ? s.pick(
+            'The microphone records again after each turn; each '
+                'recording is transcribed by a local whisper server '
+                'through the Go brain on this machine. No partials.',
+            'အလှည့်တိုင်းပြီးရင် မိုက်ခရိုဖုန်းက ပြန် မှတ်တမ်းတင်ပါမယ်။ '
+                'အသံကို ဒီစက်ထဲက whisper server က Go brain ကနေ '
+                'စာသားပြောင်းပါမယ်။ ကြားစာ မပြပါ။',
+          )
+        : _voice.nativeSupported
         ? s.pick(
             'The microphone listens again after each turn; the system '
                 'speech service may process the audio.',
@@ -1430,7 +1492,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!_live.active || !mounted) break;
 
       String? request;
-      if (_voice.nativeSupported) {
+      if (_voice.supported) {
         setState(() {
           _live.phase = LivePhase.listening;
           _liveStatus = s.liveListening;
@@ -1651,6 +1713,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           initialContinuousIntervalSeconds: _continuousIntervalSeconds,
           initialPrivateMode: _privateMode,
           initialExcludedApps: _excludedApps,
+          initialAutoCheckUpdates: _autoCheckUpdates,
+          updateChecker: widget.updateChecker,
           store: _store,
         ),
       ),
@@ -1676,6 +1740,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _privateMode = result.privateMode;
         _screen.privateMode = result.privateMode;
         _excludedApps = result.excludedApps;
+        _autoCheckUpdates = result.autoCheckUpdates;
       });
       // Apply privacy changes immediately, mid-session included:
       // private mode drops any attached/pending frame and pauses
@@ -2026,7 +2091,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const SizedBox(width: 8),
               Expanded(child: Text(_voiceStatus!)),
               if (_listening)
-                TextButton(onPressed: _stopVoice, child: Text(s.cancel)),
+                TextButton(onPressed: _cancelVoice, child: Text(s.cancel)),
             ],
           ),
         ],
@@ -2161,7 +2226,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// for accessibility. Final words fill the ask box; Run is separate.
   Widget _talkButton(AppStrings s) {
     final scheme = Theme.of(context).colorScheme;
-    final enabled = !_running;
+    final enabled = !_running && !_transcribing;
     return Semantics(
       button: true,
       label: '${s.talk}. ${s.talkSub}',
@@ -2484,9 +2549,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'never capture or send the screen.\n\n'
                     'Voice: hold Talk on Android/macOS (English UI listens '
                     'in English, မြန်မာ UI in Burmese); the system speech '
-                    'service may process the audio. On Windows, Linux and iOS voice '
+                    'service may process the audio. On Windows, Talk records '
+                    'the microphone and a local whisper server transcribes it '
+                    'through the Go brain on this machine (no partials; the '
+                    'brain and whisper must be running). On Linux and iOS voice '
                     'is not available yet — typing always works. Heard words fill '
-                    'the box; you check them and tap Run.\n\n'
+                    'the box; you check them and tap Run. Nothing runs by itself.\n\n'
                     'Settings and your API key are saved in this device\'s '
                     'secure storage. Permissions: microphone for Talk, '
                     'screen-capture consent for Attach screen, the Mm '
@@ -2494,7 +2562,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'Drive/Background (Settings > Accessibility), and the '
                     'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
                     'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'New: Windows voice (record + local whisper via the brain, final text only), a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -2516,9 +2584,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'မဖမ်းပါ၊ မပို့ပါ။\n\n'
                     'အသံ: Android/macOS မှာ Talk ကို ဖိပြီး ပြောပါ (မြန်မာ UI က '
                     'မြန်မာလို နားထောင်ပါတယ်)။ စနစ် အသံဝန်ဆောင်မှုက အသံကို '
-                    'စီမံနိုင်ပါတယ်။ Windows မှာ အသံ မရသေးပါ — ရိုက်တာက '
+                    'စီမံနိုင်ပါတယ်။ Windows မှာ Talk က မိုက်ခရိုဖုန်းကို '
+                    'မှတ်တမ်းတင်ပြီး ဒီစက်ထဲက whisper server က Go brain ကနေ '
+                    'စာသားပြောင်းပါတယ် (ကြားစာ မပြပါ၊ brain နဲ့ whisper '
+                    'run ထားရပါမယ်)။ Linux/iOS မှာ အသံ မရသေးပါ — ရိုက်တာက '
                     'အမြဲ ရပါတယ်။ ကြားတဲ့စာက ကွက်ထဲ ဝင်ပြီး စစ်ပြီး Run '
-                    'နှိပ်ရပါတယ်။\n\n'
+                    'နှိပ်ရပါတယ်။ အလိုအလျောက် မလုပ်ပါ။\n\n'
                     'ဆက်တင်နဲ့ API key ကို စက်ရဲ့ လုံခြုံသိမ်းဆည်းမှုမှာ '
                     'သိမ်းပါတယ်။ ခွင့်ပြုချက်: Talk အတွက် မိုက်ခရိုဖုန်း၊ '
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
