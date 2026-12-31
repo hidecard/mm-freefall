@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mm_freefall/app.dart';
 import 'package:mm_freefall/engine/settings_store.dart';
@@ -6,7 +7,9 @@ import 'package:mm_freefall/engine/voice_input.dart';
 import 'package:mm_freefall/models/action.dart';
 import 'package:mm_freefall/models/strings.dart';
 import 'package:mm_freefall/screens/home_screen.dart';
+import 'package:mm_freefall/engine/app_notes.dart';
 import 'package:mm_freefall/screens/settings_screen.dart';
+import 'package:mm_freefall/widgets/companion_overlay.dart';
 
 void main() {
   testWidgets('home shows modes, Talk and onboarding at phone width', (
@@ -149,6 +152,7 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(find.textContaining('secure storage'), findsWidgets);
 
     await tester.scrollUntilVisible(
       find.text('Clear saved key'),
@@ -157,15 +161,223 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Clear saved key'), findsOneWidget);
-    expect(find.textContaining('secure storage'), findsWidgets);
     await tester.scrollUntilVisible(
       find.text('Send screen to model'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pump();
-    final toggle = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
-    expect(toggle.value, isFalse);
+    final toggles = tester
+        .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+        .toList();
+    // Send-screen and ask-model-to-decide both default OFF.
+    expect(toggles, hasLength(2));
+    expect(toggles.every((t) => !t.value), isTrue);
+    expect(find.text('Ask model to decide'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('settings: per-app notes add/edit/delete list', (tester) async {
+    tester.view.physicalSize = const Size(390, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsScreen(
+          initial: const ProviderSettings(kind: ProviderKind.openAiCompatible),
+          strings: const AppStrings(burmese: false),
+          initialAppNotes: const [
+            AppNote(app: 'Chrome', note: 'Search box is at the top.'),
+          ],
+          store: MemorySettingsStore(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.scrollUntilVisible(
+      find.text('Per-app notes'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.text('Chrome'), findsOneWidget);
+    expect(find.textContaining('never disable'), findsWidgets);
+
+    // Add a note.
+    await tester.ensureVisible(find.text('Add note'));
+    await tester.tap(find.text('Add note'));
+    await tester.pumpAndSettle();
+    final dialogFields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(dialogFields.first, 'Telegram');
+    await tester.enterText(dialogFields.last, 'Work chats are pinned.');
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Save'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Work chats are pinned.'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.text('Telegram'), findsOneWidget);
+    expect(find.text('Work chats are pinned.'), findsOneWidget);
+
+    // Delete it again.
+    await tester.tap(find.byTooltip('Delete note').last);
+    await tester.pump();
+    expect(find.text('Telegram'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('companion overlay: dot flies to target, Guide ring shows', (
+    tester,
+  ) async {
+    const click = AgentAction(
+      kind: ActionKind.click,
+      label: 'Click at (800, 100)',
+      x: 800,
+      y: 100,
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: CompanionOverlay(
+            action: click,
+            mode: AgentMode.guide,
+            referenceWidth: 1000,
+            referenceHeight: 1000,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('companion-dot')), findsOneWidget);
+    expect(find.byKey(const ValueKey('companion-target-ring')), findsOneWidget);
+    // Scaled target: 800/1000 across, 100/1000 down the preview.
+    final fraction = CompanionOverlay.targetFraction(
+      click,
+      referenceWidth: 1000,
+      referenceHeight: 1000,
+    );
+    expect(fraction.dx, closeTo(0.8, 0.001));
+    expect(fraction.dy, closeTo(0.1, 0.001));
+    // Normalised coordinates pass through; out-of-range clamps.
+    expect(
+      CompanionOverlay.targetFraction(
+        const AgentAction(kind: ActionKind.click, label: 'c', x: 0.25, y: 0.75),
+      ),
+      const Offset(0.25, 0.75),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('live card: honest label, Demo cannot start live', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          store: MemorySettingsStore(),
+          voice: VoiceInput(nativeSupported: false),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.scrollUntilVisible(
+      find.text('Start live session'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.textContaining('not a realtime streaming API'), findsOneWidget);
+    await tester.tap(find.text('Start live session'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Demo cannot run a live session'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bench card appears after a dry-run, with copy and replay', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          store: MemorySettingsStore(),
+          voice: VoiceInput(nativeSupported: false),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('scroll down').first);
+    await tester.pump();
+    await tester.tap(find.text('scroll down').first);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    // Bench card is below the companion in the right pane list.
+    await tester.drag(find.text('Companion preview'), const Offset(0, -700));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Last run bench'), findsOneWidget);
+    expect(find.text('Copy bench'), findsOneWidget);
+    expect(find.text('Replay last request'), findsOneWidget);
+    expect(find.text('Plan'), findsOneWidget);
+    expect(find.text('Decide'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Esc pauses a run with Resume/Stop bar, Resume continues', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          store: MemorySettingsStore(),
+          voice: VoiceInput(nativeSupported: false),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Demo dry-run has several steps with 300ms pacing.
+    await tester.tap(find.textContaining('See it work'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.textContaining('Paused'), findsWidgets);
+    expect(find.text('Resume'), findsOneWidget);
+
+    await tester.tap(find.text('Resume'));
+    await tester.pump();
+    for (var i = 0; i < 25; i++) {
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    expect(find.text('Resume'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

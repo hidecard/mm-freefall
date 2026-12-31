@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mm_freefall/engine/app_notes.dart';
 import 'package:mm_freefall/engine/settings_store.dart';
 import 'package:mm_freefall/models/action.dart';
 
@@ -38,6 +39,23 @@ void main() {
       expect(decoded.provider.kind, ProviderKind.demo);
     });
 
+    test('round-trips per-app notes and ask-model toggle', () {
+      const saved = PersistedSettings(
+        provider: ProviderSettings(kind: ProviderKind.ollama),
+        appNotes: [AppNote(app: 'Chrome', note: 'Top search box.')],
+        askModelToDecide: true,
+      );
+      final decoded = SecureSettingsStore.decode(
+        SecureSettingsStore.encode(saved),
+      );
+      expect(decoded!.appNotes, saved.appNotes);
+      expect(decoded.askModelToDecide, isTrue);
+      // Old saves without the new keys default safely.
+      final old = SecureSettingsStore.decode({'provider_kind': 'demo'});
+      expect(old!.appNotes, isEmpty);
+      expect(old.askModelToDecide, isFalse);
+    });
+
     test('nothing saved decodes to null', () {
       expect(SecureSettingsStore.decode({'provider_kind': null}), isNull);
       expect(SecureSettingsStore.decode({}), isNull);
@@ -67,6 +85,8 @@ void main() {
             apiKey: 'secret',
           ),
           sendScreenToModel: true,
+          appNotes: [AppNote(app: 'Chrome', note: 'n')],
+          askModelToDecide: true,
         ),
       );
       var loaded = await store.load();
@@ -77,6 +97,8 @@ void main() {
       expect(loaded.provider.kind, ProviderKind.ollama);
       expect(loaded.provider.model, 'llama3.1');
       expect(loaded.sendScreenToModel, isTrue);
+      expect(loaded.appNotes.single.app, 'Chrome');
+      expect(loaded.askModelToDecide, isTrue);
     });
 
     test('clearing with nothing saved is a no-op', () async {
