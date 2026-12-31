@@ -20,6 +20,7 @@ class PersistedSettings {
         ContinuousScreenCapture.defaultIntervalSeconds,
     this.privateMode = false,
     this.excludedApps = const [],
+    this.autoCheckUpdates = false,
   });
 
   final ProviderSettings provider;
@@ -66,6 +67,13 @@ class PersistedSettings {
   /// never attached to a planner request.
   final List<String> excludedApps;
 
+  /// "Check for updates on start" toggle (v0.7.0). Default OFF:
+  /// no GitHub request is made until the user taps the manual
+  /// "Check for updates" button or turns this on. Either way the
+  /// check only reads the latest release tag — nothing is ever
+  /// downloaded or installed automatically.
+  final bool autoCheckUpdates;
+
   PersistedSettings copyWith({
     ProviderSettings? provider,
     bool? sendScreenToModel,
@@ -78,6 +86,7 @@ class PersistedSettings {
     int? continuousIntervalSeconds,
     bool? privateMode,
     List<String>? excludedApps,
+    bool? autoCheckUpdates,
   }) => PersistedSettings(
     provider: provider ?? this.provider,
     sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
@@ -92,6 +101,7 @@ class PersistedSettings {
         continuousIntervalSeconds ?? this.continuousIntervalSeconds,
     privateMode: privateMode ?? this.privateMode,
     excludedApps: excludedApps ?? this.excludedApps,
+    autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
   );
 }
 
@@ -137,6 +147,7 @@ class SecureSettingsStore implements SettingsStore {
   static const _kContinuousInterval = 'continuous_interval_seconds';
   static const _kPrivateMode = 'private_mode';
   static const _kExcludedApps = 'excluded_apps';
+  static const _kAutoCheckUpdates = 'auto_check_updates';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -156,6 +167,7 @@ class SecureSettingsStore implements SettingsStore {
     ).toString(),
     _kPrivateMode: settings.privateMode.toString(),
     _kExcludedApps: ScreenPrivacy.encodeList(settings.excludedApps),
+    _kAutoCheckUpdates: settings.autoCheckUpdates.toString(),
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -187,6 +199,7 @@ class SecureSettingsStore implements SettingsStore {
           ),
       privateMode: values[_kPrivateMode] == 'true',
       excludedApps: ScreenPrivacy.decodeList(values[_kExcludedApps]),
+      autoCheckUpdates: values[_kAutoCheckUpdates] == 'true',
     );
   }
 

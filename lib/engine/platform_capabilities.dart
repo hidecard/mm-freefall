@@ -8,7 +8,7 @@ import '../models/action.dart';
 /// ones the test host is not.
 enum AppPlatform { android, ios, macos, windows, linux, other }
 
-/// What Mm Freefall can honestly do on one platform (v0.5.0).
+/// What Mm Freefall can honestly do on one platform (v0.7.0).
 ///
 /// This is the single source of truth the UI, voice input, screen
 /// capture and the executor consult, so no surface promises something
@@ -18,7 +18,7 @@ enum AppPlatform { android, ios, macos, windows, linux, other }
 /// |----------|-------|---------------|------------------|---------------|
 /// | Android  | native recognizer | on-device consent capture | accessibility service (incl. named-target click + typing) | system TextToSpeech |
 /// | macOS    | native recognizer | via Go brain | via Go brain | AVSpeechSynthesizer |
-/// | Windows  | not wired | via Go brain | via Go brain | not wired |
+/// | Windows  | records mic, transcribed by local whisper via Go brain | via Go brain | via Go brain | not wired |
 /// | Linux    | not wired | via Go brain (scrot) | via Go brain (xdotool) | espeak-ng / spd-say if installed |
 /// | iOS      | not wired | unavailable | guide-only: iOS cannot control other apps | not wired |
 /// | other    | not wired | unavailable | guide-only (safe default) | not wired |
@@ -30,6 +30,7 @@ class PlatformCapabilities {
   const PlatformCapabilities._({
     required this.platform,
     required this.voiceNativeWired,
+    required this.voiceViaBrainWhisper,
     required this.screenAttachSupported,
     required this.screenViaBrain,
     required this.executionSupported,
@@ -42,6 +43,7 @@ class PlatformCapabilities {
         AppPlatform.android => const PlatformCapabilities._(
           platform: AppPlatform.android,
           voiceNativeWired: true,
+          voiceViaBrainWhisper: false,
           screenAttachSupported: true,
           screenViaBrain: false,
           executionSupported: true,
@@ -51,15 +53,23 @@ class PlatformCapabilities {
         AppPlatform.macos => const PlatformCapabilities._(
           platform: AppPlatform.macos,
           voiceNativeWired: true,
+          voiceViaBrainWhisper: false,
           screenAttachSupported: true,
           screenViaBrain: true,
           executionSupported: true,
           guideOnly: false,
           ttsWired: true,
         ),
+        // Windows (v0.7.0): the runner records the microphone to a
+        // 16 kHz mono WAV (Win32 waveIn); Dart sends it to the local
+        // Go brain's POST /v1/transcribe, which forwards it only to
+        // a whisper server on this same machine. No partials: the
+        // final text fills the ask box and never auto-runs. If the
+        // brain or whisper is missing, Talk says so plainly.
         AppPlatform.windows => const PlatformCapabilities._(
           platform: AppPlatform.windows,
           voiceNativeWired: false,
+          voiceViaBrainWhisper: true,
           screenAttachSupported: true,
           screenViaBrain: true,
           executionSupported: true,
@@ -76,6 +86,7 @@ class PlatformCapabilities {
         AppPlatform.linux => const PlatformCapabilities._(
           platform: AppPlatform.linux,
           voiceNativeWired: false,
+          voiceViaBrainWhisper: false,
           screenAttachSupported: true,
           screenViaBrain: true,
           executionSupported: true,
@@ -90,6 +101,7 @@ class PlatformCapabilities {
         AppPlatform.ios => const PlatformCapabilities._(
           platform: AppPlatform.ios,
           voiceNativeWired: false,
+          voiceViaBrainWhisper: false,
           screenAttachSupported: false,
           screenViaBrain: false,
           executionSupported: false,
@@ -99,6 +111,7 @@ class PlatformCapabilities {
         AppPlatform.other => const PlatformCapabilities._(
           platform: AppPlatform.other,
           voiceNativeWired: false,
+          voiceViaBrainWhisper: false,
           screenAttachSupported: false,
           screenViaBrain: false,
           executionSupported: false,
@@ -123,8 +136,16 @@ class PlatformCapabilities {
   final AppPlatform platform;
 
   /// A native speech recognizer is wired on this platform (Android,
-  /// macOS). Elsewhere Talk explains plainly and the user types.
+  /// macOS), with partial results while speaking.
   final bool voiceNativeWired;
+
+  /// Voice is recorded natively and transcribed by a local whisper
+  /// server through the Go brain (Windows, v0.7.0). Final text only,
+  /// no partials; needs the brain + whisper running on this machine.
+  final bool voiceViaBrainWhisper;
+
+  /// Talk can really listen here, by either route.
+  bool get voiceSupported => voiceNativeWired || voiceViaBrainWhisper;
 
   /// "Attach screen" can really capture one frame here (on desktop
   /// through the brain; on Linux the brain uses scrot, and says
@@ -181,12 +202,18 @@ class PlatformCapabilities {
 
   /// Plain explanation shown when Talk is tapped with no recognizer.
   String voiceUnavailableMessage({required bool burmese}) => switch (platform) {
+    // Windows voice exists (v0.7.0) but needs the local brain +
+    // whisper; this is the plain requirement note for that route.
     AppPlatform.windows => _pick(
       burmese,
-      'Voice input is not available on Windows in this version — '
-          'type your request instead. Nothing was recorded.',
-      'ဒီဗားရှင်းမှာ Windows အတွက် အသံထည့်လို့ မရသေးပါ — '
-          'ရိုက်ပြီး ပြောပါ။ အသံကို မှတ်တမ်းမတင်ပါ။',
+      'Windows voice records the microphone and transcribes it with '
+          'a local whisper server through the Go brain '
+          '(127.0.0.1:8765). Start the brain and whisper first, or '
+          'type instead. Audio never leaves this machine.',
+      'Windows အသံက မိုက်ခရိုဖုန်းကို မှတ်တမ်းတင်ပြီး Go brain '
+          '(127.0.0.1:8765) ကနေ ဒီစက်ထဲက whisper server နဲ့ '
+          'စာသားပြောင်းပါတယ်။ Brain နဲ့ whisper ကို အရင် စပါ၊ '
+          'သို့မဟုတ် ရိုက်ပါ။ အသံက ဒီစက်က မထွက်ပါ။',
     ),
     AppPlatform.linux => _pick(
       burmese,
@@ -314,7 +341,7 @@ class PlatformCapabilities {
 
   /// A short platform-limit note for the home screen, or null when the
   /// platform has no limit worth a standing card (Android, macOS,
-  /// Windows — Windows voice already explains itself on Talk).
+  /// Windows — Windows voice explains its brain/whisper need on Talk).
   String? platformLimitNote({required bool burmese}) => switch (platform) {
     AppPlatform.linux => _pick(
       burmese,

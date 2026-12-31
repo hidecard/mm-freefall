@@ -6,7 +6,8 @@ import '../models/action.dart';
 /// → act per mode rules → log the result → listen again. It is NOT a
 /// realtime streaming API, and the UI labels it that way. Demo cannot
 /// run a live session (there is no model to talk to); on platforms
-/// without voice (Windows) live turns are typed.
+/// without voice (Linux, iOS) live turns are typed. On Windows a
+/// live turn records, then local whisper transcribes it (v0.7.0).
 enum LivePhase { idle, listening, waitingTyped, planning, acting, paused }
 
 /// One finished live turn, for the session log.
