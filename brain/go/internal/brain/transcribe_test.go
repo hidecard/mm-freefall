@@ -75,7 +75,7 @@ func TestTranscribeAgainstFakeWhisper(t *testing.T) {
 	defer whisper.Close()
 
 	srv := transcribeTestServer(t, whisper.URL+"/v1/audio/transcriptions")
-	audio := []byte("RIFF fake wav bytes")
+	audio := makeWAV(16000, 1, 16, 16000)
 	body := `{"audio_base64":"` + base64.StdEncoding.EncodeToString(audio) + `","format":"wav","language":"my"}`
 	status, resp := postJSON(t, srv.URL+"/v1/transcribe", body)
 	if status != http.StatusOK {
@@ -83,6 +83,12 @@ func TestTranscribeAgainstFakeWhisper(t *testing.T) {
 	}
 	if resp["text"] != "မင်္ဂလာပါ" || resp["language"] != "my" {
 		t.Errorf("transcribe response: %+v", resp)
+	}
+	// Phase 7: the accepted audio shape is reported back.
+	audioReport, _ := resp["audio"].(map[string]interface{})
+	if audioReport["sample_rate"] != float64(16000) || audioReport["channels"] != float64(1) ||
+		audioReport["duration_ms"] != float64(1000) || audioReport["whisper_ideal"] != true {
+		t.Errorf("audio report: %+v", resp["audio"])
 	}
 	if gotPath != "/v1/audio/transcriptions" || gotLanguage != "my" || gotModel == "" {
 		t.Errorf("whisper saw path=%q language=%q model=%q", gotPath, gotLanguage, gotModel)
@@ -97,7 +103,7 @@ func TestTranscribeAgainstFakeWhisper(t *testing.T) {
 
 func TestTranscribeRefusesNonLoopbackAndBadRequests(t *testing.T) {
 	srv := transcribeTestServer(t, "http://example.com:8178/v1/audio/transcriptions")
-	audio := base64.StdEncoding.EncodeToString([]byte("wav"))
+	audio := base64.StdEncoding.EncodeToString(makeWAV(16000, 1, 16, 1600))
 	status, resp := postJSON(t, srv.URL+"/v1/transcribe",
 		`{"audio_base64":"`+audio+`"}`)
 	if status != http.StatusInternalServerError {
@@ -144,7 +150,7 @@ func TestTranscribeUnreachableAndRedirect(t *testing.T) {
 	_ = listener.Close()
 
 	srv := transcribeTestServer(t, "http://"+addr+"/v1/audio/transcriptions")
-	audio := base64.StdEncoding.EncodeToString([]byte("wav"))
+	audio := base64.StdEncoding.EncodeToString(makeWAV(16000, 1, 16, 1600))
 	status, resp := postJSON(t, srv.URL+"/v1/transcribe",
 		`{"audio_base64":"`+audio+`","language":"en"}`)
 	if status != http.StatusBadGateway {

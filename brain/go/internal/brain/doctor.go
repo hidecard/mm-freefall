@@ -30,10 +30,15 @@ type DoctorReport struct {
 	// WhisperURL is the loopback transcription endpoint and
 	// WhisperReachable whether something is listening there (dial
 	// only, no audio sent). WhisperHint explains how to enable it.
-	WhisperURL       string   `json:"whisper_url"`
-	WhisperReachable bool     `json:"whisper_reachable"`
-	WhisperHint      string   `json:"whisper_hint"`
-	Hints            []string `json:"permission_hints"`
+	WhisperURL       string `json:"whisper_url"`
+	WhisperReachable bool   `json:"whisper_reachable"`
+	// WhisperStatus is listening | not_running | invalid_url
+	// (Phase 7): clearer than a bare bool, which could not tell
+	// "start whisper" apart from "fix the URL".
+	WhisperStatus         string   `json:"whisper_status"`
+	WhisperExpectedFormat string   `json:"whisper_expected_format"`
+	WhisperHint           string   `json:"whisper_hint"`
+	Hints                 []string `json:"permission_hints"`
 }
 
 // Doctor builds the report for a resolved config and executor.
@@ -52,26 +57,28 @@ func Doctor(cfg Config, executor Executor) DoctorReport {
 	if whisperURL == "" {
 		whisperURL = DefaultWhisperURL
 	}
-	whisperOK, whisperHint := whisperReachable(whisperURL)
+	whisperState, whisperOK, whisperHint := whisperStatus(whisperURL)
 	return DoctorReport{
-		Service:           "mm-freefall-brain",
-		Version:           Version,
-		Addr:              cfg.Addr,
-		Provider:          cfg.Provider,
-		Model:             cfg.Model,
-		BaseURL:           cfg.BaseURL,
-		KeyPresent:        cfg.APIKey != "",
-		KeyEnvNames:       names,
-		Executor:          platform,
-		LinuxExecutorTool: linuxExecutorTool,
-		LinuxScreenTool:   linuxScreenTool,
-		LinuxToolsHint:    linuxToolsHint,
-		ScreenCapture:     screenAvailable,
-		ScreenHint:        screenHint,
-		WhisperURL:        whisperURL,
-		WhisperReachable:  whisperOK,
-		WhisperHint:       whisperHint,
-		Hints:             PermissionHints(runtime.GOOS, cfg),
+		Service:               "mm-freefall-brain",
+		Version:               Version,
+		Addr:                  cfg.Addr,
+		Provider:              cfg.Provider,
+		Model:                 cfg.Model,
+		BaseURL:               cfg.BaseURL,
+		KeyPresent:            cfg.APIKey != "",
+		KeyEnvNames:           names,
+		Executor:              platform,
+		LinuxExecutorTool:     linuxExecutorTool,
+		LinuxScreenTool:       linuxScreenTool,
+		LinuxToolsHint:        linuxToolsHint,
+		ScreenCapture:         screenAvailable,
+		ScreenHint:            screenHint,
+		WhisperURL:            whisperURL,
+		WhisperReachable:      whisperOK,
+		WhisperStatus:         whisperState,
+		WhisperExpectedFormat: WhisperExpectedFormat,
+		WhisperHint:           whisperHint,
+		Hints:                 PermissionHints(runtime.GOOS, cfg),
 	}
 }
 

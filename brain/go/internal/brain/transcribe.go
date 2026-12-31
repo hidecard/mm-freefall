@@ -68,10 +68,13 @@ type TranscribeRequest struct {
 	Language    string `json:"language,omitempty"` // "my", "en", or "auto" (default)
 }
 
-// TranscribeResponse is the local whisper server's answer.
+// TranscribeResponse is the local whisper server's answer, plus
+// the validated shape of the audio that was sent (Phase 7): the
+// sample rate and friends are reported, never silently assumed.
 type TranscribeResponse struct {
-	Text     string `json:"text"`
-	Language string `json:"language"`
+	Text     string   `json:"text"`
+	Language string   `json:"language"`
+	Audio    *WAVInfo `json:"audio,omitempty"`
 }
 
 // transcribeError carries the HTTP status the handler should answer
@@ -146,6 +149,14 @@ func transcribe(ctx context.Context, whisperURL string, req TranscribeRequest) (
 		return TranscribeResponse{}, &transcribeError{http.StatusRequestEntityTooLarge,
 			fmt.Sprintf("audio is too large: one transcription is capped at %d MB", MaxAudioBytes>>20)}
 	}
+	// Validate the WAV header before forwarding anything: bad audio
+	// gets a plain 400 here instead of an opaque whisper failure,
+	// and the accepted shape (sample rate, channels, duration,
+	// warnings) is reported back in the response.
+	wavInfo, err := ParseWAV(audio)
+	if err != nil {
+		return TranscribeResponse{}, &transcribeError{http.StatusBadRequest, err.Error()}
+	}
 	if err := ValidateWhisperURL(whisperURL); err != nil {
 		return TranscribeResponse{}, &transcribeError{http.StatusInternalServerError, err.Error()}
 	}
@@ -213,15 +224,31 @@ func transcribe(ctx context.Context, whisperURL string, req TranscribeRequest) (
 	if lang == "" {
 		lang = language
 	}
-	return TranscribeResponse{Text: strings.TrimSpace(decoded.Text), Language: lang}, nil
+	return TranscribeResponse{Text: strings.TrimSpace(decoded.Text), Language: lang, Audio: &wavInfo}, nil
 }
 
-// whisperReachable reports whether something is listening at the
+// Whisper status values reported by doctor. "listening" means only
+// that something accepted a TCP dial on loopback — doctor sends no
+// request and no audio, so it cannot prove the listener really is
+// whisper; the hint says exactly that.
+const (
+	WhisperStatusListening  = "listening"
+	WhisperStatusNotRunning = "not_running"
+	WhisperStatusInvalidURL = "invalid_url"
+	// WhisperExpectedFormat is the audio shape /v1/transcribe
+	// prefers; other sane WAV shapes are accepted with warnings
+	// and their sample rate is reported in the response.
+	WhisperExpectedFormat = "wav, 16 kHz mono 16-bit PCM preferred (8-48 kHz mono/stereo accepted, sample rate reported)"
+)
+
+// whisperStatus reports whether something is listening at the
 // whisper URL's host:port. It only dials — no audio, no request —
 // with a short timeout, and refuses to dial non-loopback hosts.
-func whisperReachable(whisperURL string) (bool, string) {
+func whisperStatus(whisperURL string) (status string, reachable bool, hint string) {
 	if err := ValidateWhisperURL(whisperURL); err != nil {
-		return false, err.Error()
+		return WhisperStatusInvalidURL, false, fmt.Sprintf(
+			"Whisper local is NOT usable: %s Fix %s to a loopback address (for example %s); audio is never sent anywhere else as a fallback.",
+			err.Error(), WhisperURLEnv, DefaultWhisperURL)
 	}
 	u, _ := url.Parse(whisperURL)
 	host := u.Hostname()
@@ -231,8 +258,12 @@ func whisperReachable(whisperURL string) (bool, string) {
 	}
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 300*time.Millisecond)
 	if err != nil {
-		return false, fmt.Sprintf("No local whisper server answered at %s. To enable POST /v1/transcribe, %s.", whisperURL, whisperStartHint)
+		return WhisperStatusNotRunning, false, fmt.Sprintf(
+			"Whisper local is not running at %s, so POST /v1/transcribe will answer 502 until you start one: %s. Expected audio: %s. (Doctor only tried to dial; no audio was sent.)",
+			whisperURL, whisperStartHint, WhisperExpectedFormat)
 	}
 	_ = conn.Close()
-	return true, fmt.Sprintf("Local whisper server is listening at %s; POST /v1/transcribe forwards audio there only.", whisperURL)
+	return WhisperStatusListening, true, fmt.Sprintf(
+		"Something is listening at %s (doctor only dialled — no request, no audio — so this does not prove it is whisper). POST /v1/transcribe forwards audio there only. Expected audio: %s.",
+		whisperURL, WhisperExpectedFormat)
 }
