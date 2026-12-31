@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -520,9 +521,12 @@ func verifyRegistryEntry(dir string, entry RegistryEntry) error {
 	if len([]rune(entry.DescriptionEN)) > 300 || len([]rune(entry.DescriptionMM)) > 300 {
 		return fmt.Errorf("registry entry %q: descriptions are capped at 300 characters", entry.Name)
 	}
-	clean := filepath.Clean(entry.File)
-	if filepath.IsAbs(entry.File) || clean != entry.File ||
-		!strings.HasPrefix(clean, "packs"+string(filepath.Separator)) ||
+	// Index paths are always forward-slash (packs/<name>.txt) on every
+	// OS; validate in slash form, then convert for the filesystem.
+	clean := path.Clean(entry.File)
+	if path.IsAbs(entry.File) || clean != entry.File ||
+		!strings.HasPrefix(clean, "packs/") ||
+		strings.Contains(strings.TrimPrefix(clean, "packs/"), "/") ||
 		!strings.HasSuffix(clean, ".txt") {
 		return fmt.Errorf("registry entry %q: file must be a plain packs/<name>.txt path inside the registry", entry.Name)
 	}
@@ -532,7 +536,7 @@ func verifyRegistryEntry(dir string, entry RegistryEntry) error {
 	if _, err := hex.DecodeString(entry.SHA256); err != nil {
 		return fmt.Errorf("registry entry %q: sha256 is not hex", entry.Name)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, clean))
+	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(clean)))
 	if err != nil {
 		return fmt.Errorf("registry entry %q: %w", entry.Name, err)
 	}
