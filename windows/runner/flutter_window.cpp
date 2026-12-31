@@ -1,6 +1,9 @@
 #include "flutter_window.h"
 
+#include <cstdint>
 #include <optional>
+
+#include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -25,6 +28,59 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  // Windows voice channel (v0.7.0). Same channel name as the
+  // Android/macOS recognizers, different contract: start begins a
+  // waveIn recording, stop returns {path, bytes, sampleRate,
+  // channels, truncated} for a temp WAV Dart transcribes through
+  // the local brain + whisper, cancel discards it.
+  voice_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "mm_freefall/voice",
+          &flutter::StandardMethodCodec::GetInstance());
+  voice_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const std::string& method = call.method_name();
+        if (method == "isAvailable") {
+          result->Success(flutter::EncodableValue(
+              voice_recorder_.IsAvailable()));
+        } else if (method == "start") {
+          VoiceRecorder::Result started = voice_recorder_.Start();
+          if (started.ok) {
+            result->Success();
+          } else {
+            result->Error(started.code, started.message);
+          }
+        } else if (method == "stop") {
+          VoiceRecorder::Result stopped = voice_recorder_.StopToFile();
+          if (stopped.ok) {
+            result->Success(flutter::EncodableValue(
+                flutter::EncodableMap{
+                    {flutter::EncodableValue("path"),
+                     flutter::EncodableValue(stopped.path)},
+                    {flutter::EncodableValue("bytes"),
+                     flutter::EncodableValue(
+                         static_cast<int64_t>(stopped.bytes))},
+                    {flutter::EncodableValue("sampleRate"),
+                     flutter::EncodableValue(VoiceRecorder::kSampleRate)},
+                    {flutter::EncodableValue("channels"),
+                     flutter::EncodableValue(VoiceRecorder::kChannels)},
+                    {flutter::EncodableValue("truncated"),
+                     flutter::EncodableValue(stopped.truncated)},
+                }));
+          } else {
+            result->Error(stopped.code, stopped.message);
+          }
+        } else if (method == "cancel") {
+          voice_recorder_.Cancel();
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
+
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +96,9 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  // Discard any in-flight recording before the engine goes away.
+  voice_recorder_.Cancel();
+  voice_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

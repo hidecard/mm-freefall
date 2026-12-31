@@ -2,10 +2,13 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
 
+#include "voice_recorder.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -28,6 +31,13 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Windows voice (v0.7.0): waveIn microphone recorder behind the
+  // mm_freefall/voice MethodChannel. Dart sends the recorded WAV to
+  // the local Go brain's /v1/transcribe (local whisper only).
+  VoiceRecorder voice_recorder_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      voice_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
