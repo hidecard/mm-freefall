@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mm Freefall — Talk, it clicks | ပြောလိုက်၊ သူ နှိပ်ပေးမယ်</title>
+<meta name="description" content="Mm Freefall v0.7.0: a voice + screen agent for macOS, Windows, Android and Linux that works with any model — or no model at all. English and Burmese.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b7a5c'/%3E%3Cpath d='M12 5a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0V8a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v3' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/app.js" defer></script>
+</head>
+<body>
+
+<!-- Inline SVG icon sprite (no emoji icons) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 2.5V11c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V5.5z"/><path d="M9 11.5l2.2 2.2L15.5 9.5"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5L4.5 13.5H11L9.5 21.5l8.5-11H12z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.8h3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol>
+  <symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2.5V8M15 2.5V8M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.5v2.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="4.2" cy="6" r="1.1"/><circle cx="4.2" cy="12" r="1.1"/><circle cx="4.2" cy="18" r="1.1"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v10.5H9l-5 4z"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-2.8 17.5c.45.08.6-.2.6-.43v-1.5c-2.5.55-3-1.2-3-1.2-.42-1.05-1-1.33-1-1.33-.85-.57.06-.56.06-.56.93.06 1.42.96 1.42.96.83 1.42 2.18 1 2.7.78.09-.6.33-1.01.6-1.25-2.07-.23-4.25-1.03-4.25-4.6 0-1.02.37-1.85.96-2.5-.1-.23-.42-1.18.09-2.47 0 0 .79-.25 2.57.96a8.9 8.9 0 0 1 4.68 0c1.78-1.21 2.57-.96 2.57-.96.51 1.29.19 2.24.09 2.47.6.65.96 1.48.96 2.5 0 3.58-2.18 4.37-4.26 4.6.34.29.63.85.63 1.73v2.56c0 .24.16.52.62.43A9 9 0 0 0 12 3z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7L4 12l4.5 5M15.5 7L20 12l-4.5 5"/></symbol>
+</svg>
+
+<header class="site">
+  <div class="nav">
+    <a class="brand" href="#top"><span class="mark"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></span>Mm Freefall</a>
+    <nav aria-label="Sections">
+      <a href="#modes"><span data-lang="en">Modes</span><span data-lang="mm" hidden>Modes</span></a>
+      <a href="#features"><span data-lang="en">Features</span><span data-lang="mm" hidden>ပါဝင်တာ</span></a>
+      <a href="#platforms"><span data-lang="en">Platforms</span><span data-lang="mm" hidden>Platforms</span></a>
+      <a href="#install"><span data-lang="en">Install</span><span data-lang="mm" hidden>ထည့်သွင်းရန်</span></a>
+      <a href="#packs">Packs</a>
+      <a href="#mcp">MCP</a>
+      <a href="#privacy"><span data-lang="en">Privacy</span><span data-lang="mm" hidden>ကိုယ်ရေးကိုယ်တာ</span></a>
+      <a href="#limits"><span data-lang="en">Limits</span><span data-lang="mm" hidden>ကန့်သတ်ချက်</span></a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language / ဘာသာ">
+      <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+      <button type="button" data-set-lang="mm" aria-pressed="false">မြန်မာ</button>
+    </div>
+  </div>
+</header>
+
+<main id="top" class="wrap">
+
+  <!-- ======================= ENGLISH ======================= -->
+  <div data-lang="en">
+    <div class="hero">
+      <span class="badge">v0.7.0 · MIT · free &amp; open source</span>
+      <h1>Mm Freefall</h1>
+      <p class="tag">Talk, it clicks.</p>
+      <p class="lead">A voice + screen agent for <b>macOS, Windows, Android and Linux</b> that works
+        with any model — or no model at all. It starts in Dry-run: nothing is clicked,
+        nothing is sent, until you say so.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download v0.7.0</a>
+        <a class="btn ghost" href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+        <a class="btn ghost" href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
+      </div>
+      <ul class="chips">
+        <li>Flutter app</li><li>Go brain</li><li>Rust core</li><li>Zepa packs</li>
+        <li>English + Burmese</li><li>Offline demo</li><li>Safety gate always</li>
+      </ul>
+    </div>
+
+    <section data-sec="modes">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Modes</h2>
+      <p class="sub">You choose how much it may do. Risky steps ask first in every acting mode,
+        Stop is always on screen, and Esc stops on desktop.</p>
+      <div class="grid">
+        <div class="card mode"><span class="k">Default</span><h3>Dry-run</h3><p>Plans and shows every step. Clicks nothing, sends nothing.</p></div>
+        <div class="card mode"><span class="k">Explain</span><h3>Guide</h3><p>Explains and points in the companion preview. Never acts. The only mode on iOS.</p></div>
+        <div class="card mode"><span class="k">Act</span><h3>Background</h3><p>Acts through the executor after consent; risky steps still confirm.</p></div>
+        <div class="card mode"><span class="k">Act, watched</span><h3>Drive</h3><p>Acts step by step in front of you, Stop always available.</p></div>
+      </div>
+    </section>
+
+    <section data-sec="features">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Features in v0.7.0</h2>
+      <p class="sub">One grammar, one safety gate, the same rules in Dart, Go, Rust and Zepa.</p>
+      <div class="grid">
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Instant commands, no model</h3>
+          <p>Scroll, next tab, zoom, press keys, click, type, open app, again, back/home/recents —
+            in English <b>and Burmese</b>. No model, no key, no network.</p>
+          <ul class="cmds"><li><code>scroll down</code></li><li><code>အောက်ဆင်း</code></li><li><code>open Calculator</code></li><li><code>press ctrl+t</code></li><li><code>နောက်ပြန်</code></li><li><code>again</code></li></ul></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Offline Demo planner</h3>
+          <p>A request becomes a visible step plan, clearly labelled Demo. No key, no network —
+            tap <b>See it work</b> on first open.</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Any model</h3>
+          <p>OpenAI-compatible endpoint (OpenAI, OpenRouter, LM Studio, vLLM…) or local
+            <b>Ollama</b>. One command per line; unknown lines are reported, never guessed.</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Safety gate always</h3>
+          <p>Send / delete / pay / submit pause for your confirmation; <b>password entry is always
+            refused</b>; out-of-bounds clicks are refused. Implemented and tested in Dart, Go and Rust.</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>Voice input</h3>
+          <p>Push-to-talk on Android and macOS, Burmese my-MM + English, partials live. Final text
+            fills the field for your review — it never auto-runs. Windows: typing, or whisper-local via the brain.</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Screen attach &amp; Live</h3>
+          <p>One-shot capture with consent + thumbnail preview; sent to a vision model only when you
+            attached it <b>and</b> the send-screen toggle is ON (default OFF). Live mode adds an opt-in
+            voice + screen session with change-gated frames, private mode and per-app exclusion (v0.6).</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Step log, replay, bench</h3>
+          <p>Every step with timestamp and status: planned / confirmed / executed / refused / failed,
+            plus a per-step plan/decide/execute timing table with copy export.</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Secure keys &amp; notes</h3>
+          <p>Provider settings + API key in OS secure storage, with a clear-key button. Per-app notes
+            guide the planner but can never disable confirmations. Optional spoken results (TTS, v0.5).</p></div>
+      </div>
+    </section>
+
+    <section data-sec="platforms">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg>Platforms</h2>
+      <p class="sub">Acting needs exactly one OS permission per platform, granted by you.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Platform</th><th>App</th><th>How it acts</th><th>Voice</th></tr></thead>
+        <tbody>
+          <tr><td>Android</td><td>APK</td><td>In-app AccessibilityService you enable yourself: tap, swipe, scroll, back/home/recents, click by name + type (password refused)</td><td>Native recognizer, my-MM + English</td></tr>
+          <tr><td>macOS</td><td>App in release zip</td><td>Go brain via System Events — grant Accessibility to the app/terminal running the brain</td><td>Native recognizer, my-MM + English</td></tr>
+          <tr><td>Windows</td><td>Zip, run the exe</td><td>Go brain via user32 + SendKeys; elevated windows may refuse synthetic input, reported plainly</td><td>Typing, or whisper-local via the brain</td></tr>
+          <tr><td>Linux</td><td>From source / brain</td><td>Executes via the Go brain with xdotool/scrot (v0.5)</td><td>Typing / whisper-local</td></tr>
+          <tr><td>iOS</td><td>Guide-only</td><td>iOS cannot control other apps, so Guide/Dry-run only — stated plainly in the app</td><td>—</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section data-sec="install">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Install &amp; quickstart</h2>
+      <ol class="steps">
+        <li><b>Download</b> from <a href="https://github.com/hidecard/mm-freefall/releases">Releases</a>:
+          <code>mm-freefall-android.apk</code>, <code>mm-freefall-windows.zip</code> or
+          <code>mm-freefall-macos.zip</code>. Verify against <code>SHA256SUMS</code>.</li>
+        <li><b>Open the app.</b> It starts in Dry-run. Tap <b>See it work</b> for an offline demo plan.</li>
+        <li><b>Try an instant command</b> — <code>scroll down</code>, <code>အောက်ဆင်း</code>,
+          <code>type hello</code> — no model, key or network needed.</li>
+        <li><b>Want it to act?</b> Pick Background or Drive, read the consent dialog, grant the one
+          OS permission for your platform. Risky steps still ask first.</li>
+        <li><b>Want a model?</b> Settings → OpenAI-compatible or Ollama local, set base URL + model + key.</li>
+      </ol>
+      <div class="note"><p><b>First-open warnings are expected</b> (unsigned builds): Android — allow
+        unknown sources; Windows SmartScreen — More info → Run anyway; macOS — right-click → Open.</p></div>
+      <h3>Build from source</h3>
+      <p class="sub">Needs Flutter 3.35.7, Go 1.22, Rust stable.</p>
+      <pre><code>flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+flutter build apk --release        # Android
+flutter build windows --release    # Windows (on Windows)
+flutter build macos --release      # macOS (on macOS)
+
+cd brain/go &amp;&amp; go run ./cmd/mm-freefall-brain doctor   # what is missing, in plain words
+cd core/rust &amp;&amp; cargo test                              # the shared rules, tested</code></pre>
+    </section>
+
+    <section data-sec="packs">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-package"/></svg>Packs &amp; registry</h2>
+      <p class="sub">Readable, editable rule packs. A pack is data, never code — it cannot run anything
+        by itself, and every action it suggests still passes the same safety gate.</p>
+      <div class="grid">
+        <div class="card"><h3>Zepa packs (<code>.zp</code>)</h3>
+          <p>Instant commands, safety policy, voice/screen, live notes, platform/TTS and stream-privacy
+            rules, mirroring the enforced Rust core with self-checks.</p>
+          <pre><code>zepa run zepa/instant-commands.zp
+zepa run zepa/safety-policy.zp</code></pre></div>
+        <div class="card"><h3>Community registry</h3>
+          <ul>
+            <li><code>browser-basics</code> — browser phrases EN + MM</li>
+            <li><code>media-controls</code> — video-player phrases EN + MM</li>
+            <li><code>office-notes</code> — per-app guidance for office apps</li>
+          </ul>
+          <p style="margin-top:10px">SHA-256 index, validate CLI, custom pack import.
+            Instant packs carry low-risk actions only; no pack can disable confirmations
+            or consent, and secrets in packs are rejected.</p></div>
+      </div>
+    </section>
+
+    <section data-sec="mcp">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg>MCP server</h2>
+      <p class="sub">Other agents can plan, decide, execute and capture through the same single
+        safety gate — the MCP face has no weaker gate.</p>
+      <pre><code># Run as an MCP tool server on stdio (for an MCP client):
+mm-freefall-brain mcp
+
+# Typical client config (adjust the path):
+{
+  "mcpServers": {
+    "mm-freefall": {
+      "command": "/path/to/mm-freefall-brain",
+      "args": ["mcp", "--provider", "ollama", "--model", "llama3.1"]
+    }
+  }
+}</code></pre>
+      <p class="sub">With no provider flags it plans with the offline demo. Keys come from environment
+        variables only and are never logged or returned. The Go brain also serves HTTP on
+        <code>127.0.0.1:8765</code> (health, doctor, plan, decide, execute, screen, transcribe) — localhost only.</p>
+    </section>
+
+    <section data-sec="privacy">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Privacy</h2>
+      <p class="sub">Demo, instant commands and Dry-run send <b>nothing</b> anywhere. With a hosted model,
+        your request text goes to the provider <b>you</b> chose, and the app says so before the first send.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Situation</th><th>What is sent</th><th>To whom</th></tr></thead>
+        <tbody>
+          <tr><td>Instant commands / Demo</td><td>Nothing</td><td>—</td></tr>
+          <tr><td>Dry-run / Guide with a model</td><td>Your request text</td><td>Your chosen provider</td></tr>
+          <tr><td>Background / Drive with a model</td><td>Your request text; actions execute locally</td><td>Your chosen provider (text only)</td></tr>
+          <tr><td>Ollama (local)</td><td>Your request text</td><td>Your own machine (127.0.0.1)</td></tr>
+          <tr><td>Voice (Android/macOS)</td><td>Audio to the OS speech service you enabled</td><td>Your device OS speech service</td></tr>
+          <tr><td>Screen attach</td><td>One frame, only when attached and send-screen is ON</td><td>Your chosen provider</td></tr>
+        </tbody>
+      </table></div>
+      <p class="sub" style="margin-top:14px">API keys live in OS secure storage (app) or environment
+        variables (brain), never logged. Step logs stay on your device. No account, no analytics,
+        no tracking. Full table: <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PRIVACY.md">docs/PRIVACY.md</a>.</p>
+    </section>
+
+    <section data-sec="limits">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Honest limits (v0.7.0)</h2>
+      <div class="grid">
+        <div class="card"><h3>Voice</h3><p>Android + macOS native recognizers (Burmese availability depends on the device/OS speech service); Windows has no native recognizer wired yet — typing, or whisper-local via the brain.</p></div>
+        <div class="card"><h3>Screen</h3><p>Attach is one-shot; continuous change-gated frames run inside Live sessions. Vision coordinates are rescaled frame→display when dimensions are known, never guessed.</p></div>
+        <div class="card"><h3>Builds</h3><p>Unsigned; macOS/Windows executors are CI-built and cross-compiled, real-machine verification is in progress. Android named-target finding and typing shipped in v0.5.0; real-device verification is still owed.</p></div>
+        <div class="card"><h3>iOS</h3><p>Guide/Dry-run only — iOS cannot control other apps. That limit is stated plainly, not worked around.</p></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ======================= မြန်မာ ======================= -->
+  <div data-lang="mm" hidden>
+    <div class="hero">
+      <span class="badge">v0.7.0 · MIT · အခမဲ့ open source</span>
+      <h1>Mm Freefall</h1>
+      <p class="tag">ပြောလိုက်၊ သူ နှိပ်ပေးမယ်။</p>
+      <p class="lead"><b>macOS, Windows, Android, Linux</b> အတွက် voice + screen agent —
+        model ကြိုက်တာနဲ့ သုံးလို့ရတယ်၊ model မရှိလည်း ရတယ်။
+        Dry-run နဲ့ စတယ် — ကိုယ်မပြောမချင်း ဘာမှ မနှိပ်ဘူး၊ ဘာမှ မပို့ဘူး။</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>v0.7.0 Download</a>
+        <a class="btn ghost" href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+        <a class="btn ghost" href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
+      </div>
+      <ul class="chips">
+        <li>Flutter app</li><li>Go brain</li><li>Rust core</li><li>Zepa packs</li>
+        <li>မြန်မာ + English</li><li>Offline demo</li><li>Safety gate အမြဲ</li>
+      </ul>
+    </div>
+
+    <section data-sec="modes">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Modes</h2>
+      <p class="sub">ဘယ်လောက် လုပ်ခွင့်ပေးမလဲ ကိုယ်တိုင် ရွေးပါ။ အန္တရာယ်ရှိတဲ့ step တွေက
+        အမြဲ အရင်မေးတယ်၊ Stop ခလုတ် အမြဲရှိတယ်၊ desktop မှာ Esc နှိပ်ရင် ရပ်တယ်။</p>
+      <div class="grid">
+        <div class="card mode"><span class="k">Default</span><h3>Dry-run</h3><p>Step တွေ plan ဆွဲပြီး ပြတယ်။ ဘာမှ မနှိပ်ဘူး၊ ဘာမှ မပို့ဘူး။</p></div>
+        <div class="card mode"><span class="k">ရှင်းပြ</span><h3>Guide</h3><p>ရှင်းပြပြီး companion preview မှာ ထောက်ပြတယ်။ မလုပ်ဘူး။ iOS မှာ ဒီ mode ပဲ ရတယ်။</p></div>
+        <div class="card mode"><span class="k">လုပ်</span><h3>Background</h3><p>Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။</p></div>
+        <div class="card mode"><span class="k">ရှေ့မှာ လုပ်</span><h3>Drive</h3><p>ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။</p></div>
+      </div>
+    </section>
+
+    <section data-sec="features">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>v0.7.0 မှာ ပါတာ</h2>
+      <p class="sub">Grammar တစ်ခု၊ safety gate တစ်ခု — Dart, Go, Rust, Zepa အားလုံးမှာ စည်းမျဉ်း အတူတူပဲ။</p>
+      <div class="grid">
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Instant commands — model မလို</h3>
+          <p>Scroll, tab ပြောင်း, zoom, key နှိပ်, click, စာရိုက်, app ဖွင့်, ထပ်လုပ်, back/home/recents —
+            English <b>နဲ့ မြန်မာ</b> နှစ်ဘာသာလုံး။ Model မလို၊ key မလို၊ network မလို။</p>
+          <ul class="cmds"><li><code>အောက်ဆင်း</code></li><li><code>အပေါ်တက်</code></li><li><code>နောက်ပြန်</code></li><li><code>Chrome ဖွင့်</code></li><li><code>scroll down</code></li><li><code>press ctrl+t</code></li></ul></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Offline Demo planner</h3>
+          <p>Request ကို step plan အဖြစ် မြင်ရတယ်၊ Demo လို့ ရှင်းရှင်း ရေးထားတယ်။
+            Key မလို၊ network မလို — <b>See it work</b> နှိပ်ပြီး ကြည့်ပါ။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Model ကြိုက်တာ</h3>
+          <p>OpenAI-compatible (OpenAI, OpenRouter, LM Studio, vLLM…) ဒါမှမဟုတ်
+            <b>Ollama</b> local။ တစ်ကြောင်းမှာ command တစ်ခု၊ မသိတဲ့ကြောင်းကို ခန့်မှန်းမလုပ်ဘဲ အစီရင်ခံတယ်။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Safety gate အမြဲ</h3>
+          <p>ပို့ / ဖျက် / ငွေပေး / submit ဆို အရင်မေးတယ်၊ <b>password ရိုက်တာကို အမြဲ ငြင်းတယ်</b>၊
+            screen ပြင်ပ click ကိုလည်း ငြင်းတယ်။ Dart, Go, Rust သုံးခုလုံးမှာ test ပါပြီး။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>Voice input</h3>
+          <p>Android / macOS push-to-talk၊ မြန်မာ my-MM + English၊ ပြောနေတုန်း စာပေါ်တယ်။
+            ပြောပြီးတာ field ထဲ ဝင်တယ်၊ ကိုယ်စစ်ပြီးမှ Run နှိပ်ရတယ် (auto မလုပ်ဘူး)။
+            Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Screen attach နဲ့ Live</h3>
+          <p>Consent + preview နဲ့ တစ်ပုံဖမ်းပြီး toggle ON မှ model ဆီ ပို့တယ် (default OFF)။
+            Live mode မှာ voice + screen session၊ change-gated frame၊ private mode၊
+            app အလိုက် ဖယ်ထားတာ (v0.6) ပါတယ်။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Step log, replay, bench</h3>
+          <p>Step တိုင်းမှာ အချိန်နဲ့ အခြေအနေ — planned / confirmed / executed / refused / failed —
+            နဲ့ plan/decide/execute ကြာချိန် table၊ copy export ပါတယ်။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Key လုံခြုံစွာ သိမ်း + notes</h3>
+          <p>API key က OS secure storage ထဲမှာ၊ clear-key ခလုတ် ပါတယ်။ App note က planner ကို
+            လမ်းညွှန်ပေမယ့် confirm ကို ပိတ်လို့ မရဘူး။ ရလဒ်ကို အသံထွက် ဖတ်ပြတာလည်း ရတယ် (TTS, v0.5)။</p></div>
+      </div>
+    </section>
+
+    <section data-sec="platforms">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg>Platforms</h2>
+      <p class="sub">တကယ် လုပ်ဖို့ platform တစ်ခုချင်းမှာ OS permission တစ်ခုပဲ လိုတယ်၊ ကိုယ်တိုင် ပေးရတယ်။</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Platform</th><th>App</th><th>ဘယ်လို လုပ်သလဲ</th><th>Voice</th></tr></thead>
+        <tbody>
+          <tr><td>Android</td><td>APK</td><td>ကိုယ်တိုင် ဖွင့်ပေးရတဲ့ AccessibilityService — tap, swipe, scroll, back/home/recents, နာမည်နဲ့ နှိပ် + စာရိုက် (password ငြင်း)</td><td>Native recognizer, my-MM + English</td></tr>
+          <tr><td>macOS</td><td>Release zip ထဲက app</td><td>Go brain က System Events နဲ့ — brain run တဲ့ app/terminal ကို Accessibility ပေးပါ</td><td>Native recognizer, my-MM + English</td></tr>
+          <tr><td>Windows</td><td>Zip, exe run</td><td>Go brain က user32 + SendKeys နဲ့၊ admin window တွေက ငြင်းရင် ရှင်းရှင်း အစီရင်ခံတယ်</td><td>စာရိုက် ဒါမှမဟုတ် whisper-local</td></tr>
+          <tr><td>Linux</td><td>Source / brain</td><td>Go brain က xdotool/scrot နဲ့ လုပ်တယ် (v0.5)</td><td>စာရိုက် / whisper-local</td></tr>
+          <tr><td>iOS</td><td>Guide-only</td><td>iOS က တခြား app ကို ထိန်းလို့ မရလို့ Guide/Dry-run ပဲ — app ထဲမှာ ရှင်းရှင်း ရေးထားတယ်</td><td>—</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section data-sec="install">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>ထည့်သွင်းပြီး အမြန် စသုံးရန်</h2>
+      <ol class="steps">
+        <li><a href="https://github.com/hidecard/mm-freefall/releases">Releases</a> ကနေ <b>download</b> လုပ်ပါ —
+          <code>mm-freefall-android.apk</code> / <code>mm-freefall-windows.zip</code> /
+          <code>mm-freefall-macos.zip</code>။ <code>SHA256SUMS</code> နဲ့ စစ်ပါ။</li>
+        <li><b>App ဖွင့်ပါ။</b> Dry-run နဲ့ စတယ်။ <b>See it work</b> နှိပ်ပြီး offline demo ကြည့်ပါ။</li>
+        <li><b>Instant command စမ်းပါ</b> — <code>အောက်ဆင်း</code>, <code>scroll down</code>,
+          <code>type hello</code> — model/key/network မလိုဘူး။</li>
+        <li><b>တကယ် လုပ်စေချင်ရင်</b> Background ဒါမှမဟုတ် Drive ရွေးပါ၊ consent dialog ဖတ်ပါ၊
+          platform permission တစ်ခု ပေးပါ။ Risky step တွေ အရင်မေးတုန်းပဲ။</li>
+        <li><b>Model သုံးချင်ရင်</b> Settings မှာ OpenAI-compatible ဒါမှမဟုတ် Ollama local ရွေး၊
+          base URL + model + key ထည့်ပါ။</li>
+      </ol>
+      <div class="note"><p><b>ပထမအကြိမ် warning ပေါ်တာ ပုံမှန်ပါ</b> (build တွေ unsigned) —
+        Android: unknown sources ခွင့်ပြု၊ Windows: More info → Run anyway၊ macOS: right-click → Open။</p></div>
+      <h3>Source ကနေ build လုပ်ရန်</h3>
+      <p class="sub">Flutter 3.35.7, Go 1.22, Rust stable လိုတယ်။</p>
+      <pre><code>flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+flutter build apk --release        # Android
+flutter build windows --release    # Windows (on Windows)
+flutter build macos --release      # macOS (on macOS)
+
+cd brain/go &amp;&amp; go run ./cmd/mm-freefall-brain doctor
+cd core/rust &amp;&amp; cargo test</code></pre>
+    </section>
+
+    <section data-sec="packs">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-package"/></svg>Packs နဲ့ registry</h2>
+      <p class="sub">ဖတ်လို့ရ၊ ပြင်လို့ရတဲ့ rule pack တွေ။ Pack ဆိုတာ data သာဖြစ်ပြီး code မဟုတ်ဘူး —
+        သူ့ဘာသာ ဘာမှ မလုပ်နိုင်ဘူး၊ အကြံပြုတဲ့ action တိုင်း safety gate ဖြတ်ရတယ်။</p>
+      <div class="grid">
+        <div class="card"><h3>Zepa packs (<code>.zp</code>)</h3>
+          <p>Instant commands, safety policy, voice/screen, live notes, platform/TTS,
+            stream-privacy စည်းမျဉ်းတွေ — Rust core နဲ့ ကိုက်အောင် self-check ပါပြီး။</p>
+          <pre><code>zepa run zepa/instant-commands.zp
+zepa run zepa/safety-policy.zp</code></pre></div>
+        <div class="card"><h3>Community registry</h3>
+          <ul>
+            <li><code>browser-basics</code> — browser စကားစု EN + MM</li>
+            <li><code>media-controls</code> — video-player စကားစု EN + MM</li>
+            <li><code>office-notes</code> — office app များအတွက် လမ်းညွှန်</li>
+          </ul>
+          <p style="margin-top:10px">SHA-256 index, validate CLI, ကိုယ်ပိုင် pack import ရတယ်။
+            Instant pack မှာ low-risk action ပဲ ပါလို့ရတယ်၊ pack တစ်ခုမှ confirm/consent ကို
+            ပိတ်လို့ မရဘူး၊ လျှို့ဝှက်ချက် ပါရင် လက်မခံဘူး။</p></div>
+      </div>
+    </section>
+
+    <section data-sec="mcp">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg>MCP server</h2>
+      <p class="sub">တခြား agent တွေက plan, decide, execute, capture ကို safety gate တစ်ခုတည်း
+        ဖြတ်ပြီး သုံးလို့ရတယ် — MCP ဘက်က gate ပိုပျော့တာ မရှိဘူး။</p>
+      <pre><code># MCP client အတွက် stdio server အဖြစ် run:
+mm-freefall-brain mcp
+
+# Client config နမူနာ (path ပြင်ပါ):
+{
+  "mcpServers": {
+    "mm-freefall": {
+      "command": "/path/to/mm-freefall-brain",
+      "args": ["mcp", "--provider", "ollama", "--model", "llama3.1"]
+    }
+  }
+}</code></pre>
+      <p class="sub">Provider flag မပါရင် offline demo နဲ့ plan ဆွဲတယ်။ Key က environment
+        variable ကနေပဲ ယူတယ်၊ log ထဲ မပါဘူး၊ ပြန်လည်း မပေးဘူး။ Go brain က HTTP ကို
+        <code>127.0.0.1:8765</code> မှာလည်း ပေးတယ် — localhost ပဲ။</p>
+    </section>
+
+    <section data-sec="privacy">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>ကိုယ်ရေးကိုယ်တာ (Privacy)</h2>
+      <p class="sub">Demo, instant commands, Dry-run က ဘယ်ကိုမှ <b>ဘာမှ မပို့ဘူး</b>။
+        Hosted model သုံးရင် request စာသားက <b>ကိုယ်ရွေးတဲ့</b> provider ဆီ သွားတယ်၊
+        ပထမအကြိမ် မပို့ခင် app က ပြောပြတယ်။</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>အခြေအနေ</th><th>ဘာပို့သလဲ</th><th>ဘယ်ဆီ</th></tr></thead>
+        <tbody>
+          <tr><td>Instant / Demo</td><td>ဘာမှ မပို့</td><td>—</td></tr>
+          <tr><td>Model နဲ့ Dry-run / Guide</td><td>Request စာသား</td><td>ကိုယ်ရွေးတဲ့ provider</td></tr>
+          <tr><td>Model နဲ့ Background / Drive</td><td>Request စာသား၊ action က စက်ထဲမှာပဲ လုပ်</td><td>ကိုယ်ရွေးတဲ့ provider (စာသားပဲ)</td></tr>
+          <tr><td>Ollama (local)</td><td>Request စာသား</td><td>ကိုယ့်စက် (127.0.0.1)</td></tr>
+          <tr><td>Voice (Android/macOS)</td><td>ကိုယ်ဖွင့်ထားတဲ့ OS speech service ဆီ audio</td><td>စက်ရဲ့ OS speech service</td></tr>
+          <tr><td>Screen attach</td><td>Attach လုပ်ပြီး send-screen ON မှ တစ်ပုံ</td><td>ကိုယ်ရွေးတဲ့ provider</td></tr>
+        </tbody>
+      </table></div>
+      <p class="sub" style="margin-top:14px">API key က OS secure storage (app) ဒါမှမဟုတ်
+        environment variable (brain) ထဲမှာ၊ log ထဲ ဘယ်တော့မှ မပါဘူး။ Step log က စက်ထဲမှာပဲ။
+        Account မရှိ၊ analytics မရှိ၊ tracking မရှိ။ အပြည့်အစုံ:
+        <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PRIVACY.md">docs/PRIVACY.md</a>။</p>
+    </section>
+
+    <section data-sec="limits">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>အမှန်အတိုင်း ကန့်သတ်ချက် (v0.7.0)</h2>
+      <div class="grid">
+        <div class="card"><h3>Voice</h3><p>Android + macOS ပဲ (မြန်မာ ရမရက စက်/OS speech service ပေါ် မူတည်)၊ Windows က native recognizer မပါသေးဘူး — စာရိုက် ဒါမှမဟုတ် whisper-local။</p></div>
+        <div class="card"><h3>Screen</h3><p>Attach က တစ်ပုံချင်းပဲ၊ continuous change-gated frame က Live session ထဲမှာ run တယ်။ Vision coordinate ကို အရွယ်အစား သိမှ frame→display ပြန်တွက်တယ်၊ ခန့်မှန်း မလုပ်ဘူး။</p></div>
+        <div class="card"><h3>Builds</h3><p>Unsigned ပါ။ macOS/Windows executor က CI build + cross-compile၊ တကယ့်စက်မှာ စစ်တာ လုပ်နေတုန်း။ Android နာမည်နဲ့နှိပ်/ရိုက် v0.5.0 မှာ ပါပြီး၊ တကယ့်ဖုန်းမှာ စစ်ဖို့ ကျန်သေးတယ်။</p></div>
+        <div class="card"><h3>iOS</h3><p>Guide/Dry-run ပဲ — iOS က တခြား app ကို ထိန်းလို့ မရဘူး။ အဲဒီ ကန့်သတ်ချက်ကို ရှင်းရှင်း ရေးထားတယ်။</p></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <nav aria-label="Project links">
+      <a href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+      <a href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Releases</a>
+      <a href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
+      <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PLAN.md">Plan</a>
+      <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/SAFETY.md">Safety</a>
+      <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PRIVACY.md">Privacy</a>
+      <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PLATFORMS.md">Platforms</a>
+    </nav>
+    <p><span data-lang="en">Mm Freefall v0.7.0 · MIT license. An original implementation inspired by the
+      open-source Freefall project (MIT); no Freefall code is copied. Dark mode follows your system.</span><span data-lang="mm" hidden>Mm Freefall v0.7.0 · MIT license။ Freefall (MIT) ကို ref ယူပြီး
+      အစကနေ ကိုယ်ပိုင် ပြန်ဆောက်ထားတာ၊ code copy မယူထားဘူး။ Dark mode က system အတိုင်းပဲ။</span></p>
+  </div>
+</footer>
+</body>
+</html>

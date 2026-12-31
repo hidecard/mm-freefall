@@ -138,6 +138,20 @@ Known limits of v0.1.0 (stated plainly, not hidden):
 - [x] TTS speak results (Android/macOS/Linux, default OFF).
 - Global shortcut/tray: skipped, plugin versions old vs pinned Flutter; revisit on Flutter bump.
 
+### Phase 7 — Update check + voice hardening (v0.7.0)
+
+- [x] Check-only update check (Go `update-check`, GitHub releases API,
+  semver compare, asset named per platform; downloads/installs
+  nothing, sends no key; prereleases never offered). Rust
+  `update` module + `update-demo`, Zepa `update-voice.zp`.
+  Signed auto-update stays owner-gated (signing keys).
+- [x] WAV validation before whisper: RIFF/fmt/data parse, sample
+  rate/channels/bits/duration reported in the `/v1/transcribe`
+  response, 16 kHz mono 16-bit PCM ideal, 8–48 kHz accepted with
+  warnings, unusable audio refused plainly. Rust `voice` module
+  + `voice-demo`. `doctor` whisper status:
+  listening / not_running / invalid_url + expected format.
+
 ### Phase 6 — Screen streaming + privacy (v0.6.0, shipped)
 
 - [x] Continuous screen in Live, change-gated, never sent alone.
