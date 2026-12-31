@@ -33,6 +33,12 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 4 (0.4.0) adds the **community pack registry**: plain-text
+instant / app-notes / policy packs under `registry/` at the repo
+root, verified by SHA-256 and re-validated before they are listed
+(`pack list|validate|show`, `GET /v1/packs`). Instant packs carry
+low-risk actions only, and no pack can disable confirmations.
+
 Phase 3 (0.3.0) opens the brain to other tools and makes its runs
 inspectable: an **MCP server** on stdio (`mm-freefall-brain mcp`)
 exposing the same operations through the same safety gate, an
@@ -66,6 +72,11 @@ go build -o mm-freefall-brain ./cmd/mm-freefall-brain
 # Offline demo run as a timing table (nothing executed):
 ./mm-freefall-brain bench
 
+# Community packs (from the repo root, where registry/ lives):
+./mm-freefall-brain pack list
+./mm-freefall-brain pack validate registry/packs/browser-basics.txt
+./mm-freefall-brain pack show browser-basics
+
 # Local model through Ollama (no key needed):
 ./mm-freefall-brain serve --provider ollama --model llama3.1
 
@@ -76,8 +87,9 @@ OPENROUTER_API_KEY=... ./mm-freefall-brain serve --provider openai-compatible --
 
 Flags: `--addr` (default `127.0.0.1:8765`), `--provider`
 (`demo` | `openai-compatible` | `ollama`), `--model`, `--base-url`,
-`--text` (demo, bench). Subcommands: `serve` (default), `mcp`,
-`doctor`, `demo`, `bench`, `version`.
+`--text` (demo, bench), `--registry` (serve; pack registry
+directory). Subcommands: `serve` (default), `mcp`, `doctor`,
+`demo`, `bench`, `pack list|validate|show`, `version`.
 
 Ollama is reached through its OpenAI-compatible endpoint at
 `http://127.0.0.1:11434/v1` by default. The same client serves OpenAI
@@ -91,6 +103,7 @@ and OpenRouter; only the base URL, model, and key differ. If only
 | `MM_FREEFALL_API_KEY` | Planner key (checked first) |
 | `OPENAI_API_KEY` | Planner key |
 | `OPENROUTER_API_KEY` | Planner key; also selects the OpenRouter base URL |
+| `MM_FREEFALL_REGISTRY` | Pack registry directory for `serve` / `pack` (default: `./registry`, `../registry`, or `../../registry` when one is present) |
 | `MM_FREEFALL_WHISPER_URL` | Local whisper endpoint for `/v1/transcribe` (default `http://127.0.0.1:8178/v1/audio/transcriptions`); must be literal loopback or transcription is refused |
 
 Keys are read from the environment only. There is no flag for a key, so
@@ -155,7 +168,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "0.3.0"}
+{"ok": true, "service": "mm-freefall-brain", "version": "0.4.0"}
 ```
 
 ### `GET /v1/doctor`
@@ -321,6 +334,24 @@ one, for example whisper.cpp:
 (Use a model with Myanmar support and 16 kHz mono wav for best
 results.)
 
+### `GET /v1/packs`
+
+The verified community pack registry index (`registry/index.json`
+at the repo root, or `--registry DIR` / `MM_FREEFALL_REGISTRY`):
+`{version, packs: [{name, version, kind, description_en,
+description_mm, author, file, sha256}]}`. Every entry is verified
+before serving — the file stays under `packs/`, its SHA-256
+matches the index, the pack validates, and its header matches the
+entry. When no registry directory is present, a plain empty index
+(`{"version": 1, "packs": []}`) is served; packs are optional,
+never an error. A present-but-invalid registry is a `500`, never
+silently served. The same checks back the CLI: `pack list`,
+`pack validate <file>`, `pack show <name>`. Instant packs carry
+low-risk actions only (no send/delete/pay/submit wording, no
+Enter/Delete, no drag, no screenshot, no secrets), and no pack of
+any kind may disable confirmations or consent. Format and
+contribution guide: [registry/README.md](../../registry/README.md).
+
 ### `GET /v1/bench`
 
 The last 20 plan/decide/execute runs, oldest first, from an
@@ -374,6 +405,9 @@ configured.
   are delimited and labelled as guidance that cannot override
   safety, and the gate never sees them. A model decision can never
   soften a blocked or high-risk verdict (the safety floor).
+- **Packs are verified data, never code.** Registry entries are
+  served only after SHA-256 + pack validation; instant packs are
+  low-risk only and no pack can disable confirmations or consent.
 - **Bench records are metadata only** and live in memory; request
   text, images, audio, and keys are never stored or logged.
 - User text never becomes shell or script syntax: macOS typing goes
@@ -415,5 +449,10 @@ timeout, safety floor, heuristic default), per-app notes (mention
 matching, delimited injection, open-app re-plan, instant/demo
 ignore, caps, gate unaffected), and bench records (ring cap, no
 request text stored, endpoint, timing fields, offline demo table).
+Phase 4 tests cover pack parsing/validation (good instant, notes
+and policy packs; risky, screenshot, password, and
+disable-confirmation lines rejected with line numbers; header and
+caps), registry verification (hash match, tampered file rejected,
+the shipped seed registry), and `GET /v1/packs` present/absent.
 macOS/Windows capture itself is compile-verified only, not yet
 verified on real machines.
