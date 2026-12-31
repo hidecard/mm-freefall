@@ -11,6 +11,7 @@ risky word changes, change it in every surface in the same pass.
 | `instant-commands.zp` | Instant commands EN + MM → action lines, with a `lookup()` and patterns for payload commands (`type <text>`, `<app> ဖွင့်`, …) |
 | `safety-policy.zp` | Risky/password/secret word lists, a wording-only verdict (`safe`/`confirm`/`refuse`), and the policy printed in EN + MM |
 | `voice-screen.zp` | Phase 2 voice + screen rules: wake/stop phrases EN + MM, screen-consent rules, frame change-gate thresholds (32×18 grid, 20 permille = 2.0%, 750ms) with a `frame_decision()` mirror, speculative-planning timings |
+| `live-notes.zp` | Phase 3 live + notes rules: six live states EN + MM, consent rules, Esc-twice window (700ms) + turn/time caps, decision verdicts (`for_me`/`done`/`risky`/`stale`) with the never-downgrade combine rule, notes-never-override policy |
 | `app-notes.example.zp` | Per-app notes example (Mail sign-off style, draft-before-send, …). Copy to `app-notes.zp` and edit. Notes guide style only — they can never override the safety policy |
 
 ## Run
@@ -22,6 +23,7 @@ zepa run instant-commands.zp
 zepa run safety-policy.zp
 zepa run app-notes.example.zp
 zepa run voice-screen.zp
+zepa run live-notes.zp
 ```
 
 Each pack prints its contents and runs `assert` self-checks first,
@@ -31,7 +33,9 @@ so a broken edit fails loudly instead of printing wrong rules.
 
 - **Rust core** (`../core/rust/`): the executable truth — grammar,
   gate (with screen bounds and whole-word English matching), modes,
-  decider, timing, frame change-gate, transcript logic. Its tests
+  decider (incl. structured verdicts), timing, frame change-gate,
+  transcript logic, live-session state machine, bench log, notes
+  policy. Its tests
   pin the behaviour.
 - **Go brain** (`../brain/go/`): planner/executor on desktop; speaks
   the same one-action-per-line protocol and must pass every line
@@ -56,10 +60,9 @@ so a broken edit fails loudly instead of printing wrong rules.
 - No native `zepa` binary is installed in this VM, so the packs
   were **run and verified through the Zepa Studio WASM build**
   (`zepa-studio/wasm/pkg`, reporting `zepa-wasm 0.1.0
-  (zepa-native 2.12.0)`) under Node on 2026-12-30: all four packs
-  (including Phase 2 `voice-screen.zp` and the screenshot additions
-  to `instant-commands.zp` / `safety-policy.zp`) ran with
-  `error: null`, asserts passed, and printed output was checked
-  line by line. Re-run with a native `zepa run` when one
+  (zepa-native 2.12.0)`) under Node: all four Phase 1–2 packs on
+  2026-12-30, and all five packs (adding Phase 3 `live-notes.zp`)
+  again on 2026-12-31 — every pack ran with `error: null`, asserts
+  passed, and printed output was checked line by line. Re-run with a native `zepa run` when one
   is available; behaviour differences, if any, would most likely
   come from the newer native version, not the pack contents.

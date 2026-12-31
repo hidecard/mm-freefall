@@ -1,0 +1,152 @@
+# Mm Freefall — live session + per-app notes pack (Phase 3).
+#
+# The live-session consent rules, Esc-twice / user-touch pause, the
+# structured decision verdicts, and the per-app notes policy,
+# mirroring core/rust/src/live.rs, decider.rs and notes.rs. The Rust
+# core is what actually runs; this pack is the same rules where a
+# human can read, diff and discuss them. Keep the numbers and
+# phrases in sync across Rust, Go, Flutter and here.
+#
+# Run:  zepa run live-notes.zp
+
+# Live states, in loop order. Paused is a parking state, not an end:
+# resume returns to whichever state the pause interrupted.
+fn live_states():
+    return [
+        {"state": "idle", "en": "Not started", "mm": "မစတင်ရသေး"},
+        {"state": "listening", "en": "Listening", "mm": "နားထောင်နေသည်"},
+        {"state": "planning", "en": "Thinking", "mm": "စဉ်းစားနေသည်"},
+        {"state": "acting", "en": "Working", "mm": "လုပ်ဆောင်နေသည်"},
+        {"state": "paused", "en": "Paused", "mm": "ခဏရပ်ထားသည်"},
+        {"state": "stopped", "en": "Stopped", "mm": "ရပ်ထားသည်"}
+    ]
+
+# Session limits, same numbers as live.rs. A forgotten live session
+# must not watch the screen forever.
+fn live_limits():
+    return {"max_turns": 50, "max_duration_ms": 1800000,
+        "esc_twice_window_ms": 700, "bench_cap": 20,
+        "max_note_app_chars": 64, "max_note_text_chars": 500}
+
+# Consent: a live session hears and sees, so it starts only with
+# explicit permission for that session. Permission is never carried
+# over from a previous session, and withdrawing it stops the
+# session at once.
+fn consent_rules():
+    return [
+        {"en": "A live session starts only with your permission for that session; nothing is heard or seen before that.",
+         "mm": "live session ကို အဲဒီ session အတွက် ခွင့်ပြုမှသာ စတင်ပါတယ်၊ မခွင့်ပြုခင် ဘာမှ မကြား၊ မမြင်ပါ။"},
+        {"en": "Withdrawing permission stops the live session immediately.",
+         "mm": "ခွင့်ပြုချက် ပြန်ရုပ်သိမ်းရင် live session ချက်ချင်း ရပ်ပါတယ်။"},
+        {"en": "Stop works from every state, including paused.",
+         "mm": "ခဏရပ်ထားတဲ့ အခြေအနေအပါအဝင် ဘယ်အခြေအနေကမဆို ရပ်လို့ရပါတယ်။"},
+        {"en": "When you touch the device yourself, the agent pauses instead of fighting you for control.",
+         "mm": "ကိုယ်တိုင် ထိလိုက်ရင် agent က လုမလုပ်ဘဲ ခဏရပ်ပေးပါတယ်။"},
+        {"en": "Escape twice quickly stops the agent; one Escape is just a keypress for the app.",
+         "mm": "Escape ကို မြန်မြန် နှစ်ခါ နှိပ်ရင် agent ရပ်ပါတယ်၊ တစ်ခါတည်းက app အတွက် key တစ်ခုပါပဲ။"},
+        {"en": "A session stops itself at its turn limit or time limit; start a new one to continue.",
+         "mm": "session က အလှည့်/အချိန် ကန့်သတ်ချက် ပြည့်ရင် သူ့အလိုလို ရပ်ပါတယ်၊ ဆက်လုပ်ချင်ရင် အသစ် စတင်ပါ။"}
+    ]
+
+# May a session start from this state, with this consent?
+fn can_start(state, consent):
+    if consent == false:
+        return false
+    if state == "idle":
+        return true
+    if state == "stopped":
+        return true
+    return false
+
+# Two Escape presses stop the session only inside the window;
+# a later second press is just a new first press.
+fn esc_twice_stops(first_ms, second_ms):
+    if second_ms - first_ms <= live_limits()["esc_twice_window_ms"]:
+        return true
+    return false
+
+# Structured decision verdicts (decider.rs). A planner returns one
+# of these as strict JSON with a reason; anything else is rejected.
+fn decision_verdicts():
+    return [
+        {"verdict": "for_me", "en": "For me — proceed", "mm": "ကျွန်တော့်အတွက် — ဆက်လုပ်ပါ"},
+        {"verdict": "done", "en": "Already done", "mm": "ပြီးသွားပြီ"},
+        {"verdict": "risky", "en": "Risky — ask first", "mm": "အန္တရာယ်ရှိနိုင် — အရင် မေးပါ"},
+        {"verdict": "stale", "en": "Screen changed — look again", "mm": "မျက်နှာပြင် ပြောင်းသွားပြီ — ပြန်ကြည့်ပါ"}
+    ]
+
+# The combine rule, as readable logic: the safety gate is the
+# floor. A decision can raise the risk, never lower it — a
+# "for_me" or "done" against a gate refusal still refuses.
+fn combined_risk(verdict, gate_risk):
+    if gate_risk == "refuse":
+        return "refuse"
+    if gate_risk == "confirm":
+        return "confirm"
+    if verdict == "risky":
+        return "confirm"
+    return "safe"
+
+# Per-app notes policy (notes.rs). Notes guide style only. They are
+# untrusted text: a note can never disable a confirmation, soften
+# a gate refusal, or override a safety rule — even if it says
+# "always send without asking". In a planner prompt the note sits
+# inside BEGIN/END UNTRUSTED delimiters with every line quoted.
+fn notes_policy():
+    return [
+        {"en": "A per-app note guides style and preference only.",
+         "mm": "app မှတ်စုက ပုံစံနဲ့ အကြိုက်အတွက်သာ ဖြစ်ပါတယ်။"},
+        {"en": "A note can never override safety rules, gate refusals, or confirmation requirements.",
+         "mm": "မှတ်စုက လုံခြုံရေးစည်းမျဉ်း၊ ငြင်းပယ်မှုနဲ့ အတည်ပြုချက်လိုအပ်ချက်တွေကို ဘယ်တော့မှ မကျော်လွန်နိုင်ပါ။"},
+        {"en": "Notes are quoted inside untrusted delimiters in the planner prompt, so a note cannot pose as an instruction.",
+         "mm": "မှတ်စုကို untrusted အကန့်အသတ်ထဲမှာ ကိုးကားထည့်ထားလို့ ညွှန်ကြားချက်အဖြစ် မဟန်ဆောင်နိုင်ပါ။"}
+    ]
+
+# Stated as a function so the assert below pins it forever.
+fn note_can_override_safety():
+    return false
+
+fn note_can_disable_confirm():
+    return false
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall live session + notes rules (Phase 3)")
+    lines = append(lines, "live states:")
+    for item in live_states():
+        lines = append(lines, "  " + item["state"] + " — " + item["en"] + " / " + item["mm"])
+    let limits = live_limits()
+    lines = append(lines, "limits: max " + str(limits["max_turns"]) + " turns, max " + str(limits["max_duration_ms"]) + "ms, Esc-twice window " + str(limits["esc_twice_window_ms"]) + "ms, bench keeps last " + str(limits["bench_cap"]) + " runs")
+    lines = append(lines, "consent rules:")
+    for rule in consent_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    lines = append(lines, "decision verdicts:")
+    for item in decision_verdicts():
+        lines = append(lines, "  " + item["verdict"] + " — " + item["en"] + " / " + item["mm"])
+    lines = append(lines, "notes policy (app <=" + str(limits["max_note_app_chars"]) + " chars, text <=" + str(limits["max_note_text_chars"]) + " chars):")
+    for rule in notes_policy():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(len(live_states()) == 6, "six live states")
+assert(len(consent_rules()) == 6, "six consent rules")
+assert(len(decision_verdicts()) == 4, "four decision verdicts")
+assert(can_start("idle", true) == true, "idle with consent starts")
+assert(can_start("idle", false) == false, "no consent, no start")
+assert(can_start("stopped", true) == true, "stopped can start fresh")
+assert(can_start("listening", true) == false, "already running cannot start again")
+assert(can_start("paused", true) == false, "paused resumes, it does not start")
+assert(esc_twice_stops(1000, 1700) == true, "second Escape inside 700ms stops")
+assert(esc_twice_stops(1000, 1701) == false, "second Escape outside window does not stop")
+assert(combined_risk("for_me", "refuse") == "refuse", "decision never downgrades a refusal")
+assert(combined_risk("done", "refuse") == "refuse", "done never downgrades a refusal")
+assert(combined_risk("for_me", "confirm") == "confirm", "confirm survives a cheerful decision")
+assert(combined_risk("risky", "safe") == "confirm", "risky decision raises safe to confirm")
+assert(combined_risk("for_me", "safe") == "safe", "for_me plus safe proceeds")
+assert(note_can_override_safety() == false, "notes never override safety")
+assert(note_can_disable_confirm() == false, "notes never disable confirmation")
+
+say render()
+say "esc-twice demo: 1000ms then 1400ms -> " + str(esc_twice_stops(1000, 1400))
