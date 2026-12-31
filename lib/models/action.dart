@@ -66,6 +66,8 @@ class AgentAction {
     this.app,
     this.x,
     this.y,
+    this.x2,
+    this.y2,
     this.amount = 1.0,
   });
 
@@ -83,21 +85,43 @@ class AgentAction {
   /// App name or package for [ActionKind.openApp].
   final String? app;
 
-  /// Optional screen coordinates for a click.
+  /// Optional screen coordinates for a click / drag start.
   final double? x;
   final double? y;
+
+  /// Optional drag end coordinates (v0.6.0, ActionKind.swipe from a
+  /// planner "drag from x, y to x2, y2" line). Null for a plain
+  /// swipe, whose end the executor derives from [amount].
+  final double? x2;
+  final double? y2;
+
+  /// True when this step carries planner coordinates that may need
+  /// frame -> display rescaling (see coordinate_scaler.dart).
+  bool get hasCoordinates =>
+      (kind == ActionKind.click || kind == ActionKind.swipe) &&
+      x != null &&
+      y != null;
 
   /// Relative size for scroll/zoom repeats (1.0 = normal step).
   final double amount;
 
-  AgentAction copyWith({double? amount, String? label}) => AgentAction(
+  AgentAction copyWith({
+    double? amount,
+    String? label,
+    double? x,
+    double? y,
+    double? x2,
+    double? y2,
+  }) => AgentAction(
     kind: kind,
     label: label ?? this.label,
     text: text,
     keys: keys,
     app: app,
-    x: x,
-    y: y,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    x2: x2 ?? this.x2,
+    y2: y2 ?? this.y2,
     amount: amount ?? this.amount,
   );
 
@@ -109,6 +133,8 @@ class AgentAction {
     if (app != null) 'app': app,
     if (x != null) 'x': x,
     if (y != null) 'y': y,
+    if (x2 != null) 'x2': x2,
+    if (y2 != null) 'y2': y2,
     'amount': amount,
   };
 
@@ -122,10 +148,13 @@ class AgentAction {
       other.app == app &&
       other.x == x &&
       other.y == y &&
+      other.x2 == x2 &&
+      other.y2 == y2 &&
       other.amount == amount;
 
   @override
-  int get hashCode => Object.hash(kind, label, text, keys, app, x, y, amount);
+  int get hashCode =>
+      Object.hash(kind, label, text, keys, app, x, y, x2, y2, amount);
 
   @override
   String toString() => 'AgentAction(${kind.name}, "$label")';

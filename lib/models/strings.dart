@@ -244,6 +244,77 @@ class AppStrings {
         'မဖတ်ပါ။ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။',
   );
 
+  // Continuous screen in Live + private mode + exclusions (v0.6.0).
+  String get continuousScreen =>
+      pick('Continuous screen in Live', 'Live မှာ မျက်နှာပြင် ဆက်တိုက်ဖမ်းပါ');
+  String get continuousScreenHint => pick(
+    'Off by default. When on — and "Send screen to model" is also '
+        'on — a screen frame is captured every few seconds during a '
+        'live session only. Unchanged frames are skipped on this '
+        'device; a changed frame is attached to your next live turn '
+        'and is never sent by itself without a request. Capture '
+        'pauses while private mode is on or the app is in the '
+        'background, and stops when the live session ends. Kept / '
+        'skipped frame counts are written to the log.',
+    'ပုံမှန် ပိတ်ထားပါတယ်။ ဖွင့်ထားပြီး "မျက်နှာပြင်ကို model ဆီ '
+        'ပို့ပါ" လည်း ဖွင့်ထားရင် live session အတွင်းမှာပဲ '
+        'စက္ကန့်အနည်းငယ်တိုင်း မျက်နှာပြင်ပုံ ဖမ်းပါတယ်။ '
+        'မပြောင်းတဲ့ပုံတွေကို ဒီစက်မှာပဲ ကျော်ပါတယ်။ ပြောင်းတဲ့ပုံကို '
+        'နောက် live အလှည့်နဲ့ တွဲပါတယ်၊ တောင်းဆိုချက်မရှိဘဲ '
+        'သီးသန့် ဘယ်တော့မှ မပို့ပါ။ Private mode ဖွင့်ထားချိန် '
+        'သို့မဟုတ် app နောက်ကွယ်ရောက်ချိန်မှာ ဖမ်းတာ ရပ်ထားပြီး '
+        'live session ပြီးရင် ရပ်ပါတယ်။ ထားတဲ့ပုံ / ကျော်တဲ့ပုံ '
+        'အရေအတွက်ကို မှတ်တမ်းမှာ ရေးပါတယ်။',
+  );
+  String get continuousInterval => pick('Capture every', 'ဖမ်းမယ့် အချိန်ခြား');
+  String continuousIntervalLabel(int seconds) =>
+      pick('${seconds}s', '$seconds စက္ကန့်');
+
+  String get privateMode => pick('Private mode', 'Private mode');
+  String get privateModeHint => pick(
+    'Off by default. When on, no screen is attached, continuously '
+        'captured, or sent to the planner — "Attach screen" and '
+        'continuous capture are blocked. Instant commands and Demo '
+        'still work, and your request text still goes to the '
+        'provider you chose.',
+    'ပုံမှန် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် မျက်နှာပြင်ကို မတွဲပါ၊ '
+        'ဆက်တိုက် မဖမ်းပါ၊ planner ဆီ မပို့ပါ — "မျက်နှာပြင် '
+        'တွဲပါ" နဲ့ ဆက်တိုက်ဖမ်းတာကို ပိတ်ထားပါတယ်။ '
+        'အမြန်အမိန့်နဲ့ Demo က အလုပ်လုပ်ဆဲပါ၊ တောင်းဆိုစာသားက '
+        'ရွေးထားတဲ့ provider ဆီ သွားဆဲပါ။',
+  );
+  String get privateModeBanner => pick(
+    'Private mode is ON — no screen will be attached, captured '
+        'continuously, or sent to the planner. Instant commands '
+        'and Demo still work.',
+    'Private mode ဖွင့်ထားပါတယ် — မျက်နှာပြင်ကို မတွဲပါ၊ '
+        'ဆက်တိုက် မဖမ်းပါ၊ planner ဆီ မပို့ပါ။ အမြန်အမိန့်နဲ့ '
+        'Demo က အလုပ်လုပ်ဆဲပါ။',
+  );
+
+  String get excludedApps => pick(
+    'Never attach screen for these apps',
+    'ဒီ app တွေအတွက် မျက်နှာပြင် မတွဲပါနဲ့',
+  );
+  String get excludedAppsHint => pick(
+    'App names, e.g. your bank app. If a request mentions one of '
+        'these apps, or the plan opens one, no screen image is '
+        'attached to that turn — the log says so plainly. The app '
+        'can still be opened; only the screen image is blocked. '
+        'Saved in secure storage when you tap Save below.',
+    'App နာမည်များ၊ ဥပမာ သင့်ဘဏ် app။ တောင်းဆိုချက်မှာ ဒီ app '
+        'တစ်ခု ပါရင် သို့မဟုတ် အစီအစဉ်က တစ်ခုကို ဖွင့်ရင် အဲဒီ '
+        'အလှည့်မှာ မျက်နှာပြင်ပုံ မတွဲပါ — မှတ်တမ်းမှာ '
+        'ရှင်းရှင်းလင်းလင်း ပြောပါမယ်။ App ကို ဖွင့်လို့ ရဆဲပါ၊ '
+        'မျက်နှာပြင်ပုံပဲ ပိတ်တာပါ။ အောက်က Save နှိပ်ရင် '
+        'လုံခြုံသိမ်းဆည်းမှုမှာ သိမ်းပါတယ်။',
+  );
+  String get excludedAppLabel => pick('App name', 'App နာမည်');
+  String get addExcludedApp => pick('Add app', 'App ထည့်ပါ');
+  String get noExcludedApps =>
+      pick('No excluded apps yet.', 'ပိတ်ထားတဲ့ app မရှိသေးပါ။');
+  String get deleteExcludedApp => pick('Remove app', 'App ဖြုတ်ပါ');
+
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
       'Dry-run: plans the steps and shows them. Nothing on your device is touched.',
