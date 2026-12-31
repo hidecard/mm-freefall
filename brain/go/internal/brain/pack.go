@@ -540,6 +540,9 @@ func verifyRegistryEntry(dir string, entry RegistryEntry) error {
 	if err != nil {
 		return fmt.Errorf("registry entry %q: %w", entry.Name, err)
 	}
+	// Hash the LF-normalised bytes: a Windows checkout may deliver
+	// CRLF, and the index hash is over the LF original.
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 	sum := sha256.Sum256(data)
 	if hex.EncodeToString(sum[:]) != entry.SHA256 {
 		return fmt.Errorf("registry entry %q: sha256 mismatch — the file changed after indexing; re-verify and update index.json", entry.Name)
