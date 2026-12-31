@@ -39,7 +39,8 @@ var errScreenUnsupported = errors.New("screen capture is not supported on this p
 
 // ScreenCapturer takes one screenshot and returns PNG bytes. The
 // platform implementations live in screen_darwin.go,
-// screen_windows.go, and screen_other.go; tests inject a fake.
+// screen_windows.go, screen_linux.go, and screen_other.go; tests
+// inject a fake.
 type ScreenCapturer func(ctx context.Context) ([]byte, error)
 
 // ScreenRequest is the body of POST /v1/screen. Consent must be true

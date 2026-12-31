@@ -108,8 +108,8 @@ func TestExecuteDryRunAndGate(t *testing.T) {
 	}
 
 	// Risky step in drive mode without confirmation stops the plan.
-	// (On Linux the executor is unsupported, but the gate answers
-	// before any executor is reached.)
+	// (The gate answers before any executor is reached, so this
+	// holds whether or not the host has a real executor/tool.)
 	status, body = postJSON(t, srv.URL+"/v1/execute",
 		`{"mode":"drive","actions":[{"kind":"click","x":5,"y":5,"text":"Send"},{"kind":"say","text":"after"}]}`)
 	if status != http.StatusOK {

@@ -13,7 +13,8 @@ import (
 
 // Executor carries out one gated action on the real machine, or
 // honestly reports that it cannot. Implementations live in
-// executor_darwin.go, executor_windows.go, and executor_other.go.
+// executor_darwin.go, executor_windows.go, executor_linux.go, and
+// executor_other.go.
 type Executor interface {
 	// Execute performs the action and returns a short human detail.
 	Execute(ctx context.Context, a Action) (string, error)
@@ -39,14 +40,13 @@ func (d *DryRunExecutor) Execute(_ context.Context, a Action) (string, error) {
 
 // UnsupportedExecutor is the honest answer on platforms with no real
 // executor yet. Android drives the screen through its in-app
-// AccessibilityService instead of this brain; Linux desktop support is
-// future work.
+// AccessibilityService instead of this brain.
 type UnsupportedExecutor struct{ GOOS string }
 
 func (u UnsupportedExecutor) Platform() string { return u.GOOS }
 
 func (u UnsupportedExecutor) Execute(_ context.Context, _ Action) (string, error) {
-	return "", fmt.Errorf("no executor for %s yet: use dry-run/guide here, macOS or Windows for drive mode, or the Android app's AccessibilityService", u.GOOS)
+	return "", fmt.Errorf("no executor for %s yet: use dry-run/guide here, macOS, Windows, or Linux (xdotool) for drive mode, or the Android app's AccessibilityService", u.GOOS)
 }
 
 // sharedStep handles the actions every platform treats the same way:

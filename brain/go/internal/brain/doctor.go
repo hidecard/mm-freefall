@@ -15,6 +15,13 @@ type DoctorReport struct {
 	KeyPresent  bool     `json:"key_present"`
 	KeyEnvNames []string `json:"key_env_names_present"`
 	Executor    string   `json:"executor_platform"`
+	// LinuxExecutorTool / LinuxScreenTool / LinuxToolsHint report
+	// which external tools doctor found on PATH on Linux (xdotool
+	// for input; scrot/import/gnome-screenshot/grim for capture).
+	// LookPath only — doctor never runs them. Empty off Linux.
+	LinuxExecutorTool string `json:"linux_executor_tool,omitempty"`
+	LinuxScreenTool   string `json:"linux_screen_tool,omitempty"`
+	LinuxToolsHint    string `json:"linux_tools_hint,omitempty"`
 	// ScreenCapture reports whether POST /v1/screen can capture on
 	// this platform; ScreenHint explains the permission or limit.
 	// Doctor never captures anything to find out.
@@ -40,27 +47,31 @@ func Doctor(cfg Config, executor Executor) DoctorReport {
 		platform = executor.Platform()
 	}
 	screenAvailable, screenHint := screenCaptureStatus()
+	linuxExecutorTool, linuxScreenTool, linuxToolsHint := linuxToolReport()
 	whisperURL := cfg.WhisperURL
 	if whisperURL == "" {
 		whisperURL = DefaultWhisperURL
 	}
 	whisperOK, whisperHint := whisperReachable(whisperURL)
 	return DoctorReport{
-		Service:          "mm-freefall-brain",
-		Version:          Version,
-		Addr:             cfg.Addr,
-		Provider:         cfg.Provider,
-		Model:            cfg.Model,
-		BaseURL:          cfg.BaseURL,
-		KeyPresent:       cfg.APIKey != "",
-		KeyEnvNames:      names,
-		Executor:         platform,
-		ScreenCapture:    screenAvailable,
-		ScreenHint:       screenHint,
-		WhisperURL:       whisperURL,
-		WhisperReachable: whisperOK,
-		WhisperHint:      whisperHint,
-		Hints:            PermissionHints(runtime.GOOS, cfg),
+		Service:           "mm-freefall-brain",
+		Version:           Version,
+		Addr:              cfg.Addr,
+		Provider:          cfg.Provider,
+		Model:             cfg.Model,
+		BaseURL:           cfg.BaseURL,
+		KeyPresent:        cfg.APIKey != "",
+		KeyEnvNames:       names,
+		Executor:          platform,
+		LinuxExecutorTool: linuxExecutorTool,
+		LinuxScreenTool:   linuxScreenTool,
+		LinuxToolsHint:    linuxToolsHint,
+		ScreenCapture:     screenAvailable,
+		ScreenHint:        screenHint,
+		WhisperURL:        whisperURL,
+		WhisperReachable:  whisperOK,
+		WhisperHint:       whisperHint,
+		Hints:             PermissionHints(runtime.GOOS, cfg),
 	}
 }
 
@@ -81,7 +92,9 @@ func PermissionHints(goos string, cfg Config) []string {
 		)
 	case "linux":
 		hints = append(hints,
-			"Linux: no real executor yet. dry-run and guide modes work; drive/background will report unsupported.",
+			"Linux: background/drive input uses xdotool (install it with your distro's package manager, for example: sudo apt install xdotool). xdotool speaks X11, so on Wayland it only reaches XWayland apps; ydotool is a possible Wayland fallback but is not used automatically.",
+			"Linux: typing depends on the active X keymap, so Myanmar and other text not on the keymap may be dropped unless a matching layout is active.",
+			"Linux: POST /v1/screen uses the first available of scrot, import (ImageMagick), gnome-screenshot, grim, only with \"consent\": true per request. grim works only on wlroots Wayland compositors; GNOME/KDE Wayland capture is not supported yet.",
 		)
 	case "android":
 		hints = append(hints,
