@@ -3,7 +3,7 @@
 The local brain of Mm Freefall. It turns one voice or text request into a
 short list of plain actions, checks every step through a safety gate, and —
 only when a request explicitly asks for `background` or `drive` mode —
-carries the steps out on macOS or Windows.
+carries the steps out on macOS, Windows, or Linux.
 
 This is an original implementation written for Mm Freefall. It is
 standard-library-only Go: no external dependencies, nothing to download
@@ -32,6 +32,17 @@ Phase 2 adds eyes and ears, both local and explicit: a one-shot,
 consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
+
+Phase 5 (0.5.0) adds the **Linux desktop**: background/drive input
+through `xdotool` (argument lists only, typed text on stdin, apps
+via `gtk-launch`/`xdg-open`) and consent-gated screen capture
+through the first available of `scrot`, ImageMagick `import`,
+`gnome-screenshot`, `grim`. `doctor` reports which of those tools
+are installed (PATH lookup only, nothing run). Honest limits:
+`xdotool` speaks X11, so on Wayland it reaches XWayland apps only
+(`ydotool` is noted as a possible fallback, not used
+automatically); `grim` works only on wlroots compositors, not
+GNOME/KDE Wayland; typing depends on the active X keymap.
 
 Phase 4 (0.4.0) adds the **community pack registry**: plain-text
 instant / app-notes / policy packs under `registry/` at the repo
@@ -168,14 +179,17 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "0.4.0"}
+{"ok": true, "service": "mm-freefall-brain", "version": "0.5.0"}
 ```
 
 ### `GET /v1/doctor`
 
 Configuration, provider, model, whether a key is present (names only),
 executor platform, per-OS permission hints, screen-capture
-availability with its permission hint, and whether a local whisper
+availability with its permission hint, on Linux which executor/
+screen tools are installed (`linux_executor_tool`,
+`linux_screen_tool`, `linux_tools_hint` — PATH lookup only), and
+whether a local whisper
 server is listening (dial only — no audio is sent). Doctor never
 captures the screen.
 
@@ -304,8 +318,11 @@ the brain needs **Screen Recording permission** (System Settings →
 Privacy & Security → Screen Recording) or the error says so.
 Windows captures the **primary screen only** via a fixed PowerShell
 script; under display scaling the size is the logical size Windows
-reports. Linux/other platforms return an honest `501` unsupported
-error. The PNG passes through a temp file that is deleted
+reports. Linux uses the first available of `scrot`, ImageMagick
+`import`, `gnome-screenshot`, `grim` (falling through to the next
+installed tool if one cannot capture this session); with none
+installed it returns an honest `501` naming the tools to install,
+as do other platforms. The PNG passes through a temp file that is deleted
 immediately; screenshots are never stored or logged.
 
 ### `POST /v1/transcribe`
@@ -412,8 +429,9 @@ configured.
   text, images, audio, and keys are never stored or logged.
 - User text never becomes shell or script syntax: macOS typing goes
   through an escaped AppleScript string, Windows values travel through
-  environment variables into one fixed PowerShell script, and app names
-  must match a plain allowlist shape.
+  environment variables into one fixed PowerShell script, Linux tools
+  are invoked with argument lists only and typed text travels on
+  `xdotool`'s stdin, and app names must match a plain allowlist shape.
 
 ## Platform executor status (honest)
 
@@ -421,7 +439,7 @@ configured.
 | --- | --- |
 | macOS | Implemented via `osascript`: CoreGraphics click/drag, System Events typing/keys, page-key scroll approximation, `open -a` for apps. The terminal or app running the brain needs **Accessibility permission** (System Settings → Privacy & Security → Accessibility) or input is silently dropped. Not yet verified on a real Mac. |
 | Windows | Implemented via one fixed PowerShell script: `user32` cursor/click/wheel, `SendKeys` typing/keys, `Start-Process` for apps. Cannot control windows running as Administrator unless the brain also runs as Administrator. `SendKeys` is unreliable for Myanmar and some other non-Latin text. The Windows key cannot be sent. Not yet verified on a real Windows machine. |
-| Linux | No real executor or screen capturer yet. `dry-run`/`guide` work fully; `background`/`drive` and `/v1/screen` return honest unsupported errors. Transcription and vision planning work (they only talk to local/provider endpoints). |
+| Linux | Implemented via external tools, argument lists only (no shell): `xdotool` mousemove/click/drag, wheel-button scroll (4 up / 5 down), `key --clearmodifiers`, `type --clearmodifiers --file -` with the text on stdin, `gtk-launch`/`xdg-open` for apps. Screen capture uses the first available of `scrot`, `import`, `gnome-screenshot`, `grim`. Missing tools are plain errors with install hints; `doctor` reports tool availability by PATH lookup only. Limits: `xdotool` is X11 — on Wayland it reaches XWayland apps only, native Wayland windows ignore it (`ydotool` noted as a possible fallback, not used automatically); `grim` works only on wlroots compositors (Sway/Hyprland), not GNOME/KDE Wayland, and X11 capture tools cannot see native Wayland windows; typing depends on the active X keymap, so Myanmar text may drop unless a Myanmar layout is active. Command construction is unit-tested; not yet verified on a real Linux desktop. |
 | Android | The brain does not touch the phone screen. The Mm Freefall app uses its in-app **AccessibilityService** on-device instead. |
 
 ## Tests
@@ -429,8 +447,9 @@ configured.
 ```sh
 go vet ./...
 go test ./...
-GOOS=windows go build ./...
-GOOS=darwin go build ./...
+GOOS=linux go vet ./...
+GOOS=windows go vet ./...
+GOOS=darwin go vet ./...
 ```
 
 Tests cover instant commands (English + Burmese), the safety gate
@@ -454,5 +473,12 @@ and policy packs; risky, screenshot, password, and
 disable-confirmation lines rejected with line numbers; header and
 caps), registry verification (hash match, tampered file rejected,
 the shipped seed registry), and `GET /v1/packs` present/absent.
-macOS/Windows capture itself is compile-verified only, not yet
-verified on real machines.
+Phase 5 tests cover Linux command construction (click/drag/scroll
+argument lists, typed text on stdin never in argv, key-chord
+mapping and unknown-key errors, gtk-launch/xdg-open choice,
+missing-xdotool install hint with the ydotool note), screen-tool
+selection order and missing-tool error, and doctor's PATH-lookup
+tool report (fake tools are reported, never run).
+macOS/Windows/Linux capture and input themselves are
+compile- and unit-verified only, not yet verified on real
+machines.
