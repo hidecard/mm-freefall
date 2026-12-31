@@ -167,13 +167,31 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pump();
-    final toggles = tester
-        .widgetList<SwitchListTile>(find.byType(SwitchListTile))
-        .toList();
-    // Send-screen, ask-model-to-decide and speak-results (v0.5.0)
-    // all default OFF.
-    expect(toggles, hasLength(3));
-    expect(toggles.every((t) => !t.value), isTrue);
+    // Send-screen defaults OFF; continuous/private (v0.6.0) too.
+    final sendToggle = tester.widget<SwitchListTile>(
+      find.widgetWithText(SwitchListTile, 'Send screen to model'),
+    );
+    expect(sendToggle.value, isFalse);
+    await tester.scrollUntilVisible(
+      find.text('Continuous screen in Live'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Continuous screen in Live'),
+          )
+          .value,
+      isFalse,
+    );
+    await tester.scrollUntilVisible(
+      find.text('Ask model to decide'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
     expect(find.text('Ask model to decide'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
