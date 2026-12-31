@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../engine/app_notes.dart';
 import '../engine/settings_store.dart';
 import '../models/action.dart';
 import '../models/strings.dart';
@@ -9,10 +10,18 @@ class SettingsResult {
   const SettingsResult({
     required this.provider,
     required this.sendScreenToModel,
+    this.appNotes = const [],
+    this.askModelToDecide = false,
   });
 
   final ProviderSettings provider;
   final bool sendScreenToModel;
+
+  /// Per-app notes as edited on this screen (v0.3.0).
+  final List<AppNote> appNotes;
+
+  /// "Ask model to decide" toggle (v0.3.0), default OFF.
+  final bool askModelToDecide;
 }
 
 /// Provider settings: Demo / OpenAI-compatible / Ollama local, plus the
@@ -28,12 +37,16 @@ class SettingsScreen extends StatefulWidget {
     required this.initial,
     required this.strings,
     this.initialSendScreenToModel = false,
+    this.initialAppNotes = const [],
+    this.initialAskModelToDecide = false,
     this.store,
   });
 
   final ProviderSettings initial;
   final AppStrings strings;
   final bool initialSendScreenToModel;
+  final List<AppNote> initialAppNotes;
+  final bool initialAskModelToDecide;
 
   /// Used only for the immediate "Clear saved key" action.
   final SettingsStore? store;
@@ -48,6 +61,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _model;
   late final TextEditingController _apiKey;
   late bool _sendScreenToModel;
+  late List<AppNote> _notes;
+  late bool _askModelToDecide;
   bool _showKey = false;
   bool _clearingKey = false;
 
@@ -59,6 +74,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _model = TextEditingController(text: widget.initial.model);
     _apiKey = TextEditingController(text: widget.initial.apiKey);
     _sendScreenToModel = widget.initialSendScreenToModel;
+    _notes = List.of(widget.initialAppNotes);
+    _askModelToDecide = widget.initialAskModelToDecide;
   }
 
   @override
@@ -104,8 +121,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
           apiKey: _apiKey.text.trim(),
         ),
         sendScreenToModel: _sendScreenToModel,
+        appNotes: List.unmodifiable(_notes),
+        askModelToDecide: _askModelToDecide,
       ),
     );
+  }
+
+  /// Add or edit one per-app note. Empty app/note is not saved.
+  Future<void> _editNote({int? index}) async {
+    final existing = index == null ? null : _notes[index];
+    final entry = await showDialog<AppNote>(
+      context: context,
+      builder: (context) =>
+          _NoteEditDialog(strings: widget.strings, existing: existing),
+    );
+    if (entry == null || !mounted) return;
+    setState(() {
+      if (index == null) {
+        _notes.add(entry);
+      } else {
+        _notes[index] = entry;
+      }
+    });
   }
 
   Future<void> _clearSavedKey() async {
@@ -280,6 +317,85 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 16),
+            Card(
+              child: SwitchListTile(
+                value: _askModelToDecide,
+                onChanged: isDemo
+                    ? null
+                    : (v) => setState(() => _askModelToDecide = v),
+                secondary: const Icon(Icons.rule_outlined),
+                title: Text(s.askModelDecide),
+                subtitle: Text(s.askModelDecideHint),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.note_alt_outlined),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.appNotes,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      s.appNotesHint,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    if (_notes.isEmpty)
+                      Text(
+                        s.noNotes,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      )
+                    else
+                      for (var i = 0; i < _notes.length; i++)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.apps_outlined),
+                          title: Text(_notes[i].app),
+                          subtitle: Text(_notes[i].note),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: s.editNote,
+                                icon: const Icon(Icons.edit_outlined),
+                                onPressed: () => _editNote(index: i),
+                              ),
+                              IconButton(
+                                tooltip: s.deleteNote,
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () =>
+                                    setState(() => _notes.removeAt(i)),
+                              ),
+                            ],
+                          ),
+                        ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => _editNote(),
+                      icon: const Icon(Icons.add),
+                      label: Text(s.addNote),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             const SizedBox(height: 24),
             FilledButton.icon(
               onPressed: _save,
@@ -292,6 +408,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Add/edit dialog for one per-app note. Owns its text controllers
+/// and disposes them with the dialog (disposing right after
+/// showDialog returns would break the exit animation).
+class _NoteEditDialog extends StatefulWidget {
+  const _NoteEditDialog({required this.strings, this.existing});
+
+  final AppStrings strings;
+  final AppNote? existing;
+
+  @override
+  State<_NoteEditDialog> createState() => _NoteEditDialogState();
+}
+
+class _NoteEditDialogState extends State<_NoteEditDialog> {
+  late final TextEditingController _app;
+  late final TextEditingController _note;
+
+  @override
+  void initState() {
+    super.initState();
+    _app = TextEditingController(text: widget.existing?.app ?? '');
+    _note = TextEditingController(text: widget.existing?.note ?? '');
+  }
+
+  @override
+  void dispose() {
+    _app.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final app = _app.text.trim();
+    final note = _note.text.trim();
+    if (app.isEmpty || note.isEmpty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    Navigator.of(context).pop(AppNote(app: app, note: note));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.strings;
+    return AlertDialog(
+      icon: const Icon(Icons.note_alt_outlined),
+      title: Text(widget.existing == null ? s.addNote : s.editNote),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _app,
+              maxLength: AppNote.maxAppChars,
+              decoration: InputDecoration(
+                labelText: s.noteAppLabel,
+                hintText: 'Chrome',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _note,
+              maxLength: AppNote.maxNoteChars,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(
+                labelText: s.noteTextLabel,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              s.pick(
+                'Guidance only. This note can never disable a safety '
+                    'confirmation.',
+                'လမ်းညွှန်ပဲ ဖြစ်ပါတယ်။ ဒီမှတ်စုက လုံခြုံရေး '
+                    'အတည်ပြုချက်ကို ဘယ်တော့မှ မပိတ်နိုင်ပါ။',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.cancel),
+        ),
+        FilledButton(onPressed: _save, child: Text(s.pick('Save', 'သိမ်းပါ'))),
+      ],
     );
   }
 }

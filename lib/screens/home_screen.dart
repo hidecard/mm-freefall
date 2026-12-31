@@ -3,7 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../engine/app_notes.dart';
+import '../engine/bench.dart';
+import '../engine/decider.dart';
 import '../engine/executor.dart';
+import '../engine/frame_signature.dart';
+import '../engine/live_session.dart';
 import '../engine/instant_commands.dart';
 import '../engine/provider_planner.dart';
 import '../engine/safety_gate.dart';
@@ -11,17 +16,29 @@ import '../engine/screen_capture.dart';
 import '../engine/settings_store.dart';
 import '../engine/voice_input.dart';
 import '../models/action.dart';
+import '../models/screen_frame.dart';
 import '../models/strings.dart';
+import '../widgets/companion_overlay.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.store, this.voice, this.screenCapture});
+  const HomeScreen({
+    super.key,
+    this.store,
+    this.voice,
+    this.screenCapture,
+    this.providerDecideOverride,
+  });
 
   /// Injectable for tests; defaults are the real secure store, native
   /// voice recognizer and one-shot screen capture.
   final SettingsStore? store;
   final VoiceInput? voice;
   final ScreenCapture? screenCapture;
+
+  /// Test seam for the optional provider decider; null uses the real
+  /// provider call.
+  final ProviderDecideFn? providerDecideOverride;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -56,6 +73,22 @@ class _HomeScreenState extends State<HomeScreen> {
   AgentAction? _previewAction;
   bool _running = false;
   bool _stopRequested = false;
+
+  // v0.3.0: per-app notes, decider toggle, bench, pause, live session.
+  List<AppNote> _notes = const [];
+  bool _askModelToDecide = false;
+  RunBench? _lastBench;
+  String? _lastRequest;
+  bool _paused = false;
+  String _pauseReason = 'input';
+  final _escTracker = EscTwiceTracker();
+  final _clock = BenchClock();
+  final _live = LiveSession();
+  final _frameGate = FrameChangeGate();
+  String? _liveStatus;
+  Completer<String?>? _liveVoiceCompleter;
+  Completer<String?>? _liveTypedCompleter;
+  DateTime? _frameCapturedAt;
   bool _showOnboarding = true;
   final Set<AgentMode> _consented = {};
 
@@ -93,6 +126,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _settings = saved.provider;
         _screen.sendEnabled = saved.sendScreenToModel;
         _screen.consentGiven = saved.screenConsentGiven;
+        _notes = saved.appNotes;
+        _askModelToDecide = saved.askModelToDecide;
       });
     } on SettingsStoreException catch (e) {
       // Secure storage unavailable: fall back to memory, say so plainly.
@@ -108,6 +143,8 @@ class _HomeScreenState extends State<HomeScreen> {
           provider: _settings,
           sendScreenToModel: _screen.sendEnabled,
           screenConsentGiven: _screen.consentGiven,
+          appNotes: _notes,
+          askModelToDecide: _askModelToDecide,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -168,7 +205,13 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (event.type == VoiceEventType.finalResult) {
         // Fill only — the user reviews and taps Run. Nothing auto-runs.
+        // (In a live session the final text is the turn the user
+        // consented to run; see the live consent dialog.)
         _voiceStatus = _s.voiceFilled;
+        final completer = _liveVoiceCompleter;
+        if (_live.active && completer != null && !completer.isCompleted) {
+          completer.complete(_transcript.finalText);
+        }
       } else if (event.type == VoiceEventType.error) {
         _voiceStatus = VoiceInput.friendlyError(
           event.code,
@@ -213,12 +256,100 @@ class _HomeScreenState extends State<HomeScreen> {
   void _talkTap() => _listening ? _stopVoice() : _startVoice();
 
   void _stop() {
-    if (_listening) {
+    if (_listening && !_live.active) {
       _stopVoice();
       return;
     }
-    if (!_running) return;
-    setState(() => _stopRequested = true);
+    if (!_running && !_live.active) return;
+    _stopFully();
+  }
+
+  /// Stops the run and any live session completely.
+  void _stopFully() {
+    _escTracker.reset();
+    _live.stop();
+    final voiceCompleter = _liveVoiceCompleter;
+    if (voiceCompleter != null && !voiceCompleter.isCompleted) {
+      voiceCompleter.complete(null);
+    }
+    final typedCompleter = _liveTypedCompleter;
+    if (typedCompleter != null && !typedCompleter.isCompleted) {
+      typedCompleter.complete(null);
+    }
+    if (_listening) _stopVoice();
+    if (mounted) {
+      setState(() {
+        _stopRequested = true;
+        _paused = false;
+        _liveStatus = null;
+      });
+    }
+  }
+
+  /// Pauses the current run/session between steps (Esc, or the user
+  /// touching the pointer/keyboard during a Background/Drive run).
+  void _pause(String reason) {
+    if (_paused || (!_running && !_live.active)) return;
+    // Interrupting live listening: the turn is abandoned and the
+    // session listens again after Resume.
+    final completer = _liveVoiceCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(null);
+    }
+    if (_listening) _stopVoice();
+    setState(() {
+      _paused = true;
+      _pauseReason = reason;
+      if (_live.active) _live.phase = LivePhase.paused;
+    });
+    _addLog(
+      const AgentAction(kind: ActionKind.note, label: 'Paused'),
+      StepStatus.planned,
+      reason == 'esc'
+          ? 'Esc paused the run. Resume, press Esc again quickly to '
+                'stop fully, or tap Stop.'
+          : 'Your input paused the run. Resume when ready, or tap Stop.',
+    );
+  }
+
+  void _resume() {
+    _escTracker.reset();
+    setState(() {
+      _paused = false;
+      if (_live.active) _live.phase = LivePhase.idle;
+    });
+  }
+
+  /// Esc: first press pauses a run/session, a second press within
+  /// 800ms stops it fully. With nothing running, Esc stops listening
+  /// as before. In-app only — no global OS hotkey.
+  void _onEsc() {
+    final busy = _running || _live.active;
+    final action = _escTracker.registerEsc(
+      nowMs: _clock.nowMs(),
+      busy: busy,
+      alreadyPaused: _paused,
+    );
+    switch (action) {
+      case EscAction.pause:
+        _pause('esc');
+      case EscAction.stop:
+        _stopFully();
+      case EscAction.none:
+        _stop();
+    }
+  }
+
+  /// User pointer/keyboard input during a Background/Drive run
+  /// pauses it, with a Resume/Stop bar.
+  void _onUserInputDuringRun() {
+    if (_running && _mode.executes && !_paused) _pause('input');
+  }
+
+  Future<void> _waitWhilePaused() async {
+    while (_paused && !_stopRequested && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
   }
 
   // ---------------------------------------------------------- screen attach
@@ -253,7 +384,10 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final frame = await _screenCapture.capture();
       if (!mounted) return false;
-      setState(() => _screen.attach(frame));
+      setState(() {
+        _screen.attach(frame);
+        _frameCapturedAt = DateTime.now();
+      });
       return true;
     } on ScreenCaptureException catch (e) {
       if (!mounted) return false;
@@ -332,34 +466,88 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _run() async {
+    // In a typed live turn, Run / Enter sends the turn instead.
+    final typedCompleter = _liveTypedCompleter;
+    if (_live.active && typedCompleter != null && !typedCompleter.isCompleted) {
+      typedCompleter.complete(_askController.text.trim());
+      return;
+    }
     final request = _askController.text.trim();
-    if (request.isEmpty || _running) {
+    if (request.isEmpty || _running || _live.active) {
       if (request.isEmpty) _askFocus.requestFocus();
       return;
     }
+    await _runRequest(request);
+  }
+
+  StepDecider _buildDecider() {
+    final configured =
+        _settings.kind != ProviderKind.demo &&
+        _settings.baseUrl.trim().isNotEmpty &&
+        _settings.model.trim().isNotEmpty;
+    return StepDecider(
+      askModel: _askModelToDecide,
+      providerConfigured: configured,
+      providerDecide:
+          widget.providerDecideOverride ??
+          (system, user) => _planner.decideRaw(
+            _settings,
+            systemPrompt: system,
+            userPrompt: user,
+          ),
+    );
+  }
+
+  /// Plans and runs one request through the mode rules, the safety
+  /// gate and (in Background/Drive) the per-step decider. Records
+  /// bench timings for the last run. Returns a short outcome line.
+  Future<String> _runRequest(
+    String request, {
+    ScreenFrame? liveFrame,
+    DateTime? screenCapturedAt,
+    bool liveTurn = false,
+  }) async {
     setState(() {
       _running = true;
       _stopRequested = false;
+      _paused = false;
     });
+    final bench = BenchRecorder(clock: _clock)
+      ..startRun(request: request, modeLabel: _mode.label);
+    _lastRequest = request;
+    var executed = 0;
+    var planned = 0;
+    var skipped = 0;
+    var failed = 0;
 
     List<AgentAction> plan;
+    DateTime? planScreenCapturedAt = screenCapturedAt;
+    final planStart = _clock.nowMs();
     try {
       final instant = _instant.parse(request, last: _lastAction);
       if (instant != null) {
-        if (_screen.hasFrame) {
+        if (_screen.hasFrame && !liveTurn) {
           _addLog(
             AgentAction(kind: ActionKind.note, label: request),
             StepStatus.planned,
             'Instant command — the attached screen was not sent anywhere.',
           );
         }
+        for (final note in AppNotes.matching(_notes, request: request)) {
+          _addLog(
+            AgentAction(kind: ActionKind.note, label: request),
+            StepStatus.planned,
+            'Instant command — the note for ${note.app} was not applied.',
+          );
+        }
         plan = instant;
       } else {
-        final frameToSend =
-            _screen.willSend && _settings.kind != ProviderKind.demo
-            ? _screen.frame
-            : null;
-        if (_screen.hasFrame && frameToSend == null) {
+        final frameToSend = liveTurn
+            ? liveFrame
+            : (_screen.willSend && _settings.kind != ProviderKind.demo
+                  ? _screen.frame
+                  : null);
+        if (!liveTurn && _screen.hasFrame && frameToSend == null) {
           _addLog(
             AgentAction(kind: ActionKind.note, label: request),
             StepStatus.planned,
@@ -369,10 +557,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       'is off in Provider settings.',
           );
         }
+        if (frameToSend != null && !liveTurn) {
+          planScreenCapturedAt = _frameCapturedAt;
+        }
         plan = await _planner.plan(
           request,
           _settings,
           screen: frameToSend,
+          notes: _notes,
           onNote: (note) => _addLog(
             AgentAction(kind: ActionKind.note, label: request),
             StepStatus.planned,
@@ -386,47 +578,112 @@ class _HomeScreenState extends State<HomeScreen> {
             'One screen image (${frameToSend.sizeLabel}) was sent to '
             '${_settings.kind.label} with this request.',
           );
-          // One-shot: the next request starts with no screen attached.
-          if (mounted) setState(_screen.consumeSentFrame);
+          if (!liveTurn && mounted) {
+            // One-shot: the next request starts with no screen attached.
+            setState(() {
+              _screen.consumeSentFrame();
+              _frameCapturedAt = null;
+            });
+          }
         }
       }
     } on ProviderException catch (e) {
+      bench.recordPlan(_clock.nowMs() - planStart);
       _addLog(
         AgentAction(kind: ActionKind.note, label: request),
         StepStatus.failed,
         e.message,
       );
-      if (mounted) setState(() => _running = false);
-      return;
+      if (mounted) {
+        setState(() {
+          _running = false;
+          _paused = false;
+          _lastBench = bench.finish();
+          _previewAction = null;
+        });
+      }
+      return 'planning failed: ${e.message}';
     }
+    bench.recordPlan(_clock.nowMs() - planStart);
 
+    final decider = _buildDecider();
     for (final action in plan) {
+      await _waitWhilePaused();
       if (_stopRequested) {
         _addLog(
           action,
           StepStatus.refused,
           'Stopped by you. Remaining steps were not run.',
         );
+        skipped++;
         break;
       }
-      if (!mounted) return;
+      if (!mounted) return 'stopped (screen closed)';
       setState(() => _previewAction = action);
 
-      var confirmedRisky = false;
-      final decision = _gate.evaluate(action);
-      if (decision.isRefused) {
-        _addLog(action, StepStatus.refused, decision.reason);
+      final gate = _gate.evaluate(action);
+      if (gate.isRefused) {
+        // A gate refusal is final; no decider verdict overrides it.
+        _addLog(action, StepStatus.refused, gate.reason);
+        bench.recordStep(label: action.label, decideMs: 0, executeMs: 0);
+        skipped++;
         continue;
       }
-      if (decision.needsConfirm) {
-        final ok = await _confirmRisky(action, decision.reason);
-        if (!mounted) return;
+
+      // Per-step decision (Background/Drive only; Dry-run/Guide plan
+      // only, so there is nothing to decide before executing).
+      var decideMs = 0;
+      var decision = const StepDecision(
+        verdict: DecisionVerdict.forMe,
+        reason: 'plan-only mode',
+        source: DecisionSource.heuristic,
+      );
+      if (_mode.executes) {
+        final decideStart = _clock.nowMs();
+        decision = await decider.decide(
+          action,
+          requestText: request,
+          screenAgeMs: planScreenCapturedAt == null
+              ? null
+              : DateTime.now().difference(planScreenCapturedAt).inMilliseconds,
+          onNote: (note) => _addLog(action, StepStatus.planned, note),
+        );
+        decideMs = _clock.nowMs() - decideStart;
+        _addLog(action, StepStatus.planned, decision.logLine);
+      }
+
+      final outcome = resolveStepOutcome(gate, decision);
+      if (outcome == StepOutcome.skip) {
+        _addLog(
+          action,
+          StepStatus.skipped,
+          'Skipped by decider (${decision.verdict.wire}): '
+          '${decision.reason}',
+        );
+        bench.recordStep(label: action.label, decideMs: decideMs, executeMs: 0);
+        skipped++;
+        continue;
+      }
+
+      var confirmedRisky = false;
+      if (outcome == StepOutcome.confirmFirst) {
+        final reason = gate.needsConfirm
+            ? gate.reason
+            : 'Decider marked this step risky: ${decision.reason}';
+        final ok = await _confirmRisky(action, reason);
+        if (!mounted) return 'stopped (screen closed)';
         if (ok != true) {
           _addLog(
             action,
             StepStatus.refused,
             'You did not confirm, so this step was skipped.',
           );
+          bench.recordStep(
+            label: action.label,
+            decideMs: decideMs,
+            executeMs: 0,
+          );
+          skipped++;
           continue;
         }
         confirmedRisky = true;
@@ -442,10 +699,13 @@ class _HomeScreenState extends State<HomeScreen> {
               ? 'Guide: shown in the companion preview, not executed.'
               : 'Dry-run: planned only, not executed.',
         );
+        bench.recordStep(label: action.label, decideMs: decideMs, executeMs: 0);
+        planned++;
         await Future<void>.delayed(const Duration(milliseconds: 300));
         continue;
       }
 
+      final executeStart = _clock.nowMs();
       if (action.kind == ActionKind.screenshot) {
         final ok = await _attachScreen(fromStep: true);
         _addLog(
@@ -455,6 +715,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ? 'Screenshot attached — preview shown, sent only when you run with a model.'
               : 'Screenshot was not captured. Nothing was sent.',
         );
+        bench.recordStep(
+          label: action.label,
+          decideMs: decideMs,
+          executeMs: _clock.nowMs() - executeStart,
+        );
+        if (ok) {
+          executed++;
+        } else {
+          failed++;
+        }
         continue;
       }
       final result = await _executor.execute(
@@ -468,6 +738,16 @@ class _HomeScreenState extends State<HomeScreen> {
         result.ok ? StepStatus.executed : StepStatus.failed,
         result.message,
       );
+      bench.recordStep(
+        label: action.label,
+        decideMs: decideMs,
+        executeMs: _clock.nowMs() - executeStart,
+      );
+      if (result.ok) {
+        executed++;
+      } else {
+        failed++;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
 
@@ -475,7 +755,238 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _running = false;
         _stopRequested = false;
+        _paused = false;
+        _lastBench = bench.finish();
+        // Companion dot returns to its corner after the run.
+        _previewAction = null;
       });
+    }
+    return _mode.executes
+        ? '$executed executed, $skipped skipped, $failed failed'
+        : '$planned planned (${_mode.label}, nothing executed), '
+              '$skipped skipped';
+  }
+
+  // ---------------------------------------------------------- live session
+
+  Future<void> _startLive() async {
+    if (_live.active || _running) return;
+    final s = _s;
+    if (!LiveSession.canStart(_settings.kind)) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(s.liveDemoCannot)));
+      return;
+    }
+    final destination =
+        '${_settings.kind.label} at ${_settings.baseUrl} '
+        '(model ${_settings.model})';
+    final voiceLine = _voice.nativeSupported
+        ? s.pick(
+            'The microphone listens again after each turn; the system '
+                'speech service may process the audio.',
+            'အလှည့်တိုင်းပြီးရင် မိုက်ခရိုဖုန်းက ပြန်နားထောင်ပါမယ်။ '
+                'စနစ် အသံဝန်ဆောင်မှုက အသံကို စီမံနိုင်ပါတယ်။',
+          )
+        : s.pick(
+            'Voice is not available on this platform, so live turns '
+                'are typed.',
+            'ဒီစက်မှာ အသံ မရလို့ live အလှည့်တွေကို ရိုက်ရပါမယ်။',
+          );
+    final screenLine = _screen.sendEnabled
+        ? s.pick(
+            '"Send screen to model" is ON: a fresh screen frame is '
+                'captured for each turn and sent to $destination, '
+                'unless it looks unchanged (>98% similar) since the '
+                'last frame sent.',
+            '"မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ဖွင့်ထားပါတယ်: '
+                'အလှည့်တိုင်း မျက်နှာပြင်ပုံ အသစ်ဖမ်းပြီး '
+                '$destination ဆီ ပို့ပါမယ်။ နောက်ဆုံးပို့တဲ့ပုံနဲ့ '
+                'မပြောင်းသလိုဖြစ်ရင် (>98% တူ) မပို့ပါ။',
+          )
+        : s.pick(
+            '"Send screen to model" is OFF: no screen frames are '
+                'captured or sent in this session. Only your turn '
+                'text goes to $destination.',
+            '"မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ပိတ်ထားပါတယ်: '
+                'ဒီ session မှာ မျက်နှာပြင်ပုံ မဖမ်းပါ၊ မပို့ပါ။ '
+                'အလှည့်စာသားပဲ $destination ဆီ သွားပါမယ်။',
+          );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.podcasts_outlined),
+        title: Text(s.liveStart),
+        content: SingleChildScrollView(
+          child: Text(
+            '${s.liveHonestLabel}\n\n$voiceLine\n\n$screenLine\n\n'
+            '${s.pick('Mode: ${_mode.label}. ${s.modeExplanation(_mode.name)} Risky steps still ask first; passwords are always refused. Stop anytime with the big Stop button, or Esc (pause) then Esc again quickly (stop). Say or type "stop" to end.', 'ပုံစံ: ${_mode.label}။ ${s.modeExplanation(_mode.name)} အန္တရာယ်ရှိတဲ့ အဆင့်က အရင် မေးဆဲပါ။ စကားဝှက်ကို အမြဲ ငြင်းပါတယ်။ Stop ခလုတ်ကြီး သို့မဟုတ် Esc (ခဏရပ်) ပြီးရင် Esc မြန်မြန် (ရပ်) နဲ့ အချိန်မရွေး ရပ်နိုင်ပါတယ်။ "stop" လို့ ပြော/ရိုက်ရင် ပြီးပါတယ်။')}',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(s.liveStart),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (_screen.sendEnabled && !_screen.consentGiven) {
+      setState(() => _screen.consentGiven = true);
+      await _persistSettings();
+      if (!mounted) return;
+    }
+    _frameGate.reset();
+    setState(() {
+      _live.start();
+      _liveStatus = s.liveHonestLabel;
+    });
+    _addLog(
+      const AgentAction(kind: ActionKind.note, label: 'Live session'),
+      StepStatus.planned,
+      'Live session started (${_mode.label}). Turn-based, not '
+      'realtime streaming.',
+    );
+    unawaited(_liveLoop());
+  }
+
+  Future<void> _liveLoop() async {
+    final s = _s;
+    while (_live.active && mounted) {
+      await _waitWhilePaused();
+      if (!_live.active || !mounted) break;
+
+      String? request;
+      if (_voice.nativeSupported) {
+        setState(() {
+          _live.phase = LivePhase.listening;
+          _liveStatus = s.liveListening;
+        });
+        final completer = Completer<String?>();
+        _liveVoiceCompleter = completer;
+        await _startVoice();
+        if (!_listening && _live.active && !_paused) {
+          // Voice could not start (permission/unavailable): end the
+          // session plainly instead of looping on the error.
+          _addLog(
+            const AgentAction(kind: ActionKind.note, label: 'Live session'),
+            StepStatus.failed,
+            'Live session ended: voice could not start. '
+            '${_voiceStatus ?? ''}',
+          );
+          break;
+        }
+        request = await completer.future;
+        _liveVoiceCompleter = null;
+      } else {
+        setState(() {
+          _live.phase = LivePhase.waitingTyped;
+          _liveStatus = s.liveTypeTurn;
+        });
+        final completer = Completer<String?>();
+        _liveTypedCompleter = completer;
+        _askFocus.requestFocus();
+        request = await completer.future;
+        _liveTypedCompleter = null;
+      }
+
+      if (!_live.active || !mounted) break;
+      if (request == null) continue; // paused/stopped mid-listen
+      final turnText = request.trim();
+      if (turnText.isEmpty) continue;
+      if (LiveSession.isStopPhrase(turnText)) {
+        _addLog(
+          const AgentAction(kind: ActionKind.note, label: 'Live session'),
+          StepStatus.planned,
+          'You said stop — live session ended.',
+        );
+        break;
+      }
+
+      final turn = _live.beginTurn();
+      final turnStart = _clock.nowMs();
+      setState(() {
+        _live.phase = LivePhase.planning;
+        _liveStatus = s.pick(
+          'Live turn $turn: planning…',
+          'Live အလှည့် $turn: အစီအစဉ်ချနေပါတယ်…',
+        );
+      });
+
+      ScreenFrame? frameToSend;
+      DateTime? capturedAt;
+      if (_screen.sendEnabled) {
+        try {
+          final frame = await _screenCapture.capture();
+          capturedAt = DateTime.now();
+          if (_frameGate.shouldSend(frame)) {
+            frameToSend = frame;
+            _frameGate.markSent(frame);
+            if (mounted) {
+              setState(() {
+                _screen.attach(frame);
+                _frameCapturedAt = capturedAt;
+              });
+            }
+            _addLog(
+              AgentAction(
+                kind: ActionKind.note,
+                label: 'Live turn $turn screen',
+              ),
+              StepStatus.planned,
+              'Fresh screen frame (${frame.sizeLabel}) captured for '
+              'this turn and sent to ${_settings.kind.label}.',
+            );
+          } else {
+            _addLog(
+              AgentAction(
+                kind: ActionKind.note,
+                label: 'Live turn $turn screen',
+              ),
+              StepStatus.planned,
+              'Screen looks unchanged (>98% similar to the last frame '
+              'sent), so it was not re-sent this turn.',
+            );
+          }
+        } on ScreenCaptureException catch (e) {
+          _addLog(
+            AgentAction(kind: ActionKind.note, label: 'Live turn $turn screen'),
+            StepStatus.failed,
+            '${e.message} This turn continues text-only.',
+          );
+        }
+      }
+      if (!_live.active || !mounted) break;
+
+      setState(() => _live.phase = LivePhase.acting);
+      final outcome = await _runRequest(
+        turnText,
+        liveFrame: frameToSend,
+        screenCapturedAt: capturedAt,
+        liveTurn: true,
+      );
+      final elapsed = _clock.nowMs() - turnStart;
+      _live.recordTurn(request: turnText, elapsedMs: elapsed, outcome: outcome);
+      // Result is logged/shown (there is no text-to-speech engine in
+      // this build, so nothing is spoken aloud).
+      _addLog(
+        AgentAction(kind: ActionKind.note, label: 'Live turn $turn result'),
+        StepStatus.planned,
+        'Turn $turn done in ${elapsed}ms: $outcome. '
+        '${_live.active ? 'Listening again.' : ''}',
+      );
+      if (mounted) setState(() {});
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    _live.stop();
+    if (_listening) await _stopVoice();
+    if (mounted) {
+      setState(() => _liveStatus = null);
     }
   }
 
@@ -517,6 +1028,8 @@ class _HomeScreenState extends State<HomeScreen> {
           initial: _settings,
           strings: _s,
           initialSendScreenToModel: _screen.sendEnabled,
+          initialAppNotes: _notes,
+          initialAskModelToDecide: _askModelToDecide,
           store: _store,
         ),
       ),
@@ -525,6 +1038,8 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _settings = result.provider;
         _screen.sendEnabled = result.sendScreenToModel;
+        _notes = result.appNotes;
+        _askModelToDecide = result.askModelToDecide;
       });
       await _persistSettings();
     }
@@ -537,61 +1052,129 @@ class _HomeScreenState extends State<HomeScreen> {
     final s = _s;
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): _stop,
+        const SingleActivator(LogicalKeyboardKey.escape): _onEsc,
         const SingleActivator(LogicalKeyboardKey.space, control: true): () =>
             _askFocus.requestFocus(),
       },
       child: Focus(
         autofocus: true,
-        child: Scaffold(
-          appBar: AppBar(
-            title: Text(s.appName),
-            actions: [
-              TextButton(
-                onPressed: () => setState(() => _burmese = !_burmese),
-                child: Text(_burmese ? 'EN' : 'မြန်မာ'),
-              ),
-              IconButton(
-                tooltip: s.settings,
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: _openSettings,
-              ),
-            ],
-          ),
-          body: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 900;
-                final left = _leftPane(s);
-                final right = _rightPane(s);
-                if (!wide) {
-                  return ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [left, const SizedBox(height: 16), right],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [left],
-                      ),
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey != LogicalKeyboardKey.escape) {
+            _onUserInputDuringRun();
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => _onUserInputDuringRun(),
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(s.appName),
+              actions: [
+                TextButton(
+                  onPressed: () => setState(() => _burmese = !_burmese),
+                  child: Text(_burmese ? 'EN' : 'မြန်မာ'),
+                ),
+                IconButton(
+                  tooltip: s.settings,
+                  icon: const Icon(Icons.settings_outlined),
+                  onPressed: _openSettings,
+                ),
+              ],
+            ),
+            body: SafeArea(
+              child: Column(
+                children: [
+                  if (_paused) _pauseBar(s),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final wide = constraints.maxWidth >= 900;
+                        final left = _leftPane(s);
+                        final right = _rightPane(s);
+                        if (!wide) {
+                          return ListView(
+                            padding: const EdgeInsets.all(16),
+                            children: [left, const SizedBox(height: 16), right],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: ListView(
+                                padding: const EdgeInsets.all(16),
+                                children: [left],
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: ListView(
+                                padding: const EdgeInsets.fromLTRB(
+                                  0,
+                                  16,
+                                  16,
+                                  16,
+                                ),
+                                children: [right],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
-                    Expanded(
-                      flex: 2,
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(0, 16, 16, 16),
-                        children: [right],
-                      ),
-                    ),
-                  ],
-                );
-              },
+                  ),
+                ],
+              ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Resume/Stop bar shown while a run/session is paused (Esc or
+  /// the user's own input during a Background/Drive run).
+  Widget _pauseBar(AppStrings s) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      color: scheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Icon(Icons.pause_circle_outline, color: scheme.onErrorContainer),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Text(
+                '${s.pausedTitle}: '
+                '${_pauseReason == 'esc' ? s.pausedByEsc : s.pausedByInput}',
+                style: TextStyle(color: scheme.onErrorContainer),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: _resume,
+              icon: const Icon(Icons.play_arrow),
+              label: Text(s.resume),
+              style: FilledButton.styleFrom(minimumSize: const Size(120, 48)),
+            ),
+            FilledButton.icon(
+              onPressed: _stopFully,
+              icon: const Icon(Icons.stop_circle_outlined),
+              label: Text(s.stop),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(120, 48),
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -711,7 +1294,12 @@ class _HomeScreenState extends State<HomeScreen> {
             if (_screen.hasFrame) ...[
               const SizedBox(width: 12),
               TextButton.icon(
-                onPressed: _running ? null : () => setState(_screen.detach),
+                onPressed: _running
+                    ? null
+                    : () => setState(() {
+                        _screen.detach();
+                        _frameCapturedAt = null;
+                      }),
                 icon: const Icon(Icons.close),
                 label: Text(s.removeScreen),
               ),
@@ -728,7 +1316,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
         const SizedBox(height: 8),
         Text(s.focusAskHint, style: Theme.of(context).textTheme.bodySmall),
-        if (_running) ...[
+        const SizedBox(height: 16),
+        _liveCard(s),
+        if (_running && !_live.active) ...[
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: _stop,
@@ -865,6 +1455,7 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _companionCard(s),
+        if (_lastBench != null) ...[const SizedBox(height: 16), _benchCard(s)],
         const SizedBox(height: 16),
         Card(
           child: Padding(
@@ -924,6 +1515,51 @@ class _HomeScreenState extends State<HomeScreen> {
                             : s.pick(
                                 'Send screen to model: OFF.',
                                 'မျက်နှာပြင်ကို model ဆီ ပို့ပါ: ပိတ်။',
+                              ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.note_alt_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.pick(
+                          'Per-app notes: ${_notes.length} saved. '
+                              'Guidance only — never disables a '
+                              'confirmation.',
+                          'App အလိုက် မှတ်စု: ${_notes.length} ခု '
+                              'သိမ်းထားပါတယ်။ လမ်းညွှန်ပဲ — အတည်ပြုချက်ကို '
+                              'မပိတ်ပါ။',
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.rule_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _askModelToDecide && _settings.kind != ProviderKind.demo
+                            ? s.pick(
+                                'Ask model to decide: ON (heuristic '
+                                    'fallback on invalid/slow replies).',
+                                'Model ကို ဆုံးဖြတ်ခိုင်းပါ: ဖွင့် '
+                                    '(အဖြေ မမှန်/နှေးရင် heuristic)။',
+                              )
+                            : s.pick(
+                                'Ask model to decide: OFF (offline '
+                                    'heuristic decides each step).',
+                                'Model ကို ဆုံးဖြတ်ခိုင်းပါ: ပိတ် '
+                                    '(offline heuristic က ဆုံးဖြတ်ပါတယ်)။',
                               ),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
@@ -1033,7 +1669,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     'screen-capture consent for Attach screen, the Mm '
                     'Freefall accessibility service for Android '
                     'Drive/Background (Settings > Accessibility), and the '
-                    'local Go brain at 127.0.0.1:8765 on desktop.',
+                    'local Go brain at 127.0.0.1:8765 on desktop.\n\nNew: per-app notes in Provider settings (guidance only, never disable confirmations), an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, touching during a Drive/Background run pauses it, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -1055,7 +1691,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
                     'Drive/Background အတွက် accessibility service '
                     '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။',
+                    '127.0.0.1:8765။\n\nအသစ်: Provider ဆက်တင်မှာ app အလိုက် မှတ်စု (လမ်းညွှန်ပဲ၊ အတည်ပြုချက် မပိတ်ပါ)၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် ရွေးချယ်နိုင် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo မရပါ)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ Drive/Background run ချိန် ထိရင် ခဏရပ်၊ နောက်ဆုံး run bench ဇယား။',
               ),
             ),
             const SizedBox(height: 12),
@@ -1075,7 +1711,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _companionCard(AppStrings s) {
     final action = _previewAction;
-    final scheme = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -1117,53 +1752,13 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            // Simple mock screen showing where the step would act.
-            AspectRatio(
-              aspectRatio: 16 / 10,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: scheme.outlineVariant),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      top: 12,
-                      child: Container(
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: scheme.surface,
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 12,
-                      right: 64,
-                      top: 40,
-                      child: Container(
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: scheme.surface,
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                      ),
-                    ),
-                    Center(
-                      child: Icon(
-                        action == null
-                            ? Icons.touch_app_outlined
-                            : _actionIcon(action.kind),
-                        size: 44,
-                        color: scheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            // Animated companion: flies to the step target, pulses
+            // before a click, ring in Guide mode, returns after.
+            CompanionOverlay(
+              action: action,
+              mode: _mode,
+              referenceWidth: _screen.frame?.width.toDouble(),
+              referenceHeight: _screen.frame?.height.toDouble(),
             ),
             const SizedBox(height: 12),
             Text(
@@ -1181,6 +1776,216 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Turn-based live session card: honest label, start, big Stop,
+  /// status and the per-turn session log.
+  Widget _liveCard(AppStrings s) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.podcasts_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.liveSession,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (_live.active)
+                  Chip(
+                    label: Text(
+                      s.pick(
+                        'Live · turn ${_live.turn}',
+                        'Live · အလှည့် ${_live.turn}',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              s.liveHonestLabel,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (_liveStatus != null) ...[
+              const SizedBox(height: 8),
+              Text(_liveStatus!),
+            ],
+            const SizedBox(height: 12),
+            if (!_live.active)
+              FilledButton.icon(
+                onPressed: _running ? null : _startLive,
+                icon: const Icon(Icons.podcasts_outlined),
+                label: Text(s.liveStart),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+              )
+            else ...[
+              if (_live.phase == LivePhase.waitingTyped) ...[
+                FilledButton.icon(
+                  onPressed: _run,
+                  icon: const Icon(Icons.send_outlined),
+                  label: Text(s.liveSendTurn),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              // Big Stop, always visible during a live session.
+              FilledButton.icon(
+                onPressed: _stopFully,
+                icon: const Icon(Icons.stop_circle_outlined, size: 28),
+                label: Text(s.liveStop, style: const TextStyle(fontSize: 18)),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(64),
+                  backgroundColor: scheme.error,
+                  foregroundColor: scheme.onError,
+                ),
+              ),
+            ],
+            if (_live.log.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(s.liveLog, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 4),
+              for (final entry in _live.log.reversed.take(6))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    entry.line,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Bench table for the last run only (in memory, no disk), with
+  /// copy-to-clipboard export and replay of the last request.
+  Widget _benchCard(AppStrings s) {
+    final bench = _lastBench!;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.timer_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.benchTitle,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Chip(label: Text('${bench.totalMs}ms')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '"${bench.request}" · ${bench.modeLabel}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columnSpacing: 16,
+                headingRowHeight: 36,
+                dataRowMinHeight: 32,
+                dataRowMaxHeight: 48,
+                columns: const [
+                  DataColumn(label: Text('Step')),
+                  DataColumn(label: Text('Plan'), numeric: true),
+                  DataColumn(label: Text('Decide'), numeric: true),
+                  DataColumn(label: Text('Exec'), numeric: true),
+                  DataColumn(label: Text('Total'), numeric: true),
+                ],
+                rows: [
+                  for (var i = 0; i < bench.steps.length; i++)
+                    DataRow(
+                      cells: [
+                        DataCell(
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 150),
+                            child: Text(
+                              '${i + 1}. ${bench.steps[i].label}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        DataCell(Text('${bench.steps[i].planMs}')),
+                        DataCell(Text('${bench.steps[i].decideMs}')),
+                        DataCell(Text('${bench.steps[i].executeMs}')),
+                        DataCell(Text('${bench.steps[i].totalMs}')),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+            Text(
+              s.pick(
+                'Milliseconds. Plan time is on the first row '
+                    '(planning happens once per run). Last run only — '
+                    'kept in memory, not saved to disk.',
+                'မီလီစက္ကန့်။ Plan အချိန်က ပထမအတန်းမှာ '
+                    '(တစ်ခါ run ရင် တစ်ခါပဲ အစီအစဉ်ချပါတယ်)။ '
+                    'နောက်ဆုံး run ပဲ — မှတ်ဉာဏ်ထဲမှာပဲ၊ disk မှာ '
+                    'မသိမ်းပါ။',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: bench.exportText()),
+                    );
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(s.benchCopied)));
+                  },
+                  icon: const Icon(Icons.copy_outlined),
+                  label: Text(s.benchCopy),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: (_running || _live.active || _lastRequest == null)
+                      ? null
+                      : () {
+                          setState(() => _askController.text = _lastRequest!);
+                          _run();
+                        },
+                  icon: const Icon(Icons.replay_outlined),
+                  label: Text(s.replay),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _logTile(StepLogEntry entry) {
     final scheme = Theme.of(context).colorScheme;
     final (icon, color) = switch (entry.status) {
@@ -1189,6 +1994,7 @@ class _HomeScreenState extends State<HomeScreen> {
       StepStatus.executed => (Icons.task_alt_outlined, Colors.green),
       StepStatus.refused => (Icons.block_outlined, scheme.error),
       StepStatus.failed => (Icons.error_outline, scheme.error),
+      StepStatus.skipped => (Icons.skip_next_outlined, scheme.tertiary),
     };
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1208,29 +2014,5 @@ class _HomeScreenState extends State<HomeScreen> {
     AgentMode.guide => Icons.explore_outlined,
     AgentMode.background => Icons.layers_outlined,
     AgentMode.drive => Icons.directions_car_outlined,
-  };
-
-  IconData _actionIcon(ActionKind kind) => switch (kind) {
-    ActionKind.scrollDown => Icons.arrow_downward,
-    ActionKind.scrollUp => Icons.arrow_upward,
-    ActionKind.nextTab => Icons.tab_outlined,
-    ActionKind.zoomIn => Icons.zoom_in,
-    ActionKind.zoomOut => Icons.zoom_out,
-    ActionKind.pressKeys => Icons.keyboard_outlined,
-    ActionKind.click => Icons.touch_app_outlined,
-    ActionKind.typeText => Icons.text_fields_outlined,
-    ActionKind.openApp => Icons.apps_outlined,
-    ActionKind.goBack => Icons.arrow_back,
-    ActionKind.goHome => Icons.home_outlined,
-    ActionKind.recents => Icons.view_carousel_outlined,
-    ActionKind.swipe => Icons.swipe_outlined,
-    ActionKind.find => Icons.search_outlined,
-    ActionKind.wait => Icons.hourglass_empty_outlined,
-    ActionKind.send => Icons.send_outlined,
-    ActionKind.delete => Icons.delete_outline,
-    ActionKind.pay => Icons.payments_outlined,
-    ActionKind.submit => Icons.upload_outlined,
-    ActionKind.screenshot => Icons.screenshot_monitor_outlined,
-    ActionKind.note => Icons.info_outline,
   };
 }
