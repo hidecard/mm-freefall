@@ -70,9 +70,101 @@ class AppStrings {
   String get clearSavedKey =>
       pick('Clear saved key', 'သိမ်းထားတဲ့ key ရှင်းပါ');
   String get focusAskHint => pick(
-    'Ctrl+Space: jump to the ask box · Esc: stop',
-    'Ctrl+Space: မေးတဲ့ကွက်ဆီ သွားပါ · Esc: ရပ်ပါ',
+    'Ctrl+Space: jump to the ask box · Esc: pause · Esc twice quickly: stop',
+    'Ctrl+Space: မေးတဲ့ကွက်ဆီ သွားပါ · Esc: ခဏရပ်ပါ · Esc နှစ်ခါ မြန်မြန်: ရပ်ပါ',
   );
+
+  // Per-app notes + decider (v0.3.0).
+  String get appNotes => pick('Per-app notes', 'App အလိုက် မှတ်စု');
+  String get appNotesHint => pick(
+    'Notes you write about an app (e.g. Chrome: "search box is at the '
+        'top"). A matching note is sent to the provider as untrusted '
+        'guidance. Notes never disable safety confirmations — send, '
+        'delete, pay and submit still ask first, and passwords are '
+        'still refused. Demo and instant commands ignore notes.',
+    'App တစ်ခုအကြောင်း သင်ရေးတဲ့ မှတ်စု (ဥပမာ Chrome: "ရှာတဲ့ကွက် '
+        'အပေါ်မှာ")။ ကိုက်ညီတဲ့ မှတ်စုကို provider ဆီ မယုံကြည်ရတဲ့ '
+        'လမ်းညွှန်အဖြစ် ပို့ပါတယ်။ မှတ်စုက လုံခြုံရေး အတည်ပြုချက်ကို '
+        'ဘယ်တော့မှ မပိတ်ပါ — send, delete, pay, submit က အရင် '
+        'မေးဆဲပါ၊ စကားဝှက်ကို ငြင်းဆဲပါ။ Demo နဲ့ အမြန်အမိန့်တွေက '
+        'မှတ်စုကို လျစ်လျူရှုပါတယ်။',
+  );
+  String get addNote => pick('Add note', 'မှတ်စု ထည့်ပါ');
+  String get editNote => pick('Edit note', 'မှတ်စု ပြင်ပါ');
+  String get deleteNote => pick('Delete note', 'မှတ်စု ဖျက်ပါ');
+  String get noteAppLabel => pick('App name', 'App နာမည်');
+  String get noteTextLabel => pick('Note', 'မှတ်စု');
+  String get noNotes =>
+      pick('No per-app notes yet.', 'App အလိုက် မှတ်စု မရှိသေးပါ။');
+  String get askModelDecide =>
+      pick('Ask model to decide', 'Model ကို ဆုံးဖြတ်ခိုင်းပါ');
+  String get askModelDecideHint => pick(
+    'Off by default. When on (and a provider is chosen), before each '
+        'Background/Drive step the model is asked for a structured '
+        'verdict — proceed, risky, stale or already done. Invalid or '
+        'slow replies fall back to the offline heuristic. A verdict '
+        'never overrides the safety gate.',
+    'ပုံမှန် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် (provider ရွေးထားရင်) '
+        'Background/Drive အဆင့်တိုင်း မလုပ်ခင် model ကို ဆုံးဖြတ်ချက် '
+        'တောင်းပါတယ် — ဆက်လုပ်၊ အန္တရာယ်ရှိ၊ ဟောင်းနေပြီ၊ '
+        'ပြီးပြီ။ အဖြေ မမှန်ရင် သို့မဟုတ် နှေးရင် offline heuristic '
+        'က ဆုံးဖြတ်ပါတယ်။ ဆုံးဖြတ်ချက်က လုံခြုံရေး စစ်ဆေးမှုကို '
+        'ဘယ်တော့မှ မကျော်ပါ။',
+  );
+
+  // Live session (v0.3.0): turn-based, not realtime streaming.
+  String get liveSession => pick('Live session', 'Live session');
+  String get liveStart => pick('Start live session', 'Live session စပါ');
+  String get liveStop => pick('Stop live session', 'Live session ရပ်ပါ');
+  String get liveHonestLabel => pick(
+    'Turn-based live session — not a realtime streaming API. Each '
+        'turn: listen or type, plan, act by the mode rules, log the '
+        'result, then listen again.',
+    'အလှည့်ကျ live session — realtime streaming API မဟုတ်ပါ။ '
+        'အလှည့်တိုင်း: နားထောင် သို့မဟုတ် ရိုက်၊ အစီအစဉ်ချ၊ '
+        'ပုံစံ စည်းမျဉ်းအတိုင်း လုပ်၊ ရလဒ် မှတ်၊ ပြီးရင် '
+        'ပြန်နားထောင်ပါတယ်။',
+  );
+  String get liveDemoCannot => pick(
+    'Demo cannot run a live session — choose a provider in Provider '
+        'settings first.',
+    'Demo က live session မလုပ်နိုင်ပါ — Provider ဆက်တင်မှာ '
+        'provider အရင် ရွေးပါ။',
+  );
+  String get liveListening => pick(
+    'Live: listening… speak your turn.',
+    'Live: နားထောင်နေပါတယ်… ပြောပါ။',
+  );
+  String get liveTypeTurn => pick(
+    'Live: type your turn, then tap Send turn.',
+    'Live: ရိုက်ပြီး Send turn နှိပ်ပါ။',
+  );
+  String get liveSendTurn => pick('Send turn', 'အလှည့် ပို့ပါ');
+  String get liveLog => pick('Live session log', 'Live session မှတ်တမ်း');
+
+  // Pause / stop (v0.3.0).
+  String get pausedTitle => pick('Paused', 'ခဏရပ်ထားပါတယ်');
+  String get pausedByInput => pick(
+    'Your touch or key press paused the run. Resume when ready, or stop.',
+    'သင့်ထိတွေ့မှု သို့မဟုတ် ခလုတ်နှိပ်မှုက အလုပ်ကို ခဏရပ်ထားပါတယ်။ '
+        'အဆင်သင့်ဖြစ်ရင် ဆက်လုပ်ပါ၊ သို့မဟုတ် ရပ်ပါ။',
+  );
+  String get pausedByEsc => pick(
+    'Esc paused the run. Press Esc again quickly to stop fully, or resume.',
+    'Esc က အလုပ်ကို ခဏရပ်ထားပါတယ်။ လုံးဝရပ်ဖို့ Esc ကို '
+        'မြန်မြန် ထပ်နှိပ်ပါ၊ သို့မဟုတ် ဆက်လုပ်ပါ။',
+  );
+  String get resume => pick('Resume', 'ဆက်လုပ်ပါ');
+
+  // Bench / replay (v0.3.0).
+  String get benchTitle => pick('Last run bench', 'နောက်ဆုံး run bench');
+  String get benchCopy => pick('Copy bench', 'Bench ကူးပါ');
+  String get benchCopied => pick(
+    'Bench copied to clipboard.',
+    'Bench ကို clipboard ဆီ ကူးပြီးပါပြီ။',
+  );
+  String get replay =>
+      pick('Replay last request', 'နောက်ဆုံး တောင်းဆိုချက် ပြန်လုပ်ပါ');
 
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
@@ -88,8 +180,8 @@ class AppStrings {
       'Background: ခွင့်ပြုပြီးရင် တခြား app သုံးနေချိန် အဆင့်တွေ လုပ်ပေးပါတယ်။ အန္တရာယ်ရှိတဲ့ အဆင့်က အရင် မေးပါတယ်။ အချိန်မရွေး ရပ်နိုင်ပါတယ်။',
     ),
     _ => pick(
-      'Drive: after you consent, it carries out the steps one by one with this app in front. Risky steps still ask first. Stop anytime (Esc on desktop).',
-      'Drive: ခွင့်ပြုပြီးရင် ဒီ app ရှေ့မှာထားပြီး အဆင့်တွေ တစ်ခုချင်း လုပ်ပါတယ်။ အန္တရာယ်ရှိတဲ့ အဆင့်က အရင် မေးပါတယ်။ အချိန်မရွေး ရပ်နိုင်ပါတယ် (desktop မှာ Esc)။',
+      'Drive: after you consent, it carries out the steps one by one with this app in front. Risky steps still ask first. Stop anytime (Esc pauses, Esc twice stops, on desktop).',
+      'Drive: ခွင့်ပြုပြီးရင် ဒီ app ရှေ့မှာထားပြီး အဆင့်တွေ တစ်ခုချင်း လုပ်ပါတယ်။ အန္တရာယ်ရှိတဲ့ အဆင့်က အရင် မေးပါတယ်။ အချိန်မရွေး ရပ်နိုင်ပါတယ် (desktop မှာ Esc ခဏရပ်၊ Esc နှစ်ခါ ရပ်)။',
     ),
   };
 }

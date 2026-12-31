@@ -132,7 +132,7 @@ class AgentAction {
 }
 
 /// What happened to one step in the log.
-enum StepStatus { planned, confirmed, executed, refused, failed }
+enum StepStatus { planned, confirmed, executed, refused, failed, skipped }
 
 /// One line of the step log.
 class StepLogEntry {
