@@ -204,6 +204,46 @@ class AppStrings {
     'ကိုယ်ပိုင် အမြန် pack: စကားစု $count ခု ထည့်ထားပါတယ်။',
   );
 
+  // Speak results (v0.5.0): off by default, final summary only.
+  String get speakResults => pick('Speak results', 'ရလဒ် ဖတ်ပြပါ');
+  String get speakResultsHint => pick(
+    'Off by default. When on, the final summary of a run or live '
+        'turn (e.g. "Done. 3 executed, 0 skipped, 0 failed.") is '
+        'spoken aloud in the UI language — English UI speaks '
+        'English, မြန်မာ UI speaks Burmese. Steps are never spoken '
+        'one by one. Esc or Stop stops the speech. Android uses the '
+        'system speech engine, macOS the system voice, Linux '
+        'espeak-ng or spd-say if installed; on Windows and iOS it '
+        'is not available in this version and the log says so.',
+    'ပုံမှန် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် run သို့မဟုတ် live '
+        'အလှည့်ရဲ့ နောက်ဆုံး အကျဉ်းချုပ်ကို UI ဘာသာနဲ့ '
+        'ဖတ်ပြပါတယ် — မြန်မာ UI က မြန်မာလို ဖတ်ပါတယ်။ '
+        'အဆင့်တွေကို တစ်ခုချင်း မဖတ်ပါ။ Esc သို့မဟုတ် Stop က '
+        'အသံကို ရပ်ပါတယ်။ Android က စနစ် အသံအင်ဂျင်၊ macOS က '
+        'စနစ် အသံ၊ Linux က espeak-ng သို့မဟုတ် spd-say '
+        'ရှိရင် သုံးပါတယ်။ Windows နဲ့ iOS မှာ ဒီဗားရှင်း '
+        'မရဘဲ မှတ်တမ်းမှာ ပြောပါမယ်။',
+  );
+
+  // Android accessibility privacy (v0.5.0): named-target click and
+  // typing need to look at visible labels; say exactly what happens.
+  String get accessibilityPrivacyNote => pick(
+    'Android accessibility (Drive/Background): to click a button '
+        'you named (e.g. "click Search") and to type into the '
+        'focused field, Mm Freefall reads the visible labels on '
+        'screen on this device only, just to find that target. '
+        'Screen content is never sent anywhere, stored, or read '
+        'while you are not running a step. Typing into a password '
+        'field is always refused.',
+    'Android accessibility (Drive/Background): သင်ပြောတဲ့ '
+        'ခလုတ်ကို နှိပ်ဖို့ (ဥပမာ "click Search") နဲ့ '
+        'ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ Mm Freefall က မျက်နှာပြင်ပေါ်က '
+        'မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်၊ '
+        'အဲဒီနေရာ ရှာဖို့ပဲပါ။ မျက်နှာပြင် အကြောင်းအရာကို '
+        'ဘယ်ကိုမှ မပို့ပါ၊ မသိမ်းပါ၊ အဆင့် မလုပ်ချိန်မှာ '
+        'မဖတ်ပါ။ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။',
+  );
+
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
       'Dry-run: plans the steps and shows them. Nothing on your device is touched.',
