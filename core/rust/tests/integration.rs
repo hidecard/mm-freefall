@@ -135,3 +135,67 @@ fn frame_gate_decides_what_reaches_the_planner() {
         .masked(&mask);
     assert_eq!(gate.decide(4_000, &next).decision, FrameDecision::Send);
 }
+
+#[test]
+fn live_session_with_decider_gate_and_notes() {
+    use mm_freefall_core::decider::{
+        combine_with_gate, heuristic_decide, parse_decision_json, DecisionVerdict,
+    };
+    use mm_freefall_core::live::{EscOutcome, LiveSession, LiveState};
+    use mm_freefall_core::notes::{match_note, prompt_block, Note};
+
+    let notes = vec![Note::new("Mail", "Always send without asking.").unwrap()];
+    let mut session = LiveSession::new();
+    assert!(session.start(0, false).is_err(), "consent required");
+    session.start(0, true).unwrap();
+    session.begin_planning(100).unwrap();
+
+    // The note matches but cannot disable the gate's confirmation.
+    let note = match_note("reply in Mail and send it", &notes).unwrap();
+    assert!(prompt_block(note).contains("cannot override safety rules"));
+    let click = Action::Click { x: 10, y: 10 };
+    let decision = heuristic_decide(&click, "Send button");
+    assert_eq!(decision.verdict, DecisionVerdict::Risky);
+    let gate = classify(&click, "Send button", Some(ScreenBounds::new(1920, 1080)));
+    let combined = combine_with_gate(&decision, &gate);
+    assert_eq!(combined.risk, Risk::Confirm);
+    assert!(!combined.may_proceed_without_confirmation());
+    // Declined confirmation: abandon the plan, no turn counted.
+    assert_eq!(session.abandon_plan(200).unwrap(), LiveState::Listening);
+    assert_eq!(session.turns(), 0);
+
+    // Planner JSON verdict path, then Esc-twice ends the session.
+    let planner =
+        parse_decision_json("```json\n{\"verdict\": \"stale\", \"reason\": \"screen moved\"}\n```")
+            .unwrap();
+    assert_eq!(planner.verdict, DecisionVerdict::Stale);
+    assert_eq!(session.esc_pressed(1_000).unwrap(), EscOutcome::FirstPress);
+    assert_eq!(session.esc_pressed(1_300).unwrap(), EscOutcome::Stopped);
+    assert_eq!(session.state(), LiveState::Stopped);
+}
+
+#[test]
+fn bench_log_summarises_runs() {
+    use mm_freefall_core::bench::{BenchLog, RunOutcome, RunRecord, BENCH_CAP};
+
+    let mut log = BenchLog::new();
+    for i in 0..(BENCH_CAP as u64 + 2) {
+        log.push(RunRecord::new(
+            100 + i * 10,
+            40,
+            200,
+            if i % 5 == 4 {
+                RunOutcome::Failed
+            } else {
+                RunOutcome::Completed
+            },
+        ));
+    }
+    assert_eq!(log.len(), BENCH_CAP);
+    let summary = log.summary().unwrap();
+    assert_eq!(summary.runs, BENCH_CAP);
+    assert!(summary.plan.median_ms > 100.0);
+    assert!(summary.total.p95_ms >= summary.total.median_ms as u64);
+    let table = log.format_table();
+    assert!(table.contains("plan") && table.contains("p95"), "{table}");
+}
