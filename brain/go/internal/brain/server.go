@@ -7,6 +7,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +54,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/screen", s.only(http.MethodPost, s.handleScreen))
 	mux.HandleFunc("/v1/transcribe", s.only(http.MethodPost, s.handleTranscribe))
 	mux.HandleFunc("/v1/bench", s.only(http.MethodGet, s.handleBench))
+	mux.HandleFunc("/v1/packs", s.only(http.MethodGet, s.handlePacks))
 	return s.logRequests(mux)
 }
 
@@ -163,6 +166,30 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleDoctor(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, Doctor(s.Cfg, s.Executor))
+}
+
+// handlePacks serves the verified community pack registry index.
+// When no registry directory is present it serves a plain empty
+// index — packs are optional, never an error. A registry that is
+// present but fails verification (bad hash, invalid pack) is a 500:
+// unverified packs are never listed.
+func (s *Server) handlePacks(w http.ResponseWriter, _ *http.Request) {
+	dir := FindRegistryDir(s.Cfg.RegistryDir)
+	if dir == "" {
+		writeJSON(w, http.StatusOK, EmptyRegistry())
+		return
+	}
+	if _, err := os.Stat(filepath.Join(dir, "index.json")); err != nil {
+		writeJSON(w, http.StatusOK, EmptyRegistry())
+		return
+	}
+	index, err := LoadRegistry(dir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError,
+			map[string]string{"error": "pack registry failed verification: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, index)
 }
 
 func (s *Server) handleBench(w http.ResponseWriter, _ *http.Request) {
