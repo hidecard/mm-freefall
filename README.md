@@ -54,7 +54,7 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.4.0
+## Features in v0.5.0
 
 - **Instant commands, no model** — scroll, next tab, zoom, press keys,
   click, type, open app, again, a little more/less, back/home/recents,
@@ -101,14 +101,15 @@ Run anyway; macOS — right-click → Open.
   they can never disable confirmations.
 - **Replay + bench (v0.3)** — per-step plan/decide/execute timing
   table with copy export.
-- **Linux + iOS guide-only (v0.4)** — Linux planner/guide/instant;
+- **Linux execution + Android named target + TTS (v0.5)** — xdotool/scrot via brain, click by name + type on Android (password refused), speak results optional.
+- **Linux + iOS guide-only (v0.4)** — iOS guide-only; Linux now executes via brain (v0.5),
   iOS cannot control other apps, so Guide/Dry-run only, stated plainly.
 - **Pack registry (v0.4)** — community instant/app-note packs with
   SHA-256 index, validate CLI, custom pack import (risky rejected).
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v0.4.0)
+## Honest limits (v0.5.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows has no native
