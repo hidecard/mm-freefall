@@ -20,7 +20,10 @@ an action after the gate approves it and the mode allows it.
 | `grammar` | Instant commands, English + Burmese (`parse_request`, `parse_request_with_last`) |
 | `gate` | Safety gate: `classify(action, context, bounds) -> GateDecision` (EN + MM reasons) |
 | `mode` | `DryRun` / `Guide` / `Background` / `Drive`, `can_execute()`, `allows(risk, confirmed)` |
-| `decider` | `is_risky`, `looks_done`, `is_for_me` heuristics (documented, biased to asking) |
+| `decider` | `is_risky`, `looks_done`, `is_for_me` heuristics (documented, biased to asking) + structured decider: `DecisionVerdict` (`for_me`/`done`/`risky`/`stale`), strict `parse_decision_json`, `heuristic_decide`, `combine_with_gate` (never downgrades a gate refusal) |
+| `live` | Live-session state machine: `Idle`/`Listening`/`Planning`/`Acting`/`Paused`/`Stopped`, consent to start, stop from anywhere, user-touch pause, Esc-twice stop, turn/time caps, EN + MM labels/refusals |
+| `bench` | Ring log of the last 20 runs (`plan_ms`/`decide_ms`/`execute_ms`/`total_ms` + outcome), median/p95 summary, plain-text `format_table()` |
+| `notes` | Per-app notes policy: `Note` caps (app ≤64, text ≤500 chars), `match_note`, delimited untrusted `prompt_block` that cannot override safety/confirms |
 | `timing` | Six clocks per step (observation/transport/inference/dispatch/app/feedback), median/p95 summary |
 | `frame` | Screen-frame change gate: 32×18 luminance signature + FNV hash, changed ratio, threshold/min-interval `ChangeGate`, exclusion-rect masking (pure, never captures) |
 | `transcript` | Partial/final `TranscriptBuffer`, wake/stop phrases EN + MM, complete-request + start-planning heuristics |
@@ -90,6 +93,8 @@ cargo run -- demo "အောက်ဆင်း"
 printf 'click 640 360\ntype hello\n' | cargo run -- parse
 cargo run -- doctor                 # version, platform, modules, mode defaults
 cargo run -- frame-demo             # change-gate decisions on synthetic frames (no capture)
+cargo run -- live-demo              # live-session transitions (consent, pause, Esc-twice)
+cargo run -- bench-demo             # bench table from synthetic run records
 cargo run -- --help
 ```
 
@@ -138,6 +143,44 @@ start-while-talking: stop phrases act immediately, a
 complete-looking partial needs 400ms of stability, any other
 partial needs a 1500ms pause. This is speculative planning only —
 execution still needs the final transcript, the gate, and the mode.
+
+## Live session, structured decider, bench, notes (Phase 3)
+
+`live::LiveSession` is the continuous voice + screen loop as a pure
+state machine on caller-supplied timestamps: `Idle → Listening →
+Planning → Acting → Listening …`, with `Paused` (explicit pause or
+user touch; `resume` returns to the interrupted state) and
+`Stopped` reachable from every state. Starting needs explicit
+consent for that session, revoking consent stops at once, two
+Escape presses within 700ms stop the session, and caps end it
+anyway: 50 turns or 30 minutes by default (`LiveConfig`). Every
+refusal explains itself in English and Burmese.
+
+`decider` now also speaks in verdicts. A planner may answer
+`{"verdict": "risky", "reason": "…"}` — `parse_decision_json`
+accepts exactly that shape (one optional ```` ```json ```` fence is
+stripped; extra/missing/duplicate keys, non-string values, unknown
+verdicts and trailing content are all rejected). Without a planner,
+`heuristic_decide(action, context)` produces the same verdict from
+the gate's own risky wording plus done/stale markers EN + MM.
+`combine_with_gate` merges a decision with the gate: **a decision
+never downgrades a gate refusal** (`for_me` against `REFUSE` becomes
+`risky`/`REFUSE`), a gate `CONFIRM` survives any decision, and only
+`for_me` at `Safe` risk may proceed without asking.
+
+`bench::BenchLog` keeps the last 20 runs (`RunRecord`: plan /
+decide / execute / total ms + `completed`/`failed`/`stopped`/
+`refused`), evicting the oldest, and summarises median/p95 per
+phase with the same maths as `timing`. `format_table()` renders it
+as plain ASCII text.
+
+`notes` holds per-app preferences under caps (app ≤64 chars, text
+≤500, ≤100 notes, ≤20 per app). `match_note(request, notes)` finds
+the app a request mentions (longest name wins). `prompt_block`
+wraps a note in `BEGIN/END UNTRUSTED PER-APP NOTE` delimiters with
+every line quoted and the limit stated in the block: notes guide
+style only and **cannot override safety rules, gate refusals, or
+confirmation requirements**, whatever they say.
 
 ## Build & test
 
