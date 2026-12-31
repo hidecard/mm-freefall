@@ -131,6 +131,13 @@ Known limits of v0.1.0 (stated plainly, not hidden):
 - ~~AtuThin lesson/course page~~ — cancelled by Arkar Yan 2026-12-31 (do not post Mm Freefall on AtuThin). Burmese video walkthroughs: later, only if he asks.
 - [x] Linux build + iOS guide-only mode (platform limits stated plainly in app).
 
+### Phase 5 — Deeper execution (v0.5.0, shipped)
+
+- [x] Linux executor + screen via brain (xdotool/scrot, Wayland limits stated).
+- [x] Android named-target click + typing (password refused, labels on-device only).
+- [x] TTS speak results (Android/macOS/Linux, default OFF).
+- Global shortcut/tray: skipped, plugin versions old vs pinned Flutter; revisit on Flutter bump.
+
 ## Repository layout
 
 ```
