@@ -35,8 +35,11 @@
         </activity>
         <!-- Accessibility service used only in Drive/Background mode after
              the user consents in the app and enables it in Android
-             Accessibility settings. It performs gestures/global actions;
-             it does not read screen content. -->
+             Accessibility settings. It performs gestures/global actions,
+             clicks a named target and types into the focused field.
+             Finding the target reads visible labels on-device only
+             (canRetrieveWindowContent=true); screen content is never
+             sent anywhere, and password fields are refused. -->
         <service
             android:name=".MmAccessibilityService"
             android:exported="true"
@@ -66,6 +69,11 @@
         <!-- Lets the app find the system speech recognition service. -->
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- Lets the app find the system text-to-speech engine
+             (Speak results, off by default). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 </manifest>
