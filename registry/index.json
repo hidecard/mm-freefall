@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "name": "browser-basics",
+      "version": "1.0.0",
+      "kind": "instant",
+      "description_en": "Everyday browser phrases in English and Burmese: tabs, address bar, reload, find, zoom, back and forward.",
+      "description_mm": "Browser အတွက် နေ့စဉ်သုံး စကားစုများ (အင်္ဂလိပ် + မြန်မာ) — tab များ၊ လိပ်စာဘား၊ ပြန်တင်၊ ရှာ၊ ချဲ့/ချုံ့၊ နောက်ပြန်/ရှေ့သွား။",
+      "author": "hidecard",
+      "file": "packs/browser-basics.txt",
+      "sha256": "d549e25999e72d7ff57e0f2389d8427f433803ba1a5a44cf49bb6c336e609169"
+    },
+    {
+      "name": "media-controls",
+      "version": "1.0.0",
+      "kind": "instant",
+      "description_en": "Video-player phrases in English and Burmese: play, pause, fullscreen, mute, volume, seek, next and previous video, captions.",
+      "description_mm": "ဗီဒီယို player အတွက် စကားစုများ (အင်္ဂလိပ် + မြန်မာ) — ဖွင့်/ရပ်၊ မျက်နှာပြင် အပြည့်၊ အသံပိတ်/ချဲ့/လျှော့၊ ရှေ့/နောက် ဆယ်စက္ကန့်၊ နောက်/ရှေ့ ဗီဒီယို၊ စာတန်းထိုး။",
+      "author": "hidecard",
+      "file": "packs/media-controls.txt",
+      "sha256": "4afe574e9680385bdd6c3d58f0634b99e503cbef5a58243d7c8f8f35099d5c13"
+    },
+    {
+      "name": "office-notes",
+      "version": "1.0.0",
+      "kind": "app-notes",
+      "description_en": "Per-app guidance for office work: Word, Excel, PowerPoint, Mail, Calendar, Notes and Browser, in English and Burmese.",
+      "description_mm": "ရုံးလုပ်ငန်းအတွက် app အလိုက် လမ်းညွှန်မှတ်စုများ — Word၊ Excel၊ PowerPoint၊ Mail၊ Calendar၊ Notes၊ Browser (အင်္ဂလိပ် + မြန်မာ)။",
+      "author": "hidecard",
+      "file": "packs/office-notes.txt",
+      "sha256": "6cac2f9765e96e39c3745dfc182b1dc163930158bf0a44ce497c049fe3f73fb9"
+    }
+  ]
+}
