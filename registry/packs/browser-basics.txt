@@ -1,0 +1,42 @@
+# name: browser-basics
+# version: 1.0.0
+# kind: instant
+# author: hidecard
+#
+# Everyday browser phrases, English and Burmese. Each line is
+# "phrase => action-line". Import in the app, or validate with:
+#   mm-freefall-brain pack validate registry/packs/browser-basics.txt
+#   mm-freefall-core pack-validate registry/packs/browser-basics.txt
+# Only low-risk actions are allowed in an instant pack: no sending,
+# deleting, paying, submitting, passwords, or screenshots.
+
+new tab => press ctrl+t
+တက်ဘ်အသစ် => press ctrl+t
+close tab => press ctrl+w
+တက်ဘ်ပိတ် => press ctrl+w
+reopen tab => press ctrl+shift+t
+တက်ဘ်ပြန်ဖွင့် => press ctrl+shift+t
+next tab => press ctrl+tab
+နောက်တက်ဘ် => press ctrl+tab
+previous tab => press ctrl+shift+tab
+ရှေ့တက်ဘ် => press ctrl+shift+tab
+address bar => press ctrl+l
+လိပ်စာဘား => press ctrl+l
+reload page => press ctrl+r
+စာမျက်နှာ ပြန်တင်ပါ => press ctrl+r
+find on page => press ctrl+f
+စာမျက်နှာမှာ ရှာ => press ctrl+f
+bookmark page => press ctrl+d
+စာမှတ်ထားပါ => press ctrl+d
+zoom in => press ctrl+=
+ချဲ့ပါ => press ctrl+=
+zoom out => press ctrl+-
+ချုံ့ပါ => press ctrl+-
+scroll down => scroll down
+အောက်ဆင်း => scroll down
+scroll up => scroll up
+အပေါ်တက် => scroll up
+go back => press alt+left
+နောက်ပြန် => press alt+left
+go forward => press alt+right
+ရှေ့သွား => press alt+right

@@ -1,0 +1,32 @@
+# name: media-controls
+# version: 1.0.0
+# kind: instant
+# author: hidecard
+#
+# Video-player phrases (YouTube-style keyboard shortcuts), English
+# and Burmese. Each line is "phrase => action-line". Shortcuts vary
+# by player; if yours differs, copy this pack and edit the keys.
+# Only low-risk actions are allowed in an instant pack.
+
+play video => press space
+ဗီဒီယို ဖွင့် => press space
+pause video => press space
+ဗီဒီယို ရပ် => press space
+fullscreen => press f
+မျက်နှာပြင် အပြည့် => press f
+mute => press m
+အသံပိတ် => press m
+volume up => press up
+အသံချဲ့ => press up
+volume down => press down
+အသံလျှော့ => press down
+forward ten seconds => press right
+ရှေ့ ဆယ်စက္ကန့် => press right
+back ten seconds => press left
+နောက် ဆယ်စက္ကန့် => press left
+next video => press shift+n
+နောက်ဗီဒီယို => press shift+n
+previous video => press shift+p
+ရှေ့ဗီဒီယို => press shift+p
+captions => press c
+စာတန်းထိုး => press c

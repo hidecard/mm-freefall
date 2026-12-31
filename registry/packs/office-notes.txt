@@ -1,0 +1,21 @@
+# name: office-notes
+# version: 1.0.0
+# kind: app-notes
+# author: hidecard
+#
+# Per-app guidance for everyday office work. Each line is
+# "app: note text". Notes guide the planner as untrusted guidance;
+# they can never disable a confirmation or override the safety
+# gate. Edit the wording to match how you actually work.
+
+Microsoft Word: Headings use Heading 1 for titles and Heading 2 for sections; keep body text in the normal style.
+Microsoft Word: ခေါင်းစဉ်ကြီးအတွက် Heading 1၊ အပိုင်းခေါင်းစဉ်အတွက် Heading 2 သုံးပါ။
+Excel: Totals go in the row directly below the data, with a bold label in the first column.
+Excel: စုစုပေါင်းကို data အောက်က အတန်းမှာ ထားပြီး ပထမ column မှာ အမည်ကို bold လုပ်ပါ။
+PowerPoint: One idea per slide, title first, and keep bullet text short enough to read aloud.
+Mail: Show me the draft before sending anything, and sign off with thanks and my name.
+Mail: မပို့ခင် မူကြမ်းကို အရင် ပြပါ။ အဆုံးမှာ ကျေးဇူးတင်စကားနဲ့ နာမည် ထည့်ပါ။
+Calendar: Prefer morning meetings, and always include the place or meeting link in the invite.
+Calendar: မနက်ပိုင်း အစည်းအဝေးကို ဦးစားပေးပြီး နေရာ သို့မဟုတ် meeting link ထည့်ပါ။
+Notes: New notes go in the Inbox folder; the first line is the title.
+Browser: Open links in a new tab and do not close tabs I already have open.
