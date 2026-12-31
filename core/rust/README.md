@@ -23,6 +23,7 @@ an action after the gate approves it and the mode allows it.
 | `decider` | `is_risky`, `looks_done`, `is_for_me` heuristics (documented, biased to asking) + structured decider: `DecisionVerdict` (`for_me`/`done`/`risky`/`stale`), strict `parse_decision_json`, `heuristic_decide`, `combine_with_gate` (never downgrades a gate refusal) |
 | `live` | Live-session state machine: `Idle`/`Listening`/`Planning`/`Acting`/`Paused`/`Stopped`, consent to start, stop from anywhere, user-touch pause, Esc-twice stop, turn/time caps, EN + MM labels/refusals |
 | `bench` | Ring log of the last 20 runs (`plan_ms`/`decide_ms`/`execute_ms`/`total_ms` + outcome), median/p95 summary, plain-text `format_table()` |
+| `pack` | Community pack parser + validator (Phase 4): instant/app-notes/policy plain-text format, low-risk-only instant actions, packs never disable confirmations/consent, caps + line-numbered errors |
 | `notes` | Per-app notes policy: `Note` caps (app ≤64, text ≤500 chars), `match_note`, delimited untrusted `prompt_block` that cannot override safety/confirms |
 | `timing` | Six clocks per step (observation/transport/inference/dispatch/app/feedback), median/p95 summary |
 | `frame` | Screen-frame change gate: 32×18 luminance signature + FNV hash, changed ratio, threshold/min-interval `ChangeGate`, exclusion-rect masking (pure, never captures) |
@@ -95,6 +96,7 @@ cargo run -- doctor                 # version, platform, modules, mode defaults
 cargo run -- frame-demo             # change-gate decisions on synthetic frames (no capture)
 cargo run -- live-demo              # live-session transitions (consent, pause, Esc-twice)
 cargo run -- bench-demo             # bench table from synthetic run records
+cargo run -- pack-validate ../../registry/packs/browser-basics.txt  # validate a community pack
 cargo run -- --help
 ```
 
@@ -181,6 +183,21 @@ wraps a note in `BEGIN/END UNTRUSTED PER-APP NOTE` delimiters with
 every line quoted and the limit stated in the block: notes guide
 style only and **cannot override safety rules, gate refusals, or
 confirmation requirements**, whatever they say.
+
+## Community packs (Phase 4)
+
+`pack::parse_pack` parses the shared plain-text pack format
+(header comments `# name:` / `# version:` / `# kind:` /
+`# author:`, then `phrase => action-line` for instant packs,
+`app: note text` for app-notes, `key: value` for policy) and
+enforces the same rules as the Go brain's validator: instant
+packs carry low-risk actions only (send/delete/pay/submit
+wording EN + MM, Enter/Delete presses, drags, screenshots, and
+secret typing are rejected), no pack may disable confirmations
+or consent, and caps/duplicates are checked with line-numbered
+errors. `cargo run -- pack-validate <file>` is the CLI face.
+Packs themselves live in `../../registry/`; the registry index
+and its SHA-256 verification are the Go brain's side.
 
 ## Build & test
 
