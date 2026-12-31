@@ -19,9 +19,15 @@ void main() {
       }
     });
 
-    test('windows: no voice, screen and execution via brain', () {
+    test('windows: voice via brain whisper, screen/exec via brain', () {
       final caps = PlatformCapabilities.forPlatform(AppPlatform.windows);
+      // v0.7.0: no native recognizer, but Talk records the mic and
+      // the local brain + whisper transcribe it (final text only).
       expect(caps.voiceNativeWired, isFalse);
+      expect(caps.voiceViaBrainWhisper, isTrue);
+      expect(caps.voiceSupported, isTrue);
+      expect(caps.voiceUnavailableMessage(burmese: false), contains('whisper'));
+      expect(caps.voiceUnavailableMessage(burmese: true), contains('whisper'));
       expect(caps.screenAttachSupported, isTrue);
       expect(caps.screenViaBrain, isTrue);
       expect(caps.executionSupported, isTrue);
@@ -31,6 +37,8 @@ void main() {
     test('linux: screen/exec via brain (scrot/xdotool), voice plain', () {
       final caps = PlatformCapabilities.forPlatform(AppPlatform.linux);
       expect(caps.voiceNativeWired, isFalse);
+      expect(caps.voiceViaBrainWhisper, isFalse);
+      expect(caps.voiceSupported, isFalse);
       // v0.5.0 flip: the brain now has a Linux capturer (scrot) and
       // executor (xdotool), so both are supported through it.
       expect(caps.screenAttachSupported, isTrue);
