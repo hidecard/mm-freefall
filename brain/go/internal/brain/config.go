@@ -55,6 +55,12 @@ type Config struct {
 	// literal loopback before every use, so it is safe to show.
 	WhisperURL string `json:"whisper_url,omitempty"`
 
+	// RegistryDir is the community pack registry directory served
+	// at GET /v1/packs. Empty means discover ./registry (or the
+	// MM_FREEFALL_REGISTRY environment variable); when no registry
+	// is present the endpoint serves a plain empty index.
+	RegistryDir string `json:"registry_dir,omitempty"`
+
 	// APIKey is deliberately excluded from JSON so a Config can never
 	// leak its key into a response or a log line by accident.
 	APIKey string `json:"-"`
@@ -136,6 +142,9 @@ func ResolveConfig(cfg Config, getenv func(string) string) (Config, error) {
 	}
 	if cfg.WhisperURL == "" {
 		cfg.WhisperURL = DefaultWhisperURL
+	}
+	if cfg.RegistryDir == "" {
+		cfg.RegistryDir = strings.TrimSpace(getenv(RegistryEnv))
 	}
 	return cfg, nil
 }
