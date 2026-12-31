@@ -9,6 +9,7 @@
 //	doctor   print configuration and permission hints in plain words
 //	demo     offline dry-run plan for --text, no model, no network
 //	bench    offline demo run, printed as a timing table
+//	pack     community packs: pack list | pack validate <file> | pack show <name>
 //	version  print the version
 //
 // API keys come from the environment only (MM_FREEFALL_API_KEY,
@@ -41,6 +42,10 @@ func run(args []string) error {
 		args = args[1:]
 	}
 
+	if command == "pack" {
+		return runPack(args)
+	}
+
 	fs := flag.NewFlagSet("mm-freefall-brain "+command, flag.ContinueOnError)
 	addr := fs.String("addr", brain.DefaultAddr, "address to listen on (serve)")
 	provider := fs.String("provider", string(brain.ProviderDemo),
@@ -48,15 +53,17 @@ func run(args []string) error {
 	model := fs.String("model", "", "planner model name (default depends on provider)")
 	baseURL := fs.String("base-url", "", "planner base URL (default depends on provider)")
 	text := fs.String("text", "", "request text (demo, bench)")
+	registry := fs.String("registry", "", "pack registry directory (serve; default ./registry or MM_FREEFALL_REGISTRY)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
 	cfg, err := brain.ResolveConfig(brain.Config{
-		Addr:     *addr,
-		Provider: brain.Provider(*provider),
-		Model:    *model,
-		BaseURL:  *baseURL,
+		Addr:        *addr,
+		Provider:    brain.Provider(*provider),
+		Model:       *model,
+		BaseURL:     *baseURL,
+		RegistryDir: *registry,
 	}, nil)
 	if err != nil {
 		return err
@@ -90,7 +97,7 @@ func run(args []string) error {
 		fmt.Println("dry-run is the default mode; nothing executes unless a request asks for background/drive")
 		return server.ListenAndServe()
 	default:
-		return fmt.Errorf("unknown command %q (want serve, mcp, doctor, demo, bench, or version)", command)
+		return fmt.Errorf("unknown command %q (want serve, mcp, doctor, demo, bench, pack, or version)", command)
 	}
 }
 
@@ -169,4 +176,102 @@ func printDoctor(report brain.DoctorReport) {
 	for _, hint := range report.Hints {
 		fmt.Println(" -", hint)
 	}
+}
+
+// runPack implements the community-pack CLI:
+//
+//	pack list [--registry DIR]        verified packs in the registry
+//	pack validate <file>              check one pack file, line by line
+//	pack show <name> [--registry DIR] print one verified pack
+//
+// Listing and showing go through LoadRegistry, so a pack whose file
+// no longer matches its indexed SHA-256 is an error, never shown.
+func runPack(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("pack needs a subcommand: pack list, pack validate <file>, or pack show <name>")
+	}
+	sub, rest := args[0], args[1:]
+	registryDir, positional, err := extractRegistryFlag(rest)
+	if err != nil {
+		return err
+	}
+	switch sub {
+	case "list":
+		if len(positional) != 0 {
+			return fmt.Errorf("pack list takes no arguments (use --registry DIR to point at a registry)")
+		}
+		dir := brain.FindRegistryDir(registryDir)
+		if dir == "" {
+			fmt.Println("no pack registry found (looked for ./registry; use --registry DIR or MM_FREEFALL_REGISTRY)")
+			return nil
+		}
+		index, err := brain.LoadRegistry(dir)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("pack registry %s (format %d, %d packs, all verified)\n", dir, index.Version, len(index.Packs))
+		for _, entry := range index.Packs {
+			fmt.Printf("  %-20s %-9s %-9s by %s — %s\n",
+				entry.Name, entry.Version, entry.Kind, entry.Author, entry.DescriptionEN)
+		}
+		return nil
+	case "validate":
+		if len(positional) != 1 {
+			return fmt.Errorf("pack validate needs exactly one file, for example: pack validate registry/packs/browser-basics.txt")
+		}
+		pack, err := brain.LoadPackFile(positional[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("OK %s %s (%s) by %s: %d entries, all checks passed\n",
+			pack.Name, pack.Version, pack.Kind, pack.Author, len(pack.Entries))
+		return nil
+	case "show":
+		if len(positional) != 1 {
+			return fmt.Errorf("pack show needs exactly one pack name, for example: pack show browser-basics")
+		}
+		dir := brain.FindRegistryDir(registryDir)
+		if dir == "" {
+			return fmt.Errorf("no pack registry found (looked for ./registry; use --registry DIR or MM_FREEFALL_REGISTRY)")
+		}
+		entry, pack, text, err := brain.RegistryPack(dir, positional[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s %s (%s) by %s\n%s\n%s\nfile %s sha256 %s (verified, %d entries)\n\n%s",
+			entry.Name, entry.Version, entry.Kind, entry.Author,
+			entry.DescriptionEN, entry.DescriptionMM,
+			entry.File, entry.SHA256, len(pack.Entries), text)
+		if !strings.HasSuffix(text, "\n") {
+			fmt.Println()
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown pack subcommand %q (want list, validate, or show)", sub)
+	}
+}
+
+// extractRegistryFlag pulls --registry DIR (or --registry=DIR) out of
+// pack arguments wherever it appears, leaving the positionals.
+func extractRegistryFlag(args []string) (string, []string, error) {
+	var dir string
+	var positional []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--registry":
+			if i+1 >= len(args) {
+				return "", nil, fmt.Errorf("--registry needs a directory")
+			}
+			dir = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--registry="):
+			dir = strings.TrimPrefix(arg, "--registry=")
+		case strings.HasPrefix(arg, "-"):
+			return "", nil, fmt.Errorf("unknown pack flag %q (want --registry DIR)", arg)
+		default:
+			positional = append(positional, arg)
+		}
+	}
+	return dir, positional, nil
 }
