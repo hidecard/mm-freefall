@@ -1,6 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/action.dart';
+import 'app_notes.dart';
 
 /// Everything the app persists between launches (v0.2.0).
 class PersistedSettings {
@@ -8,6 +9,8 @@ class PersistedSettings {
     required this.provider,
     this.sendScreenToModel = false,
     this.screenConsentGiven = false,
+    this.appNotes = const [],
+    this.askModelToDecide = false,
   });
 
   final ProviderSettings provider;
@@ -17,6 +20,28 @@ class PersistedSettings {
 
   /// First-time screen-send consent dialog was accepted.
   final bool screenConsentGiven;
+
+  /// Per-app notes (v0.3.0). Guidance for the planner only; they
+  /// never disable a safety confirmation.
+  final List<AppNote> appNotes;
+
+  /// "Ask model to decide" toggle (v0.3.0). Default OFF: the offline
+  /// heuristic decides each step.
+  final bool askModelToDecide;
+
+  PersistedSettings copyWith({
+    ProviderSettings? provider,
+    bool? sendScreenToModel,
+    bool? screenConsentGiven,
+    List<AppNote>? appNotes,
+    bool? askModelToDecide,
+  }) => PersistedSettings(
+    provider: provider ?? this.provider,
+    sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
+    screenConsentGiven: screenConsentGiven ?? this.screenConsentGiven,
+    appNotes: appNotes ?? this.appNotes,
+    askModelToDecide: askModelToDecide ?? this.askModelToDecide,
+  );
 }
 
 class SettingsStoreException implements Exception {
@@ -52,6 +77,8 @@ class SecureSettingsStore implements SettingsStore {
   static const _kApiKey = 'provider_api_key';
   static const _kSendScreen = 'send_screen_to_model';
   static const _kScreenConsent = 'screen_consent_given';
+  static const _kAppNotes = 'app_notes';
+  static const _kAskModelDecide = 'ask_model_to_decide';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -61,6 +88,8 @@ class SecureSettingsStore implements SettingsStore {
     _kApiKey: settings.provider.apiKey,
     _kSendScreen: settings.sendScreenToModel.toString(),
     _kScreenConsent: settings.screenConsentGiven.toString(),
+    _kAppNotes: AppNotes.encodeList(settings.appNotes),
+    _kAskModelDecide: settings.askModelToDecide.toString(),
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -81,6 +110,8 @@ class SecureSettingsStore implements SettingsStore {
       ),
       sendScreenToModel: values[_kSendScreen] == 'true',
       screenConsentGiven: values[_kScreenConsent] == 'true',
+      appNotes: AppNotes.decodeList(values[_kAppNotes]),
+      askModelToDecide: values[_kAskModelDecide] == 'true',
     );
   }
 
@@ -143,10 +174,6 @@ class MemorySettingsStore implements SettingsStore {
   Future<void> clearSavedKey() async {
     final current = _saved;
     if (current == null) return;
-    _saved = PersistedSettings(
-      provider: current.provider.copyWith(apiKey: ''),
-      sendScreenToModel: current.sendScreenToModel,
-      screenConsentGiven: current.screenConsentGiven,
-    );
+    _saved = current.copyWith(provider: current.provider.copyWith(apiKey: ''));
   }
 }
