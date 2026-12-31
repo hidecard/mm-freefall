@@ -54,7 +54,7 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.6.0
+## Features in v0.7.0
 
 - **Instant commands, no model** — scroll, next tab, zoom, press keys,
   click, type, open app, again, a little more/less, back/home/recents,
@@ -101,6 +101,7 @@ Run anyway; macOS — right-click → Open.
   they can never disable confirmations.
 - **Replay + bench (v0.3)** — per-step plan/decide/execute timing
   table with copy export.
+- **Update check + voice wav validation (v0.7)** — `mm-freefall-brain update-check` asks GitHub for the latest release, compares versions (semver, prereleases never offered) and names your platform's asset; it **downloads and installs nothing** (verify against `SHA256SUMS` yourself). `/v1/transcribe` validates the WAV header before forwarding and reports sample rate/channels/duration (16 kHz mono 16-bit PCM ideal, 8–48 kHz accepted with warnings); `doctor` says plainly whether whisper is listening, not running, or misconfigured. Same rules in Rust (`update`/`voice`, `update-demo`/`voice-demo`) and Zepa (`update-voice.zp`).
 - **Continuous screen + private mode (v0.6)** — change-gated frames in Live, per-app exclusion, coordinate rescaling.
 - **Linux execution + Android named target + TTS (v0.5)** — xdotool/scrot via brain, click by name + type on Android (password refused), speak results optional.
 - **Linux + iOS guide-only (v0.4)** — iOS guide-only; Linux now executes via brain (v0.5),
@@ -110,7 +111,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v0.6.0)
+## Honest limits (v0.7.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows has no native
@@ -118,7 +119,8 @@ Run anyway; macOS — right-click → Open.
 - Screen attach is one-shot; continuous change-gated frames run
   inside Live sessions (v0.6). Vision coordinates are rescaled
   frame→display when dimensions are known, never guessed.
-- Builds are unsigned; macOS/Windows executors are CI-built and
+- Update check is check-only (no auto-download/install, no signed
+  auto-update yet); builds are unsigned; macOS/Windows executors are CI-built and
   cross-compiled, real-machine verification is in progress.
 - Android named-target finding and typing shipped in v0.5.0;
   real-device verification is still owed.
@@ -130,6 +132,7 @@ Full roadmap: [docs/PLAN.md](docs/PLAN.md).
 ```bash
 cd brain/go
 go run ./cmd/mm-freefall-brain doctor     # what is missing, in plain words
+go run ./cmd/mm-freefall-brain update-check  # latest release? (downloads nothing)
 go run ./cmd/mm-freefall-brain demo --text "အောက်ဆင်း"
 go run ./cmd/mm-freefall-brain serve      # 127.0.0.1:8765
 ```
@@ -149,6 +152,8 @@ cd core/rust
 cargo test
 cargo run -- demo "scroll down"
 cargo run -- doctor
+cargo run -- update-demo   # semver + asset pick, synthetic (no network)
+cargo run -- voice-demo    # WAV validation, synthetic (no recording)
 ```
 
 The core never clicks anything — it is the shared, tested rules:
@@ -161,6 +166,7 @@ protocol, grammar, gate, decider, timing. Details:
 zepa run zepa/instant-commands.zp
 zepa run zepa/safety-policy.zp
 zepa run zepa/app-notes.example.zp
+zepa run zepa/update-voice.zp
 ```
 
 Readable, editable `.zp` rule packs mirroring the enforced rules.
