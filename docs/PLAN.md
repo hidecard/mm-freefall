@@ -125,11 +125,11 @@ Known limits of v0.1.0 (stated plainly, not hidden):
 - Signed builds + auto-update: owner-gated (Apple Developer ID,
   Windows code signing, Android release keystore).
 
-### Phase 4 — Ecosystem
+### Phase 4 — Ecosystem (v0.4.0, shipped)
 
-- Zepa pack registry: community instant-command and app packs.
-- AtuThin lesson/course page, Burmese video walkthroughs.
-- Linux build, iOS guide-only mode (platform limits stated plainly).
+- [x] Zepa pack registry: index + 3 seed packs, validate/list/show CLI, /v1/packs, custom instant pack import in app.
+- ~~AtuThin lesson/course page~~ — cancelled by Arkar Yan 2026-12-31 (do not post Mm Freefall on AtuThin). Burmese video walkthroughs: later, only if he asks.
+- [x] Linux build + iOS guide-only mode (platform limits stated plainly in app).
 
 ## Repository layout
 
