@@ -54,11 +54,7 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.2.0
-
-> **v0.2.0 is released** — built and tested on `main`:
-> the downloadable Latest release is **v0.2.0**, with voice input,
-> screen attach, and secure key storage in that build.
+## Features in v0.3.0
 
 - **Instant commands, no model** — scroll, next tab, zoom, press keys,
   click, type, open app, again, a little more/less, back/home/recents,
@@ -96,8 +92,19 @@ Run anyway; macOS — right-click → Open.
   secure storage, clear-key button, memory fallback with a note.
 - **Screenshot command** — `screenshot` / `screenshot ရိုက်ပါ` always
   asks for confirmation first (safety gate, all surfaces).
+- **Live mode (v0.3)** — opt-in turn-based voice + screen session,
+  consent first, frame change-gate, Esc-twice stop, touch pause.
+- **Decision wiring (v0.3)** — heuristic for-me/done/risky/stale
+  before each acting step; optional structured model decision;
+  the safety gate always wins.
+- **Per-app notes (v0.3)** — your notes guide the planner for an app;
+  they can never disable confirmations.
+- **Replay + bench (v0.3)** — per-step plan/decide/execute timing
+  table with copy export.
+- **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
+  decide, execute and capture through the same single safety gate.
 
-## Honest limits (v0.2.0)
+## Honest limits (v0.3.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows has no native

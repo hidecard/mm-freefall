@@ -48,11 +48,7 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v0.2.0 မှာ ပါတာ (မထုတ်ရသေး — main ပေါ်မှာပဲ; Latest release က v0.1.0)
-
-> အောက်က v0.2.0 က main မှာ ဆောက်ပြီး စမ်းပြီးသား၊ release မထုတ်ရသေးပါ။
-> Download ဆွဲလို့ရတဲ့ Latest က **v0.1.0** ပဲ ဖြစ်ပါတယ် (voice / screen attach /
-> secure key storage မပါသေး)။
+## v0.3.0 မှာ ပါတာ
 
 - Instant commands English + မြန်မာ၊ model/key/network မလို
 - Offline Demo planner — request ကို step plan အဖြစ် မြင်ရတယ်
@@ -67,8 +63,12 @@ macOS: right-click → Open။
 - **Screen attach (v0.2)** — consent + preview နဲ့ တစ်ပုံဖမ်းပြီး
   toggle ON မှ model ဆီ ပို့တယ် (default OFF)
 - **Secure key storage (v0.2)** — API key က OS secure storage ထဲမှာ
+- **Live mode (v0.3)** — voice + screen session, consent အရင်၊ Esc နှစ်ခါ ရပ်
+- **Decision + per-app notes + bench (v0.3)** — step တိုင်း စစ်တယ်၊
+  app note က planner ကိုပဲ လမ်းညွှန်တယ်၊ confirm မပိတ်နိုင်
+- **MCP server (v0.3)** — တခြား agent တွေ gate ဖြတ်ပြီး သုံးလို့ရတယ်
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.2.0, မထုတ်ရသေး)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.3.0)
 
 - Voice က Android + macOS ပဲ (မြန်မာ ရမရက စက်ပေါ်မူတည်)၊
   Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။
