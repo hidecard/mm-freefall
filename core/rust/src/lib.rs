@@ -29,6 +29,10 @@
 //! - [`notes`] — per-app notes policy: caps, request matching, and
 //!   the delimited untrusted prompt block that can never override
 //!   safety rules or confirmations.
+//! - [`pack`] — community pack parser + validator (Phase 4):
+//!   instant / app-notes / policy packs in the shared plain-text
+//!   format; instant packs carry low-risk actions only, and no
+//!   pack may disable confirmations or consent.
 //! - [`transcript`] — partial/final transcript buffer, wake/stop
 //!   phrases EN + MM, and the start-planning-while-talking
 //!   heuristic (speculative only; execution needs the final text).
@@ -48,6 +52,7 @@ pub mod grammar;
 pub mod live;
 pub mod mode;
 pub mod notes;
+pub mod pack;
 pub mod timing;
 pub mod transcript;
 

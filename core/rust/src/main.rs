@@ -8,6 +8,7 @@
 //! mm-freefall-core frame-demo         change-gate decisions on synthetic frames
 //! mm-freefall-core live-demo          live-session transitions (consent, pause, Esc-twice)
 //! mm-freefall-core bench-demo         bench table from synthetic run records
+//! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
 //! Nothing here executes input or touches the network. `demo` shows
@@ -40,6 +41,7 @@ fn print_help() {
          \x20 mm-freefall-core frame-demo         change-gate decisions on synthetic frames (no capture)\n\
          \x20 mm-freefall-core live-demo          live-session transitions (consent, pause, Esc-twice)\n\
          \x20 mm-freefall-core bench-demo         bench table from synthetic run records\n\
+         \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
          EXAMPLES:\n\
@@ -154,7 +156,7 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
-    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes");
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack");
     println!(
         "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
         mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
@@ -185,6 +187,9 @@ fn doctor() -> ExitCode {
         "per-app notes: app <={} chars, text <={} chars, untrusted prompt block, cannot override safety/confirms",
         mm_freefall_core::notes::MAX_NOTE_APP_CHARS,
         mm_freefall_core::notes::MAX_NOTE_TEXT_CHARS
+    );
+    println!(
+        "community packs: instant/app-notes/policy, low-risk instant actions only, packs can never disable confirmations (pack-validate <file>)"
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -352,9 +357,46 @@ fn main() -> ExitCode {
         Some("frame-demo") => frame_demo(),
         Some("live-demo") => live_demo(),
         Some("bench-demo") => bench_demo(),
+        Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
             print_help();
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Validate one community pack file and report plainly. Reads the
+/// file (capped), parses it with the core pack validator, and
+/// prints the verdict; nothing in the pack is executed.
+fn pack_validate(path: Option<&str>) -> ExitCode {
+    let Some(path) = path else {
+        eprintln!(
+            "pack-validate needs a file, e.g. mm-freefall-core pack-validate registry/packs/browser-basics.txt"
+        );
+        return ExitCode::FAILURE;
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("pack-validate: cannot read {path}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match mm_freefall_core::pack::parse_pack(&text) {
+        Ok(pack) => {
+            println!(
+                "OK {} {} ({}) by {}: {} entries, all checks passed",
+                pack.name,
+                pack.version,
+                pack.kind.as_str(),
+                pack.author,
+                pack.entries.len()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("pack-validate: {path}: {e} / {}", e.reason_mm);
             ExitCode::FAILURE
         }
     }
