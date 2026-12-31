@@ -1,0 +1,205 @@
+# Mm Freefall — update check + voice wav pack (Phase 7).
+#
+# The readable mirror of core/rust/src/update.rs + voice.rs and of
+# the Go brain's `update-check` CLI and POST /v1/transcribe wav
+# validation. One set of decisions every surface must agree on:
+# an update check only compares versions and names an asset (it
+# downloads and installs nothing), prereleases are never offered,
+# and voice audio is wav whose sample rate is always reported —
+# 16 kHz mono 16-bit PCM is whisper-ideal, other sane shapes are
+# accepted with warnings, unusable shapes are refused.
+#
+# Zepa numbers here are integers, so a version is three integers
+# (major, minor, patch) plus a prerelease flag; the full string
+# parsing (v0.8.0-rc.1, build metadata) lives in Rust/Go.
+#
+# Run:  zepa run update-voice.zp
+
+# --- Update check ------------------------------------------------
+# Compare two version triples: -1 older, 0 same, 1 newer.
+# A prerelease of the same triple is older than the release:
+# 0.8.0-rc.1 < 0.8.0. (Identifier-by-identifier prerelease
+# ordering lives in Rust/Go; here the flag carries the rule.)
+fn compare_versions(a_major, a_minor, a_patch, a_pre, b_major, b_minor, b_patch, b_pre):
+    if a_major != b_major:
+        if a_major < b_major:
+            return -1
+        return 1
+    if a_minor != b_minor:
+        if a_minor < b_minor:
+            return -1
+        return 1
+    if a_patch != b_patch:
+        if a_patch < b_patch:
+            return -1
+        return 1
+    if a_pre == b_pre:
+        return 0
+    if a_pre:
+        return -1
+    return 1
+
+# The verdict strings are the Rust UpdateVerdict names. A newer
+# prerelease is never offered as an update; a newer local build
+# is never "updated" downwards.
+fn update_verdict(cur_major, cur_minor, cur_patch, latest_major, latest_minor, latest_patch, latest_pre):
+    let order = compare_versions(latest_major, latest_minor, latest_patch, latest_pre, cur_major, cur_minor, cur_patch, false)
+    if order > 0:
+        if latest_pre:
+            return "prerelease_not_offered"
+        return "update_available"
+    if order == 0:
+        return "up_to_date"
+    return "local_newer"
+
+# The asset offered per platform, exactly as the release workflow
+# names the app bundles. SHA256SUMS is never the update asset —
+# it is what the download is verified against. iOS/other have no
+# honest asset, so none is offered. (The brain-binary fallback
+# when a bundle is missing lives in Rust/Go.)
+fn asset_for_platform(platform):
+    if platform == "android":
+        return "mm-freefall-android.apk"
+    if platform == "windows":
+        return "mm-freefall-windows.zip"
+    if platform == "macos":
+        return "mm-freefall-macos.zip"
+    if platform == "linux":
+        return "mm-freefall-linux.tar.gz"
+    return "none"
+
+fn update_rules():
+    return [
+        {"en": "Update check is check-only: it asks GitHub for the latest release, compares versions, and names the asset. It downloads and installs nothing.",
+         "mm": "Update စစ်တာက စစ်ရုံပဲ: GitHub က နောက်ဆုံး release ကို မေးပြီး version နှိုင်းကာ asset နာမည် ပြပါတယ်။ ဘာမှ download/install မလုပ်ပါ။"},
+        {"en": "Download from the release page yourself and verify against SHA256SUMS; builds are unsigned.",
+         "mm": "Release page ကနေ ကိုယ်တိုင် download လုပ်ပြီး SHA256SUMS နဲ့ စစ်ပါ; build တွေက unsigned ပါ။"},
+        {"en": "A prerelease is never offered as an update, and no API key or token is sent with the check.",
+         "mm": "Prerelease ကို update အဖြစ် ဘယ်တော့မှ မပြပါ။ စစ်တဲ့အခါ API key/token ဘာမှ မပို့ပါ။"}
+    ]
+
+# --- Voice wav ---------------------------------------------------
+# The numbers, same as voice.rs / wav.go.
+fn whisper_sample_rate():
+    return 16000
+
+fn min_sample_rate():
+    return 8000
+
+fn max_sample_rate():
+    return 48000
+
+fn max_channels():
+    return 2
+
+# One wav shape -> verdict. header_ok is the RIFF/fmt/data parse
+# result from Rust/Go (truncated or inconsistent headers are
+# refused there before these numbers are even read).
+#   refused_*                 -> do not forward to whisper
+#   whisper_ideal             -> 16 kHz mono 16-bit PCM
+#   accepted_with_warnings    -> forward, warnings + sample rate
+#                                reported back to the caller
+fn wav_verdict(header_ok, sample_rate, channels, bits):
+    if header_ok == false:
+        return "refused_bad_header"
+    if sample_rate < min_sample_rate():
+        return "refused_sample_rate"
+    if sample_rate > max_sample_rate():
+        return "refused_sample_rate"
+    if channels < 1:
+        return "refused_channels"
+    if channels > max_channels():
+        return "refused_channels"
+    if bits != 8:
+        if bits != 16:
+            if bits != 24:
+                if bits != 32:
+                    return "refused_bits"
+    if sample_rate == whisper_sample_rate():
+        if channels == 1:
+            if bits == 16:
+                return "whisper_ideal"
+    return "accepted_with_warnings"
+
+# Duration from the data size: data_bytes / (rate * channels *
+# bits/8), in milliseconds, integer arithmetic.
+fn wav_duration_ms(data_bytes, sample_rate, channels, bits):
+    let byte_rate = sample_rate * channels * bits / 8
+    if byte_rate == 0:
+        return 0
+    return data_bytes * 1000 / byte_rate
+
+# Doctor's whisper status strings, same as the Go brain. Listening
+# means only that a loopback dial was accepted — doctor sends no
+# request and no audio, so it does not prove the listener is
+# whisper. not_running means /v1/transcribe answers 502 until a
+# local whisper server is started; invalid_url means fix
+# MM_FREEFALL_WHISPER_URL to a loopback address. Audio is never
+# sent anywhere else as a fallback.
+fn whisper_statuses():
+    return ["listening", "not_running", "invalid_url"]
+
+fn voice_rules():
+    return [
+        {"en": "Transcription is local-only: audio goes to a whisper server on this machine (loopback) and nowhere else.",
+         "mm": "အသံပြောင်းတာက ဒီစက်ထဲက whisper server (loopback) ကိုပဲ သွားပါတယ်၊ တခြား ဘယ်မှ မပို့ပါ။"},
+        {"en": "The wav header is validated before forwarding; the accepted sample rate, channels and duration are reported back.",
+         "mm": "Wav header ကို မပို့ခင် စစ်ပါတယ်; လက်ခံတဲ့ sample rate, channels, ကြာချိန်ကို ပြန်ပြပါတယ်။"},
+        {"en": "16 kHz mono 16-bit PCM is whisper-ideal; 8-48 kHz mono/stereo is accepted with warnings.",
+         "mm": "16 kHz mono 16-bit PCM က whisper အတွက် အကောင်းဆုံးပါ; 8-48 kHz mono/stereo ကို သတိပေးချက်နဲ့ လက်ခံပါတယ်။"}
+    ]
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall update check + voice wav rules (Phase 7)")
+    lines = append(lines, "current 0.7.0 vs latest 0.8.0 -> " + update_verdict(0, 7, 0, 0, 8, 0, false))
+    lines = append(lines, "current 0.7.0 vs latest 0.8.0-rc -> " + update_verdict(0, 7, 0, 0, 8, 0, true))
+    lines = append(lines, "current 0.7.0 vs latest 0.7.0 -> " + update_verdict(0, 7, 0, 0, 7, 0, false))
+    lines = append(lines, "current 0.9.0 vs latest 0.8.0 -> " + update_verdict(0, 9, 0, 0, 8, 0, false))
+    for platform in ["android", "windows", "macos", "linux", "ios", "other"]:
+        lines = append(lines, "asset for " + platform + " -> " + asset_for_platform(platform))
+    lines = append(lines, "update rules:")
+    for rule in update_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    lines = append(lines, "wav 16000 Hz mono 16-bit -> " + wav_verdict(true, 16000, 1, 16))
+    lines = append(lines, "wav 44100 Hz stereo 16-bit -> " + wav_verdict(true, 44100, 2, 16))
+    lines = append(lines, "wav 4000 Hz mono 16-bit -> " + wav_verdict(true, 4000, 1, 16))
+    lines = append(lines, "wav bad header -> " + wav_verdict(false, 16000, 1, 16))
+    lines = append(lines, "1s of 16 kHz mono 16-bit is " + str(wav_duration_ms(32000, 16000, 1, 16)) + "ms")
+    lines = append(lines, "doctor whisper statuses: " + join(whisper_statuses(), ", "))
+    lines = append(lines, "voice rules:")
+    for rule in voice_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(compare_versions(0, 6, 0, false, 0, 7, 0, false) == -1, "0.6 older than 0.7")
+assert(compare_versions(0, 10, 0, false, 0, 7, 0, false) == 1, "0.10 newer than 0.7 numeric")
+assert(compare_versions(0, 8, 0, true, 0, 8, 0, false) == -1, "prerelease older than release")
+assert(compare_versions(0, 7, 0, false, 0, 7, 0, false) == 0, "same version equal")
+assert(update_verdict(0, 7, 0, 0, 8, 0, false) == "update_available", "newer release offered")
+assert(update_verdict(0, 7, 0, 0, 8, 0, true) == "prerelease_not_offered", "prerelease never offered")
+assert(update_verdict(0, 7, 0, 0, 7, 0, false) == "up_to_date", "same is up to date")
+assert(update_verdict(0, 9, 0, 0, 8, 0, false) == "local_newer", "local newer not downgraded")
+assert(asset_for_platform("android") == "mm-freefall-android.apk", "android asset")
+assert(asset_for_platform("windows") == "mm-freefall-windows.zip", "windows asset")
+assert(asset_for_platform("macos") == "mm-freefall-macos.zip", "macos asset")
+assert(asset_for_platform("linux") == "mm-freefall-linux.tar.gz", "linux asset")
+assert(asset_for_platform("ios") == "none", "ios no asset")
+assert(asset_for_platform("other") == "none", "other no asset")
+assert(wav_verdict(true, 16000, 1, 16) == "whisper_ideal", "ideal wav")
+assert(wav_verdict(true, 44100, 2, 16) == "accepted_with_warnings", "44.1k stereo accepted warned")
+assert(wav_verdict(true, 8000, 1, 8) == "accepted_with_warnings", "8k 8-bit accepted warned")
+assert(wav_verdict(true, 4000, 1, 16) == "refused_sample_rate", "4k refused")
+assert(wav_verdict(true, 96000, 1, 16) == "refused_sample_rate", "96k refused")
+assert(wav_verdict(true, 16000, 3, 16) == "refused_channels", "3 channels refused")
+assert(wav_verdict(true, 16000, 1, 12) == "refused_bits", "12 bits refused")
+assert(wav_verdict(false, 16000, 1, 16) == "refused_bad_header", "bad header refused")
+assert(wav_duration_ms(32000, 16000, 1, 16) == 1000, "one second duration")
+assert(wav_duration_ms(176400, 44100, 2, 16) == 1000, "stereo one second duration")
+assert(len(update_rules()) == 3, "three update rules")
+assert(len(voice_rules()) == 3, "three voice rules")
+assert(len(whisper_statuses()) == 3, "three whisper statuses")
+
+say render()
