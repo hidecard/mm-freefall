@@ -32,6 +32,8 @@ an action after the gate approves it and the mode allows it.
 | `tts` | Speak policy (Phase 5): only a short result summary may be spoken aloud (never passwords/secrets/screen text), 240-char cap, locale en-US/my-MM follows the text |
 | `stream` | Stream session + privacy policy (Phase 6): consent to start, private mode blocks capture, excluded apps never compared, stricter plan-image blocking, frame counters, signature deleted on stop |
 | `coord` | Coordinate rescaling (Phase 6): downscaled screenshot points ↔ real display points, `downscale_factor`, rounding + clamping, `-1,-1` sentinel refused |
+| `update` | Update-check rules (Phase 7): semver parse/compare (prerelease ordering, build ignored), `verdict` (prereleases never offered, local-newer never downgraded), release-asset pick by platform (app bundle, brain fallback, never SHA256SUMS/other platform). Pure — downloads nothing |
+| `voice` | WAV header parse/validate (Phase 7): RIFF/fmt/data walk, sample rate/channels/bits/duration report, whisper-ideal 16 kHz mono 16-bit PCM, 8–48 kHz accepted with EN+MM warnings, unusable audio refused with reasons |
 
 ## Action protocol
 
@@ -102,6 +104,8 @@ cargo run -- live-demo              # live-session transitions (consent, pause, 
 cargo run -- bench-demo             # bench table from synthetic run records
 cargo run -- platform-demo          # platform capability matrix + TTS speak policy
 cargo run -- stream-demo            # stream session + privacy policy + coordinate rescaling
+cargo run -- update-demo            # semver compare + asset pick, synthetic release (no network)
+cargo run -- voice-demo             # WAV validation on synthetic audio (no recording)
 cargo run -- pack-validate ../../registry/packs/browser-basics.txt  # validate a community pack
 cargo run -- --help
 ```
@@ -270,6 +274,37 @@ of scaling it into a click. Limits: the image is assumed to be
 the whole display, uniformly scaled; multi-monitor offsets,
 display scaling factors and letterboxing are the caller's to
 apply.
+
+## Update check + voice wav (Phase 7)
+
+`update::SemVer::parse` / `compare` implement semver ordering
+(core numbers, release > prerelease, numeric identifiers numeric,
+build metadata ignored; garbage tags are errors, never guessed).
+`update::verdict(current, latest, prerelease_flag)` answers
+`update_available` / `up_to_date` / `local_newer` /
+`prerelease_not_offered` with EN + MM reasons — a prerelease is
+never offered and a newer local build is never downgraded.
+`update::pick_asset(platform, assets)` names the app bundle for
+the platform (`mm-freefall-android.apk`, `-windows.zip`,
+`-macos.zip`, `-linux.tar.gz`), then the brain binary as fallback;
+never `SHA256SUMS` (that verifies the download), never another
+platform's file, and nothing for iOS/other. This crate has no
+network: the Go brain's `update-check` is the live face, and even
+it downloads nothing. `update-demo` prints the rules on a
+synthetic release.
+
+`voice::parse_wav` walks the RIFF chunks (`fmt ` before `data`,
+unknown chunks skipped with pad bytes) and validates the shape:
+PCM/IEEE-float, mono/stereo, 8–48 kHz, 8/16/24/32-bit, consistent
+byte rate/block align, whole frames, no truncation. Accepted
+audio reports sample rate, channels, bits and duration;
+`whisper_ideal()` is 16 kHz mono 16-bit PCM, anything else sane
+carries EN + MM `warnings()` (the rate is always named), and
+unusable audio is refused with the offending numbers in the
+reason. Same rules as the Go brain's `/v1/transcribe` validation
+and `zepa/update-voice.zp`; `voice-demo` shows ideal /
+accepted-with-warnings / refused on synthetic silence. Nothing
+is recorded or sent.
 
 ## Build & test
 
