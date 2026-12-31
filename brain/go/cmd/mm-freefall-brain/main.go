@@ -159,10 +159,13 @@ func printDoctor(report brain.DoctorReport) {
 		fmt.Println("Key variables set: none of MM_FREEFALL_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY")
 	}
 	fmt.Println("Executor:       ", report.Executor)
+	if report.LinuxToolsHint != "" {
+		fmt.Println(" ", report.LinuxToolsHint)
+	}
 	if report.ScreenCapture {
 		fmt.Println("Screen capture:  available (POST /v1/screen, consent required per capture)")
 	} else {
-		fmt.Println("Screen capture:  not available on this platform")
+		fmt.Println("Screen capture:  not available (see hint below)")
 	}
 	fmt.Println(" ", report.ScreenHint)
 	if report.WhisperReachable {
