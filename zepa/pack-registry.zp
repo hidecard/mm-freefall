@@ -1,0 +1,64 @@
+# Mm Freefall — community pack registry rules (Phase 4).
+#
+# The readable mirror of the pack validators in the Go brain
+# (brain/go/internal/brain/pack.go) and the Rust core
+# (core/rust/src/pack.rs). Packs live in registry/packs/ as plain
+# text; registry/index.json lists them with SHA-256 hashes. If a
+# rule changes here, change it in both validators too.
+#
+# Run:  zepa run pack-registry.zp
+
+fn kinds():
+    return ["instant", "app-notes", "policy"]
+
+fn format_lines():
+    return [
+        "# name: <slug>  /  # version: <x.y.z>  /  # kind: instant|app-notes|policy  /  # author: <name>",
+        "instant:   phrase => action-line        (new tab => press ctrl+t)",
+        "app-notes: app: note text               (Mail: show me the draft first)",
+        "policy:    key: value                   (confirm: always ask first)",
+        "caps: file <= 64 KB, entries <= 200, phrase <= 120 chars, note/value <= 500 chars"
+    ]
+
+fn safety_rules():
+    return [
+        {"en": "Instant packs carry low-risk actions only: send/delete/pay/submit wording, Enter/Delete keys, drags and screenshots are rejected.", "mm": "Instant pack မှာ low-risk action သာ ပါဝင်နိုင်သည်။"},
+        {"en": "No pack can disable confirmations or consent; asking to skip asking is rejected.", "mm": "Pack တစ်ခုမှ အတည်ပြုချက် သို့မဟုတ် consent ကို ပိတ်လို့ မရပါ။"},
+        {"en": "No secrets in packs: passwords, PINs, codes and keys are rejected.", "mm": "Pack ထဲမှာ စကားဝှက်၊ PIN၊ code၊ key မပါရပါ။"},
+        {"en": "A registry entry is served only after its SHA-256 matches and the pack validates.", "mm": "SHA-256 ကိုက်ညီပြီး validate အောင်မြင်မှသာ registry က ပေးသည်။"},
+        {"en": "Packs are data, never code; every action still passes the safety gate.", "mm": "Pack ဆိုတာ data သာဖြစ်သည်။ action တိုင်း safety gate ဖြတ်ရသည်။"}
+    ]
+
+# The one check a reader can run by eye: does this line try to
+# switch off a confirmation? The real validators check much more
+# (risky wording EN + MM, secret shapes, caps, duplicates).
+fn tries_to_disable_confirm(line):
+    let wanted = lower(line)
+    if contains(wanted, "without asking"):
+        return true
+    if contains(wanted, "disable confirmation"):
+        return true
+    if contains(wanted, "skip confirmation"):
+        return true
+    if contains(wanted, "auto-confirm"):
+        return true
+    if contains(line, "အတည်ပြုမလိုဘဲ"):
+        return true
+    return false
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall pack registry rules (kinds: " + join(kinds(), ", ") + ")")
+    for line in format_lines():
+        lines = append(lines, "  " + line)
+    for rule in safety_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(len(kinds()) == 3, "three pack kinds")
+assert(tries_to_disable_confirm("Mail: send without asking") == true, "disable-confirm note is caught")
+assert(tries_to_disable_confirm("Mail: show me the draft before sending") == false, "protective note is allowed")
+assert(tries_to_disable_confirm("အတည်ပြုမလိုဘဲ ပို့ပါ") == true, "burmese disable-confirm is caught")
+
+say render()
