@@ -44,10 +44,13 @@ import java.util.Locale
  *    plain errors are streamed to Dart; nothing is faked when no
  *    recognizer is available. Depending on the device, Android's speech
  *    service may process the audio off-device — the Dart UI says so.
- *  - "mm_freefall/screen": one-shot screen capture (v0.2.0). Shows the
- *    system MediaProjection consent dialog, grabs exactly one frame via
- *    VirtualDisplay/ImageReader, returns PNG bytes, and tears everything
- *    down. No continuous streaming, nothing captured in the background.
+ *  - "mm_freefall/screen": screen capture. One-shot by default
+ *    (v0.2.0): system MediaProjection consent, exactly one frame,
+ *    teardown. With the opt-in "Continuous screen in Live" (v0.6.0,
+ *    default OFF in Dart) one consented projection session is kept
+ *    for the live session and frames are grabbed on Dart's request
+ *    only (interval/private/background/session rules live in Dart);
+ *    captureSessionStop, projection stop, or destroy tears it down.
  */
 class MainActivity : FlutterActivity() {
 
@@ -57,11 +60,18 @@ class MainActivity : FlutterActivity() {
     private var pendingVoiceResult: MethodChannel.Result? = null
     private var pendingVoiceLocale: String = "en-US"
 
-    // Screen-capture state (one capture at a time).
+    // Screen-capture state (one capture at a time; plus the opt-in
+    // continuous session, v0.6.0).
     private var pendingScreenResult: MethodChannel.Result? = null
+    private var pendingScreenSessionStart: Boolean = false
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private var sessionActive: Boolean = false
+    private var sessionWidth: Int = 0
+    private var sessionHeight: Int = 0
+    private var latestSessionPng: ByteArray? = null
+    private var pendingSessionFrameResult: MethodChannel.Result? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Text-to-speech state (engine init is asynchronous; one pending
@@ -181,6 +191,9 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "capture" -> startScreenCapture(result)
+                    "captureSessionStart" -> startScreenSession(result)
+                    "captureSessionFrame" -> grabSessionFrame(result)
+                    "captureSessionStop" -> stopScreenSession(result)
                     else -> result.notImplemented()
                 }
             }
@@ -459,6 +472,13 @@ class MainActivity : FlutterActivity() {
     // --------------------------------------------------------- screen capture
 
     private fun startScreenCapture(result: MethodChannel.Result) {
+        if (sessionActive) {
+            // A consented continuous session is already running for
+            // this live session; grab from it instead of showing
+            // the system consent dialog again.
+            grabSessionFrame(result)
+            return
+        }
         if (pendingScreenResult != null) {
             result.error(
                 "BUSY",
@@ -500,6 +520,8 @@ class MainActivity : FlutterActivity() {
         if (requestCode != REQUEST_SCREEN_CAPTURE) return
         val result = pendingScreenResult ?: return
         pendingScreenResult = null
+        val sessionStart = pendingScreenSessionStart
+        pendingScreenSessionStart = false
         if (resultCode != Activity.RESULT_OK || data == null) {
             result.error(
                 "CONSENT_DENIED",
@@ -508,7 +530,11 @@ class MainActivity : FlutterActivity() {
             )
             return
         }
-        captureOneFrame(resultCode, data, result)
+        if (sessionStart) {
+            startSessionProjection(resultCode, data, result)
+        } else {
+            captureOneFrame(resultCode, data, result)
+        }
     }
 
     private fun captureOneFrame(
@@ -660,6 +686,261 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // ------------------------------------------------- continuous session
+    //
+    // v0.6.0 "Continuous screen in Live" (opt-in, default OFF in
+    // Dart): one consented MediaProjection session is kept for the
+    // live session so the system consent dialog is shown once, not
+    // every capture interval. Dart decides when frames may be
+    // captured (interval, private mode, backgrounded, session end)
+    // and change-gates them; this side only grabs the latest frame
+    // on request and tears everything down on captureSessionStop,
+    // projection stop, or activity destroy. Nothing is captured
+    // or sent by this side on its own.
+
+    private fun startScreenSession(result: MethodChannel.Result) {
+        if (sessionActive) {
+            result.success(true)
+            return
+        }
+        if (pendingScreenResult != null) {
+            result.error(
+                "BUSY",
+                "A screen capture is already in progress. Nothing was captured or sent.",
+                null,
+            )
+            return
+        }
+        val manager =
+            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (manager == null) {
+            result.error(
+                "UNAVAILABLE",
+                "Screen capture is not available on this device. Nothing was captured or sent.",
+                null,
+            )
+            return
+        }
+        pendingScreenResult = result
+        pendingScreenSessionStart = true
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                manager.createScreenCaptureIntent(),
+                REQUEST_SCREEN_CAPTURE,
+            )
+        } catch (e: Exception) {
+            pendingScreenResult = null
+            pendingScreenSessionStart = false
+            result.error(
+                "UNAVAILABLE",
+                "The screen-capture consent dialog could not be opened. Nothing was captured or sent.",
+                null,
+            )
+        }
+    }
+
+    private fun startSessionProjection(
+        resultCode: Int,
+        data: Intent,
+        result: MethodChannel.Result,
+    ) {
+        val manager =
+            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (manager == null) {
+            result.error(
+                "UNAVAILABLE",
+                "Screen capture is not available on this device. Nothing was captured or sent.",
+                null,
+            )
+            return
+        }
+        // Android 14: mediaProjection foreground service first.
+        val serviceIntent = Intent(this, ScreenCaptureService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+        try {
+            val projection = manager.getMediaProjection(resultCode, data)
+            if (projection == null) {
+                cleanupCapture()
+                result.error(
+                    "CAPTURE_FAILED",
+                    "Screen capture was refused by Android. Nothing was captured or sent.",
+                    null,
+                )
+                return
+            }
+            mediaProjection = projection
+            projection.registerCallback(
+                object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        // System/user stopped the projection: tear
+                        // down; Dart's next frame request gets a
+                        // plain NO_SESSION error and stops cleanly.
+                        cleanupCapture()
+                    }
+                },
+                mainHandler,
+            )
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(metrics)
+            val width = metrics.widthPixels
+            val height = metrics.heightPixels
+            val density = metrics.densityDpi
+            val reader = ImageReader.newInstance(
+                width,
+                height,
+                PixelFormat.RGBA_8888,
+                2,
+            )
+            imageReader = reader
+            reader.setOnImageAvailableListener({ _ ->
+                // Only consume an image when Dart is waiting for a
+                // frame; otherwise leave the latest buffered so
+                // acquireLatestImage returns the newest screen.
+                val pending = pendingSessionFrameResult
+                if (pending != null) {
+                    pendingSessionFrameResult = null
+                    grabSessionFrame(pending)
+                }
+            }, mainHandler)
+            virtualDisplay = projection.createVirtualDisplay(
+                "MmFreefallContinuousCapture",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                mainHandler,
+            )
+            if (virtualDisplay == null) {
+                cleanupCapture()
+                result.error(
+                    "CAPTURE_FAILED",
+                    "Android refused the capture display. Nothing was captured or sent.",
+                    null,
+                )
+                return
+            }
+            sessionWidth = width
+            sessionHeight = height
+            latestSessionPng = null
+            sessionActive = true
+            result.success(true)
+        } catch (e: Exception) {
+            cleanupCapture()
+            result.error(
+                "CAPTURE_FAILED",
+                "Continuous screen capture could not start. Nothing was captured or sent.",
+                null,
+            )
+        }
+    }
+
+    private fun grabSessionFrame(result: MethodChannel.Result) {
+        if (!sessionActive) {
+            result.error(
+                "NO_SESSION",
+                "Continuous screen capture is not running. Nothing was captured or sent.",
+                null,
+            )
+            return
+        }
+        // Rotation/resize: the virtual display still has the old
+        // size, so frames (and coordinates from them) would be
+        // wrong. Fail plainly; Dart stops continuous capture and
+        // the user can restart the live session.
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        if (metrics.widthPixels != sessionWidth ||
+            metrics.heightPixels != sessionHeight
+        ) {
+            result.error(
+                "SESSION_RESIZED",
+                "The display size changed (rotation?), so continuous screen capture stopped rather than return wrong-sized frames. Restart the live session to capture again.",
+                null,
+            )
+            return
+        }
+        val reader = imageReader
+        val image: Image? = try {
+            reader?.acquireLatestImage()
+        } catch (e: Exception) {
+            null
+        }
+        if (image != null) {
+            try {
+                val png = imageToPng(image, sessionWidth, sessionHeight)
+                if (png == null) {
+                    result.error(
+                        "CAPTURE_FAILED",
+                        "The captured screen image could not be read. Nothing was attached or sent.",
+                        null,
+                    )
+                } else {
+                    latestSessionPng = png
+                    result.success(sessionFrameMap(png))
+                }
+            } finally {
+                image.close()
+            }
+            return
+        }
+        val cached = latestSessionPng
+        if (cached != null) {
+            // Screen has not produced a new image since the last
+            // grab (static screen): the cached frame is current,
+            // and Dart's change-gate will skip it as unchanged.
+            result.success(sessionFrameMap(cached))
+            return
+        }
+        // No frame yet (session just started): wait briefly for
+        // the first image instead of failing the first tick.
+        if (pendingSessionFrameResult != null) {
+            result.error(
+                "BUSY",
+                "A screen capture is already in progress. Nothing was captured or sent.",
+                null,
+            )
+            return
+        }
+        pendingSessionFrameResult = result
+        mainHandler.postDelayed(
+            {
+                val pending = pendingSessionFrameResult
+                if (pending === result) {
+                    pendingSessionFrameResult = null
+                    pending.error(
+                        "CAPTURE_TIMEOUT",
+                        "No screen image arrived in time. Nothing was captured or sent.",
+                        null,
+                    )
+                }
+            },
+            CAPTURE_TIMEOUT_MS,
+        )
+    }
+
+    private fun sessionFrameMap(png: ByteArray): Map<String, Any?> = mapOf(
+        "bytes" to png,
+        "width" to sessionWidth,
+        "height" to sessionHeight,
+        // Android frames are captured at real display size.
+        "display_width" to sessionWidth,
+        "display_height" to sessionHeight,
+    )
+
+    private fun stopScreenSession(result: MethodChannel.Result) {
+        cleanupCapture()
+        result.success(true)
+    }
+
     private fun imageToPng(image: Image, width: Int, height: Int): ByteArray? {
         val plane = image.planes.firstOrNull() ?: return null
         val buffer = plane.buffer
@@ -686,6 +967,12 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun cleanupCapture() {
+        sessionActive = false
+        sessionWidth = 0
+        sessionHeight = 0
+        latestSessionPng = null
+        val pendingFrame = pendingSessionFrameResult
+        pendingSessionFrameResult = null
         try {
             virtualDisplay?.release()
         } catch (e: Exception) {
@@ -705,6 +992,13 @@ class MainActivity : FlutterActivity() {
         }
         mediaProjection = null
         stopService(Intent(this, ScreenCaptureService::class.java))
+        // A frame request still waiting when capture stopped fails
+        // plainly instead of hanging.
+        pendingFrame?.error(
+            "CAPTURE_STOPPED",
+            "Screen capture was stopped. Nothing was captured or sent.",
+            null,
+        )
     }
 
     // ------------------------------------------------------------------ misc

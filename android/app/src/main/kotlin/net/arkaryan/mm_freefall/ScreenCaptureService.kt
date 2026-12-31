@@ -11,9 +11,10 @@ import android.os.IBinder
 
 /**
  * Minimal foreground service required by Android 14+ before a
- * MediaProjection virtual display may be created. It runs only for the
- * moment of one user-initiated screen capture (see MainActivity) and is
- * stopped immediately afterwards. It captures nothing by itself.
+ * MediaProjection virtual display may be created. It runs for one
+ * user-initiated capture, or for the opt-in continuous live-session
+ * capture (v0.6.0) until that session stops (see MainActivity).
+ * It captures nothing by itself.
  */
 class ScreenCaptureService : Service() {
 
@@ -37,7 +38,7 @@ class ScreenCaptureService : Service() {
         }
         val notification = builder
             .setContentTitle("Mm Freefall")
-            .setContentText("Capturing one screen image you asked for.")
+            .setContentText("Screen capture you asked for is active.")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setOngoing(true)
             .build()
