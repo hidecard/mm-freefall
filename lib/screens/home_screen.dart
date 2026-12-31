@@ -16,6 +16,7 @@ import '../engine/provider_planner.dart';
 import '../engine/safety_gate.dart';
 import '../engine/screen_capture.dart';
 import '../engine/settings_store.dart';
+import '../engine/tts.dart';
 import '../engine/voice_input.dart';
 import '../models/action.dart';
 import '../models/screen_frame.dart';
@@ -31,6 +32,7 @@ class HomeScreen extends StatefulWidget {
     this.screenCapture,
     this.providerDecideOverride,
     this.capabilities,
+    this.tts,
   });
 
   /// Injectable for tests; defaults are the real secure store, native
@@ -48,6 +50,9 @@ class HomeScreen extends StatefulWidget {
   /// on any host.
   final PlatformCapabilities? capabilities;
 
+  /// "Speak results" speech output; injectable for tests.
+  final SpeechOutput? tts;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -62,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final PlatformCapabilities _caps;
   late final VoiceInput _voice;
   late final ScreenCapture _screenCapture;
+  late final SpeechOutput _tts;
   late SettingsStore _store;
 
   // Voice (push-to-talk; final text fills the box, user taps Run).
@@ -86,6 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // v0.3.0: per-app notes, decider toggle, bench, pause, live session.
   List<AppNote> _notes = const [];
   bool _askModelToDecide = false;
+  bool _speakResults = false;
   CustomInstantPack? _customPack;
   String _customPackText = '';
   RunBench? _lastBench;
@@ -113,6 +120,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _voice = widget.voice ?? VoiceInput(capabilities: _caps);
     _screenCapture = widget.screenCapture ?? ScreenCapture(capabilities: _caps);
     _executor = AgentExecutor(capabilities: _caps);
+    _tts = widget.tts ?? SpeechOutput(capabilities: _caps);
     _store = widget.store ?? SecureSettingsStore();
     // Only platforms with a native recognizer have the event channel;
     // elsewhere Talk explains plainly when tapped (e.g. Windows).
@@ -124,6 +132,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    unawaited(_tts.stop());
     _voiceSub?.cancel();
     _askController.dispose();
     _askFocus.dispose();
@@ -142,6 +151,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _screen.consentGiven = saved.screenConsentGiven;
         _notes = saved.appNotes;
         _askModelToDecide = saved.askModelToDecide;
+        _speakResults = saved.speakResults;
         _customPackText = saved.customPackText;
         _customPack = null;
         if (saved.customPackText.trim().isNotEmpty) {
@@ -174,6 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
           appNotes: _notes,
           askModelToDecide: _askModelToDecide,
           customPackText: _customPackText,
+          speakResults: _speakResults,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -208,7 +219,8 @@ class _HomeScreenState extends State<HomeScreen> {
             'the accessibility service).\n\n'
             'Send, delete, pay and submit steps still ask you first. '
             'Passwords are always refused. You can stop at any time with '
-            'the Stop button${mode == AgentMode.drive ? ' or the Esc key' : ''}.',
+            'the Stop button${mode == AgentMode.drive ? ' or the Esc key' : ''}.'
+            '${_caps.platform == AppPlatform.android ? '\n\nOn Android, to click a button you named and to type into the focused field, the accessibility service reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere. Typing into a password field is always refused.' : ''}',
           ),
           actions: [
             TextButton(
@@ -305,6 +317,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Stops the run and any live session completely.
   void _stopFully() {
+    unawaited(_tts.stop());
     _escTracker.reset();
     _live.stop();
     final voiceCompleter = _liveVoiceCompleter;
@@ -363,6 +376,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 800ms stops it fully. With nothing running, Esc stops listening
   /// as before. In-app only — no global OS hotkey.
   void _onEsc() {
+    // Esc always silences speak-results speech, even after a run.
+    unawaited(_tts.stop());
     final busy = _running || _live.active;
     final action = _escTracker.registerEsc(
       nowMs: _clock.nowMs(),
@@ -551,6 +566,24 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Speaks the final summary when "Speak results" is on (v0.5.0).
+  /// Only the summary — never steps, never screen content. A plain
+  /// failure (no engine/voice/tool) is logged, not hidden.
+  void _speakSummary(String summary) {
+    if (!_speakResults) return;
+    unawaited(
+      _tts.speak(summary, burmese: _burmese).then((result) {
+        if (!result.ok && mounted) {
+          _addLog(
+            const AgentAction(kind: ActionKind.note, label: 'Speak results'),
+            StepStatus.planned,
+            result.message ?? 'Speech output is not available.',
+          );
+        }
+      }),
+    );
+  }
+
   /// Plans and runs one request through the mode rules, the safety
   /// gate and (in Background/Drive) the per-step decider. Records
   /// bench timings for the last run. Returns a short outcome line.
@@ -670,6 +703,14 @@ class _HomeScreenState extends State<HomeScreen> {
           _lastBench = bench.finish();
           _previewAction = null;
         });
+      }
+      if (!_stopRequested) {
+        _speakSummary(
+          SpeechOutput.planningFailedSummary(
+            message: e.message,
+            burmese: _burmese,
+          ),
+        );
       }
       return 'planning failed: ${e.message}';
     }
@@ -820,6 +861,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
 
+    final stoppedByUser = _stopRequested;
     if (mounted) {
       setState(() {
         _running = false;
@@ -829,6 +871,19 @@ class _HomeScreenState extends State<HomeScreen> {
         // Companion dot returns to its corner after the run.
         _previewAction = null;
       });
+    }
+    if (!stoppedByUser) {
+      _speakSummary(
+        SpeechOutput.runSummary(
+          executes: _mode.executes,
+          modeLabel: _mode.label,
+          executed: executed,
+          planned: planned,
+          skipped: skipped,
+          failed: failed,
+          burmese: _burmese,
+        ),
+      );
     }
     return _mode.executes
         ? '$executed executed, $skipped skipped, $failed failed'
@@ -1043,8 +1098,8 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       final elapsed = _clock.nowMs() - turnStart;
       _live.recordTurn(request: turnText, elapsedMs: elapsed, outcome: outcome);
-      // Result is logged/shown (there is no text-to-speech engine in
-      // this build, so nothing is spoken aloud).
+      // Result is logged/shown; the turn summary is also spoken when
+      // "Speak results" is on (inside _runRequest).
       _addLog(
         AgentAction(kind: ActionKind.note, label: 'Live turn $turn result'),
         StepStatus.planned,
@@ -1102,6 +1157,7 @@ class _HomeScreenState extends State<HomeScreen> {
           initialAppNotes: _notes,
           initialAskModelToDecide: _askModelToDecide,
           initialCustomPackText: _customPackText,
+          initialSpeakResults: _speakResults,
           store: _store,
         ),
       ),
@@ -1112,6 +1168,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _screen.sendEnabled = result.sendScreenToModel;
         _notes = result.appNotes;
         _askModelToDecide = result.askModelToDecide;
+        _speakResults = result.speakResults;
+        if (!_speakResults) unawaited(_tts.stop());
         _customPackText = result.customPackText;
         _customPack = result.customPackText.trim().isEmpty
             ? null
@@ -1784,7 +1842,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     'screen-capture consent for Attach screen, the Mm '
                     'Freefall accessibility service for Android '
                     'Drive/Background (Settings > Accessibility), and the '
-                    'local Go brain at 127.0.0.1:8765 on desktop.\n\nNew: per-app notes in Provider settings (guidance only, never disable confirmations), an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, touching during a Drive/Background run pauses it, and a bench table for the last run.',
+                    'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
+                    'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
+                    'New: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -1806,7 +1866,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
                     'Drive/Background အတွက် accessibility service '
                     '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။\n\nအသစ်: Provider ဆက်တင်မှာ app အလိုက် မှတ်စု (လမ်းညွှန်ပဲ၊ အတည်ပြုချက် မပိတ်ပါ)၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် ရွေးချယ်နိုင် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo မရပါ)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ Drive/Background run ချိန် ထိရင် ခဏရပ်၊ နောက်ဆုံး run bench ဇယား။',
+                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nအသစ်: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo မရပါ)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
               ),
             ),
             const SizedBox(height: 12),

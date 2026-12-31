@@ -14,6 +14,7 @@ class SettingsResult {
     this.appNotes = const [],
     this.askModelToDecide = false,
     this.customPackText = '',
+    this.speakResults = false,
   });
 
   final ProviderSettings provider;
@@ -28,6 +29,9 @@ class SettingsResult {
   /// Custom instant pack text as imported on this screen (v0.4.0);
   /// '' means no pack (never imported, or deleted here).
   final String customPackText;
+
+  /// "Speak results" toggle (v0.5.0), default OFF.
+  final bool speakResults;
 }
 
 /// Provider settings: Demo / OpenAI-compatible / Ollama local, plus the
@@ -46,6 +50,7 @@ class SettingsScreen extends StatefulWidget {
     this.initialAppNotes = const [],
     this.initialAskModelToDecide = false,
     this.initialCustomPackText = '',
+    this.initialSpeakResults = false,
     this.store,
   });
 
@@ -57,6 +62,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// The currently saved custom instant pack text (v0.4.0), '' if none.
   final String initialCustomPackText;
+
+  /// Current "Speak results" toggle (v0.5.0), default OFF.
+  final bool initialSpeakResults;
 
   /// Used only for the immediate "Clear saved key" action.
   final SettingsStore? store;
@@ -73,6 +81,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _sendScreenToModel;
   late List<AppNote> _notes;
   late bool _askModelToDecide;
+  late bool _speakResults;
   late final TextEditingController _packText;
   CustomInstantPack? _customPack;
   String _importedPackText = '';
@@ -91,6 +100,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _sendScreenToModel = widget.initialSendScreenToModel;
     _notes = List.of(widget.initialAppNotes);
     _askModelToDecide = widget.initialAskModelToDecide;
+    _speakResults = widget.initialSpeakResults;
     _packText = TextEditingController(text: widget.initialCustomPackText);
     if (widget.initialCustomPackText.trim().isNotEmpty) {
       // Re-validate what was saved; a pack that no longer validates
@@ -156,6 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // Only a validated pack is saved; un-imported text in the box
         // is not silently kept.
         customPackText: _customPack == null ? '' : _importedPackText,
+        speakResults: _speakResults,
       ),
     );
   }
@@ -505,6 +516,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 secondary: const Icon(Icons.rule_outlined),
                 title: Text(s.askModelDecide),
                 subtitle: Text(s.askModelDecideHint),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              child: SwitchListTile(
+                value: _speakResults,
+                onChanged: (v) => setState(() => _speakResults = v),
+                secondary: const Icon(Icons.record_voice_over_outlined),
+                title: Text(s.speakResults),
+                subtitle: Text(s.speakResultsHint),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.accessibility_new_outlined),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        s.accessibilityPrivacyNote,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 16),
