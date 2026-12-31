@@ -56,6 +56,27 @@ void main() {
       expect(old.askModelToDecide, isFalse);
     });
 
+    test('speak-results defaults OFF and round-trips', () {
+      final defaults = SecureSettingsStore.decode(
+        SecureSettingsStore.encode(
+          const PersistedSettings(provider: ProviderSettings()),
+        ),
+      );
+      expect(defaults!.speakResults, isFalse);
+      // Old saves without the key default OFF too.
+      final old = SecureSettingsStore.decode({'provider_kind': 'demo'});
+      expect(old!.speakResults, isFalse);
+      final on = SecureSettingsStore.decode(
+        SecureSettingsStore.encode(
+          const PersistedSettings(
+            provider: ProviderSettings(),
+            speakResults: true,
+          ),
+        ),
+      );
+      expect(on!.speakResults, isTrue);
+    });
+
     test('nothing saved decodes to null', () {
       expect(SecureSettingsStore.decode({'provider_kind': null}), isNull);
       expect(SecureSettingsStore.decode({}), isNull);

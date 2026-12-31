@@ -28,27 +28,55 @@ void main() {
       expect(caps.guideOnly, isFalse);
     });
 
-    test('linux: dry-run/guide/planner work, voice/screen/exec plain', () {
+    test('linux: screen/exec via brain (scrot/xdotool), voice plain', () {
       final caps = PlatformCapabilities.forPlatform(AppPlatform.linux);
       expect(caps.voiceNativeWired, isFalse);
-      expect(caps.screenAttachSupported, isFalse);
-      // The route exists (brain), the brain capturer does not yet.
+      // v0.5.0 flip: the brain now has a Linux capturer (scrot) and
+      // executor (xdotool), so both are supported through it.
+      expect(caps.screenAttachSupported, isTrue);
       expect(caps.screenViaBrain, isTrue);
       expect(caps.screenAttachAttemptable, isTrue);
-      expect(caps.executionSupported, isFalse);
+      expect(caps.executionSupported, isTrue);
       expect(caps.guideOnly, isFalse);
       expect(caps.allowedModes, AgentMode.values);
+      expect(caps.ttsWired, isTrue); // espeak-ng / spd-say if installed
       expect(caps.voiceUnavailableMessage(burmese: false), contains('Linux'));
-      expect(
-        caps.screenUnavailableMessage(burmese: false),
-        contains('not supported on Linux'),
-      );
+      expect(caps.screenUnavailableMessage(burmese: false), contains('scrot'));
       expect(
         caps.executionUnavailableMessage(burmese: false),
-        contains('not supported on Linux'),
+        contains('xdotool'),
       );
       expect(caps.platformLimitNote(burmese: false), contains('Dry-run'));
+      expect(caps.platformLimitNote(burmese: false), contains('xdotool'));
       expect(caps.platformLimitNote(burmese: true), contains('Linux'));
+      expect(caps.ttsUnavailableMessage(burmese: false), contains('espeak-ng'));
+    });
+
+    test('speak-results matrix: android/macos/linux wired, rest plain', () {
+      for (final platform in [
+        AppPlatform.android,
+        AppPlatform.macos,
+        AppPlatform.linux,
+      ]) {
+        expect(
+          PlatformCapabilities.forPlatform(platform).ttsWired,
+          isTrue,
+          reason: '$platform tts',
+        );
+      }
+      for (final platform in [
+        AppPlatform.windows,
+        AppPlatform.ios,
+        AppPlatform.other,
+      ]) {
+        final caps = PlatformCapabilities.forPlatform(platform);
+        expect(caps.ttsWired, isFalse, reason: '$platform tts');
+        expect(
+          caps.ttsUnavailableMessage(burmese: false),
+          contains('Nothing was spoken'),
+        );
+        expect(caps.ttsUnavailableMessage(burmese: true), isNotEmpty);
+      }
     });
 
     test('ios is guide-only: executing modes disabled and coerced', () {
@@ -150,14 +178,18 @@ void main() {
       label: 'Scroll down',
     );
 
-    test('linux drive step reports unsupported, executes nothing', () async {
+    test('linux drive step goes to the brain, unreachable is plain', () async {
+      // v0.5.0: Linux executes through the brain (xdotool). With no
+      // brain listening the step fails plainly and executes nothing —
+      // it is no longer refused as unsupported.
       final executor = AgentExecutor(
+        brainBaseUrl: 'http://127.0.0.1:1',
         capabilities: PlatformCapabilities.forPlatform(AppPlatform.linux),
       );
       final result = await executor.execute(scroll, AgentMode.drive);
       expect(result.ok, isFalse);
-      expect(result.message, contains('not supported on Linux'));
-      expect(result.message, contains('nothing was executed'));
+      expect(result.message, contains('not reachable'));
+      expect(result.message, contains('Nothing was executed'));
     });
 
     test('ios drive step is refused guide-only even if requested', () async {

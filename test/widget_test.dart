@@ -170,8 +170,9 @@ void main() {
     final toggles = tester
         .widgetList<SwitchListTile>(find.byType(SwitchListTile))
         .toList();
-    // Send-screen and ask-model-to-decide both default OFF.
-    expect(toggles, hasLength(2));
+    // Send-screen, ask-model-to-decide and speak-results (v0.5.0)
+    // all default OFF.
+    expect(toggles, hasLength(3));
     expect(toggles.every((t) => !t.value), isTrue);
     expect(find.text('Ask model to decide'), findsOneWidget);
     expect(tester.takeException(), isNull);
