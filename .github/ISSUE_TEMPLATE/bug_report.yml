@@ -1,0 +1,107 @@
+name: Bug report
+description: Something did not work as described. Please remove anything private first.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never paste API keys, passwords, one-time
+        codes, or screen contents** into an issue. If the bug could let
+        Mm Freefall act without confirmation, type a password, or leak a
+        secret, do not describe the exploit here — follow
+        [SECURITY.md](../../SECURITY.md) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Mm Freefall version
+      description: From the app or the release file name, e.g. v0.5.0.
+      placeholder: v0.5.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Android
+        - Windows
+        - macOS
+        - Linux
+        - iOS (Guide/Dry-run only)
+        - Go brain / CLI only
+        - Rust core / CLI only
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version and device
+      placeholder: e.g. Android 14, Redmi Note 13 Pro / Windows 11 / macOS 15
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Dry-run
+        - Guide
+        - Background
+        - Drive
+        - Live
+        - Not applicable (CLI / brain / core)
+    validations:
+      required: true
+  - type: dropdown
+    id: planner
+    attributes:
+      label: Planner / provider
+      options:
+        - Instant command (no model)
+        - Offline Demo planner
+        - Ollama (local)
+        - OpenAI-compatible hosted provider
+        - Go brain
+        - MCP
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: The exact phrase you typed or spoke (remove anything private), and what the app did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, starting from opening the app. Note any OS permission you granted (Accessibility, screen capture, microphone).
+      placeholder: |
+        1. Open the app in Dry-run
+        2. Type "scroll down"
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: step-log
+    attributes:
+      label: Step log / error text (redacted)
+      description: Paste the step log or error message if you have one. Remove request text, names, and anything private first.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed API keys, passwords, codes, and private screen/request content.
+          required: true
+        - label: I checked the honest limits in the README — this is not a known limit (unsigned build warnings, Windows voice fallback, iOS Guide-only, Wayland limits).
+          required: true

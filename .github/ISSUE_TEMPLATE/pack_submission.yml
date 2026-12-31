@@ -1,0 +1,83 @@
+name: Pack submission
+description: Propose a community instant / app-notes / policy pack for the registry.
+title: "[Pack] "
+labels: ["pack"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Packs are **data, never code**: they cannot run anything by
+        themselves, and every action they suggest still passes the same
+        safety gate. Read [registry/README.md](../../registry/README.md)
+        for the format and safety rules before submitting. You can either
+        paste the pack below or link a pull request that adds the pack
+        file plus its `registry/index.json` entry.
+  - type: input
+    id: pack-name
+    attributes:
+      label: Pack name (lowercase slug, matches the file name)
+      placeholder: e.g. video-editor-basics
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - instant
+        - app-notes
+        - policy
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Author (as it should appear in the header and index)
+    validations:
+      required: true
+  - type: textarea
+    id: description-en
+    attributes:
+      label: Description (English)
+      description: One honest sentence — what it adds, for which app or task.
+    validations:
+      required: true
+  - type: textarea
+    id: description-mm
+    attributes:
+      label: Description (Burmese / မြန်မာ)
+      description: The same description in Burmese. Both languages are required for the registry.
+    validations:
+      required: true
+  - type: textarea
+    id: pack-content
+    attributes:
+      label: Pack content or pull-request link
+      description: Paste the full pack text (header + entries), or link the PR. No secrets — passwords, PINs, codes, and keys are rejected.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation you ran
+      description: |
+        Paste the output of both validators, and of `pack list` if you
+        added an index entry:
+        `go run ./cmd/mm-freefall-brain pack validate <file>` (in brain/go)
+        `cargo run -- pack-validate <file>` (in core/rust)
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Safety checklist
+      options:
+        - label: Instant entries are low-risk only — no send/delete/pay/submit wording, no Enter/Delete keys, no drags, no screenshots.
+          required: true
+        - label: Nothing in the pack asks to skip confirmations, auto-confirm, or capture without consent.
+          required: true
+        - label: The pack contains no passwords, PINs, one-time codes, or API keys.
+          required: true
+        - label: Every phrase says what its action does — no misleading labels; app-specific shortcuts are noted.
+          required: true
+        - label: English and Burmese phrases/descriptions are included side by side where applicable.
