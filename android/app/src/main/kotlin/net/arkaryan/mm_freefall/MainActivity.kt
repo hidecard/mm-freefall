@@ -14,6 +14,7 @@ import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -73,6 +74,14 @@ import java.util.Locale
  *    for the live session and frames are grabbed on Dart's request
  *    only (interval/private/background/session rules live in Dart);
  *    captureSessionStop, projection stop, or destroy tears it down.
+ *  - "mm_freefall/companion" (v1.1.0): moveTaskToBack for the
+ *    opt-in, consented auto-minimize in Background mode (Dart
+ *    decides when; never when a confirmation dialog is pending),
+ *    plus overlay ("draw over other apps") permission status via
+ *    Settings.canDrawOverlays and opening that system settings
+ *    screen. This version draws no floating window — the
+ *    companion stays in-app; the permission is only reported and
+ *    user-controlled here.
  */
 class MainActivity : FlutterActivity() {
 
@@ -286,6 +295,59 @@ class MainActivity : FlutterActivity() {
                     "captureSessionStart" -> startScreenSession(result)
                     "captureSessionFrame" -> grabSessionFrame(result)
                     "captureSessionStop" -> stopScreenSession(result)
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(messenger, "mm_freefall/companion")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "moveTaskToBack" -> {
+                        // Sends this task to the background so a
+                        // consented Background run does not cover
+                        // the app it acts in. False = Android
+                        // refused; Dart logs that plainly.
+                        val moved = try {
+                            moveTaskToBack(true)
+                        } catch (e: Exception) {
+                            false
+                        }
+                        result.success(moved)
+                    }
+                    "overlayStatus" -> {
+                        val canDraw = try {
+                            Settings.canDrawOverlays(this)
+                        } catch (e: Exception) {
+                            false
+                        }
+                        result.success(mapOf("canDrawOverlays" to canDraw))
+                    }
+                    "openOverlaySettings" -> {
+                        // Opens the system "Draw over other apps"
+                        // screen for this app only; granting stays
+                        // the user's own tap there.
+                        val opened = try {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:$packageName"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            true
+                        } catch (e: Exception) {
+                            try {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                                true
+                            } catch (e2: Exception) {
+                                false
+                            }
+                        }
+                        result.success(opened)
+                    }
                     else -> result.notImplemented()
                 }
             }
