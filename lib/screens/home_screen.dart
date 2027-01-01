@@ -2226,24 +2226,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         const SizedBox(height: 16),
         Text(s.mode, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        SegmentedButton<AgentMode>(
-          segments: [
-            for (final mode in AgentMode.values)
-              ButtonSegment<AgentMode>(
-                value: mode,
-                enabled: _caps.modeAllowed(mode),
-                icon: Icon(_modeIcon(mode), size: 18),
-                label: Text(mode.label, style: const TextStyle(fontSize: 12)),
+        // Narrow (phone) layout: four segments share ~358px at
+        // 390px wide, so segment icons + the selected check stole
+        // enough width to wrap "Background" as "Backgrou/nd".
+        // Below 560px the icons and selected-check drop, labels
+        // stay on one line (softWrap off), and the 48px touch
+        // height is kept. Wider panes keep the icons.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final narrow = constraints.maxWidth < 560;
+            return SegmentedButton<AgentMode>(
+              key: const ValueKey('mode-segmented'),
+              showSelectedIcon: !narrow,
+              segments: [
+                for (final mode in AgentMode.values)
+                  ButtonSegment<AgentMode>(
+                    value: mode,
+                    enabled: _caps.modeAllowed(mode),
+                    icon: narrow ? null : Icon(_modeIcon(mode), size: 18),
+                    label: Text(
+                      mode.label,
+                      softWrap: false,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+              ],
+              selected: {_mode},
+              onSelectionChanged: _running
+                  ? null
+                  : (selection) => _selectMode(selection.first),
+              style: SegmentedButton.styleFrom(
+                minimumSize: const Size(0, 48),
+                padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 4),
               ),
-          ],
-          selected: {_mode},
-          onSelectionChanged: _running
-              ? null
-              : (selection) => _selectMode(selection.first),
-          style: SegmentedButton.styleFrom(
-            minimumSize: const Size(0, 48),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-          ),
+            );
+          },
         ),
         const SizedBox(height: 8),
         Text(
@@ -3055,9 +3072,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Desktop brain status card (v0.8.0): /health result in plain
-  /// words, start instructions with a copyable command, a Start
-  /// button when a bundled brain sits beside the app, and the
-  /// auto-start toggle (default OFF).
+  /// words, the Zepa bridge status/source line (v0.9.0), start
+  /// instructions with a copyable command, a Start button when a
+  /// bundled brain sits beside the app, and the auto-start toggle
+  /// (default OFF).
   Widget _brainCard(AppStrings s) {
     final scheme = Theme.of(context).colorScheme;
     final health = _brainHealth;
@@ -3126,6 +3144,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Expanded(child: Text(message)),
               ],
             ),
+            if (health.isOk && health.zepaBridgeStatus != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.shield_outlined,
+                    color: health.zepaBridgeStatus == 'ready'
+                        ? Colors.green
+                        : scheme.outline,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.brainZepaBridge(
+                        health.zepaBridgeStatus,
+                        health.zepaBridgeSource,
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (_brainLaunchDetail != null) ...[
               const SizedBox(height: 8),
               Text(_brainLaunchDetail!, style: TextStyle(color: scheme.error)),
