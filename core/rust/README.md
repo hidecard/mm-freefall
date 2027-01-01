@@ -35,6 +35,8 @@ an action after the gate approves it and the mode allows it.
 | `update` | Update-check rules (Phase 7): semver parse/compare (prerelease ordering, build ignored), `verdict` (prereleases never offered, local-newer never downgraded), release-asset pick by platform (app bundle, brain fallback, never SHA256SUMS/other platform). Pure — downloads nothing |
 | `voice` | WAV header parse/validate (Phase 7): RIFF/fmt/data walk, sample rate/channels/bits/duration report, whisper-ideal 16 kHz mono 16-bit PCM, 8–48 kHz accepted with EN+MM warnings, unusable audio refused with reasons |
 | `history` | Opt-in history policy + ring (Phase 8): off by default, memory only, secret-shaped values redacted before storage (`redact_history_text`), last 20 entries (`HistoryLog`), text/JSON export, EN + MM policy lines |
+| `bundled` | Bundled-Zepa source precedence + Android split-APK assets (Phase 9): off > env pair (half-set misconfigured) > bundled > off, layouts beside the brain, arm64-v8a first |
+| `diagnostics` | v1.0 diagnostics checklist (Phase 10): pure mirror of the Go doctor `v1_checklist` — ten rows, `ready`/`action_needed`/`optional`/`not_available`, EN + MM labels, loopback check. Probes nothing |
 
 ## Action protocol
 
@@ -108,6 +110,8 @@ cargo run -- stream-demo            # stream session + privacy policy + coordina
 cargo run -- update-demo            # semver compare + asset pick, synthetic release (no network)
 cargo run -- voice-demo             # WAV validation on synthetic audio (no recording)
 cargo run -- history-demo           # opt-in history ring + redaction, synthetic entries
+cargo run -- bundled-demo           # bundled-Zepa source + split-APK assets, synthetic
+cargo run -- diagnostics-demo       # v1.0 doctor checklist, synthetic inputs
 cargo run -- pack-validate ../../registry/packs/browser-basics.txt  # validate a community pack
 cargo run -- --help
 ```
@@ -214,15 +218,20 @@ and its SHA-256 verification are the Go brain's side.
 ## Platform matrix + speak policy (Phase 5)
 
 `platform::Platform::capabilities()` is the Rust mirror of the
-Flutter app's `lib/engine/platform_capabilities.dart` — same flags,
-same EN + MM limit lines, so no surface promises what another fails
-at: Android and macOS have voice + screen + execution (Android
-captures on-device, macOS via the Go brain); Windows executes and
-captures via the brain but voice is not wired; Linux plans/guides
-only for now (brain capturer/executor unsupported yet, modes stay
-selectable); iOS and unknown platforms are guide-only, with
-executing modes coerced to Guide (`coerce_mode`). `doctor` prints
-this build's row; `platform-demo` prints the whole matrix.
+Flutter app's `lib/engine/platform_capabilities.dart` — same flags
+(including `voice_via_brain_whisper` and `tts_wired`), same EN + MM
+limit lines, so no surface promises what another fails at: Android
+and macOS have native voice + screen + execution (Android captures
+on-device, macOS via the Go brain); Windows and Linux record the
+microphone locally and transcribe with whisper through the brain
+(Windows waveIn; Linux arecord/parecord), capture and execute via
+the brain (Linux: scrot/xdotool, missing tools reported plainly),
+and Linux speak-results can use espeak-ng/spd-say while Windows
+speak-results is not wired; iOS and unknown platforms are
+guide-only, with executing modes coerced to Guide (`coerce_mode`).
+`doctor` prints this build's row; `platform-demo` prints the whole
+matrix. (Phase 10 corrected this matrix, which had been stale
+since Phase 5.)
 
 `tts::evaluate_speak(source, text, prefer_burmese)` judges every
 candidate utterance before a TTS engine may speak it. Only
@@ -351,6 +360,18 @@ cargo test
 cargo clippy --all-targets
 cargo fmt --check
 ```
+
+## Diagnostics checklist (Phase 10, v1.0.0)
+
+`diagnostics::v1_checklist(input)` mirrors the Go brain doctor's
+`v1_checklist` row for row: version, planner, listen_address,
+executor, screen_capture, whisper, zepa_bridge, safety_gate,
+history, update_check — each `ready`, `action_needed`, `optional`
+or `not_available` with EN + MM labels. Callers report what doctor
+found; this module probes, runs, dials and captures nothing, and
+carries no key value. `diagnostics-demo` prints a ready desktop
+package and an action-needed misconfiguration on synthetic
+inputs. Same rules in `../../zepa/diagnostics.zp`.
 
 The same rules are mirrored for humans in the Zepa packs under
 `../../zepa/`; keep word lists and phrases in sync across Rust,
