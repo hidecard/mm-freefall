@@ -11,6 +11,9 @@ else.
 | `browser-basics` | instant | Browser phrases EN + MM: tabs, address bar, reload, find, zoom, back/forward |
 | `media-controls` | instant | Video-player phrases EN + MM: play/pause, fullscreen, mute, volume, seek, captions |
 | `office-notes` | app-notes | Per-app guidance for Word, Excel, PowerPoint, Mail, Calendar, Notes, Browser |
+| `developer-tools` | instant | Editor phrases EN + MM: command palette, quick open, find in files, sidebar/panel, comment, rename, problems, zoom (VS Code-style keys) |
+| `study-focus` | instant | Study phrases EN + MM: flashcards/notes/calendar/dictionary, find/bookmark lessons, pages, focus/break/review reminders |
+| `accessibility-basics` | instant | Easier-reading phrases EN + MM: bigger/smaller text, reset size, next/previous item, choose, close panel, page top/bottom, slow reading |
 
 `index.json` lists every pack with its version, kind, English and
 Burmese descriptions, author, file, and the file's SHA-256. The Go

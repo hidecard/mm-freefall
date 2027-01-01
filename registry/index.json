@@ -30,6 +30,36 @@
       "author": "hidecard",
       "file": "packs/office-notes.txt",
       "sha256": "6cac2f9765e96e39c3745dfc182b1dc163930158bf0a44ce497c049fe3f73fb9"
+    },
+    {
+      "name": "developer-tools",
+      "version": "1.0.0",
+      "kind": "instant",
+      "description_en": "Editor phrases in English and Burmese: command palette, quick open, find in files, sidebar and panel, comment, rename, problems, zoom. VS Code-style keys, editable.",
+      "description_mm": "Code editor အတွက် စကားစုများ (အင်္ဂလိပ် + မြန်မာ) — command စာရင်း၊ ဖိုင် အမြန်ဖွင့်၊ ဖိုင်များထဲမှာ ရှာ၊ ဘေးဘား/အောက်ဘား၊ မှတ်ချက်၊ အမည်ပြောင်း၊ ပြဿနာများ၊ ချဲ့/ချုံ့။",
+      "author": "hidecard",
+      "file": "packs/developer-tools.txt",
+      "sha256": "69788def2a893ede2f6ea5e614af2b5cfb3f2e09263973c7d68981bead165773"
+    },
+    {
+      "name": "study-focus",
+      "version": "1.0.0",
+      "kind": "instant",
+      "description_en": "Study-session phrases in English and Burmese: open flashcards, notes, calendar and dictionary, find and bookmark lessons, pages, focus, break and review reminders.",
+      "description_mm": "စာကျက်ချိန်အတွက် စကားစုများ (အင်္ဂလိပ် + မြန်မာ) — ကတ်များ၊ မှတ်စု၊ ပြက္ခဒိန်၊ အဘိဓာန် ဖွင့်၊ သင်ခန်းစာ ရှာ/စာမှတ်ထား၊ စာမျက်နှာ ရွှေ့၊ အာရုံစိုက်/အနားယူ/ပြန်နွှေး သတိပေးချက်များ။",
+      "author": "hidecard",
+      "file": "packs/study-focus.txt",
+      "sha256": "99f3cda529fd340d0f39321064a6026440c5a954d9e12166dc1d177d56798bec"
+    },
+    {
+      "name": "accessibility-basics",
+      "version": "1.0.0",
+      "kind": "instant",
+      "description_en": "Easier-reading phrases in English and Burmese: bigger and smaller text, reset size, next and previous item, choose, close panel, page top and bottom, slow reading.",
+      "description_mm": "ဖတ်ရလွယ်စေတဲ့ စကားစုများ (အင်္ဂလိပ် + မြန်မာ) — စာ ပိုကြီး/ပိုသေး၊ အရွယ်အစား မူလ ပြန်ထား၊ နောက်/ရှေ့ အရာ၊ ရွေးထား နှိပ်၊ ဘား ပိတ်၊ စာမျက်နှာ အပေါ်/အောက်၊ ဖြည်းဖြည်း ဖတ်။",
+      "author": "hidecard",
+      "file": "packs/accessibility-basics.txt",
+      "sha256": "df601211f5bf57de19d0af85a2faba8270dbfcd1c6cf5efffe7c5f2422b94040"
     }
   ]
 }
