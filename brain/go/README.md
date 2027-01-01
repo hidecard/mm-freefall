@@ -33,6 +33,27 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 8 (0.8.0) adds **opt-in history, three seed packs and the
+brain-Zepa bridge**: `save_history: true` on `/v1/plan` or
+`/v1/execute` (or an explicit `POST /v1/history`) stores a redacted
+entry in a memory-only ring of the last 20 — off by default, secret-
+shaped values replaced before storage, `GET /v1/history` serves the
+entries with the policy, `DELETE` clears them. The registry grows
+to six seed packs (adding `developer-tools`, `study-focus`,
+`accessibility-basics`; 163 entries). Setting both
+`MM_FREEFALL_ZEPA_BIN` (trusted zepa binary) and
+`MM_FREEFALL_ZEPA_PACK` (trusted decision pack, e.g.
+`zepa/policy-decision.zp`) enables an escalate-only second opinion:
+the built-in gate always runs first, the pack sees one step's
+wording only (never typed/screen text or secrets) in a scrubbed
+environment with a 2s timeout, and its verdict can only raise the
+outcome to confirm/refuse — any error falls back to the built-in
+gate. `doctor` reports `zepa_bridge_status`
+(`disabled`/`misconfigured`/`ready`) without running the binary.
+Honest limits: history is gone on restart by design; the bridge is
+Linux/Windows-only until a macOS zepa binary exists, and its
+substring matching can add false-positive confirmations.
+
 Phase 7 (0.7.0) adds **update check + voice hardening**:
 `mm-freefall-brain update-check` asks the GitHub releases API for
 the latest release, compares it with the running version (semver;
@@ -221,7 +242,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "0.7.0"}
+{"ok": true, "service": "mm-freefall-brain", "version": "0.8.0"}
 ```
 
 ### `GET /v1/doctor`
@@ -490,6 +511,36 @@ Enter/Delete, no drag, no screenshot, no secrets), and no pack of
 any kind may disable confirmations or consent. Format and
 contribution guide: [registry/README.md](../../registry/README.md).
 
+### `POST/GET/DELETE /v1/history`
+
+Opt-in history (Phase 8). Nothing is saved by default: a
+`/v1/plan` or `/v1/execute` request is recorded only when it
+carries `"save_history": true` (the response then reports
+`"history_saved": true`), or when a caller explicitly posts an
+entry here. Entries are redacted before storage (password/PIN/OTP
+assignments, bearer and `sk-` tokens, e-mail addresses,
+card-length digit runs and long token runs become `[redacted]`),
+capped at 500 characters, and kept in a memory-only ring of the
+last 20 — gone when the process stops, never written to disk. An
+execute entry without request text stores action kinds only,
+never typed text.
+
+```json
+POST /v1/history {"kind": "manual", "text": "scroll down"}
+GET  /v1/history
+{"entries": [{"id": 1, "time": "2027-01-01T00:00:00Z",
+  "kind": "manual", "text": "scroll down", "actions": 0,
+  "redactions": 0}], "count": 1, "cap": 20,
+ "policy": {"opt_in": true, "default_saved": false,
+  "storage": "memory-only", "redacted": true, "cap": 20,
+  "max_text_chars": 500, "policy_en": "...", "policy_mm": "..."}}
+DELETE /v1/history   -> same shape with "cleared": <n>, count 0
+```
+
+Kinds are `plan|execute|manual`; unknown kinds, empty or
+over-long text are `400`. Bench records stay separate and
+metadata-only.
+
 ### `GET /v1/bench`
 
 The last 20 plan/decide/execute runs, oldest first, from an
@@ -561,6 +612,20 @@ configured.
   low-risk only and no pack can disable confirmations or consent.
 - **Bench records are metadata only** and live in memory; request
   text, images, audio, and keys are never stored or logged.
+- **History is opt-in and redacted (Phase 8).** Off by default;
+  only `save_history: true` or an explicit `POST /v1/history`
+  stores an entry, secret-shaped values are redacted first, and
+  the ring (last 20, memory only) can be cleared with `DELETE`.
+- **The Zepa bridge can only escalate (Phase 8).** Opt-in via
+  `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK`; the built-in
+  gate runs first and a refusal is never re-asked, the probe
+  input is one step's wording only (no typed/screen text, no
+  secrets) in a scrubbed environment (only `FREEFALL_WORDING`),
+  with a 2s timeout and capped output. Error, timeout or garbage
+  output falls back to the built-in verdict — never to "allow",
+  and a Zepa `safe` never downgrades a confirmation. Registry
+  packs are data and are never executed; only the pack the owner
+  explicitly named runs.
 - User text never becomes shell or script syntax: macOS typing goes
   through an escaped AppleScript string, Windows values travel through
   environment variables into one fixed PowerShell script, Linux tools
@@ -622,7 +687,14 @@ and credential URLs refused), WAV validation (ideal/stereo-44.1k
 reports, extra LIST chunk with padding, truncated/bad-rate/
 3-channel/A-law refusals), transcribe refusing bad WAV with 400
 and reporting the accepted sample rate, and doctor's three
-whisper statuses. Phase 6 tests
+whisper statuses. Phase 8 tests cover history redaction shapes,
+opt-in-only plan/execute recording (typed text never stored),
+POST cap/eviction/DELETE/validation, the Zepa bridge against a
+fake script binary (confirm/refuse escalation, safe never
+downgrades, error/garbage/timeout fallback, scrubbed environment,
+typed text never probed), doctor bridge status
+(disabled/misconfigured/ready), and the decision pack's word
+lists matching `safety-policy.zp`. Phase 6 tests
 cover `/v1/screen` original size + downscale factor (downscaled,
 unchanged, undecodable) and private-mode refusal (capturer never
 runs), the stream session lifecycle (consent/private/double-start
