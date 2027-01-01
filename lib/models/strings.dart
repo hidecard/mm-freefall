@@ -606,6 +606,213 @@ class AppStrings {
         'ဘယ်တော့မှ မရပ်ပါ။ ဘာမှ download မလုပ်ပါ။',
   );
 
+  // Provider setup wizard + connection test (v1.0.0).
+  String get providerSetup => pick('Provider setup', 'Provider တပ်ဆင်ပါ');
+  String get providerSetupHint => pick(
+    'Step-by-step: choose Demo, Ollama on this device, or an '
+        'OpenAI-compatible provider, test the connection, then '
+        'save. Demo needs no key and no internet.',
+    'အဆင့်ဆင့်: Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် '
+        'OpenAI-compatible provider ရွေးပါ၊ ချိတ်ဆက်မှု '
+        'စမ်းပါ၊ ပြီးရင် သိမ်းပါ။ Demo က key မလို၊ '
+        'အင်တာနက် မလိုပါ။',
+  );
+  String get wizardStepChoose => pick('1. Choose', '၁။ ရွေးပါ');
+  String get wizardStepConfigure =>
+      pick('2. Set up + test', '၂။ တပ်ဆင် + စမ်းပါ');
+  String get wizardStepDone => pick('3. Done', '၃။ ပြီးပါပြီ');
+  String get wizardNext => pick('Next', 'နောက်တစ်ဆင့်');
+  String get wizardBack => pick('Back', 'နောက်ပြန်');
+  String get wizardFinish => pick('Use this provider', 'ဒီ provider သုံးပါ');
+  String get testConnection => pick('Test connection', 'ချိတ်ဆက်မှု စမ်းပါ');
+  String get testingConnection => pick('Testing…', 'စမ်းနေပါတယ်…');
+  String get modelSuggestions => pick(
+    'Model suggestions (tap to use)',
+    'Model အကြံပြုချက်များ (နှိပ်ပြီး သုံးပါ)',
+  );
+  String get providerModelsListed => pick(
+    'Models your provider listed (tap to use)',
+    'Provider ပြထားတဲ့ model များ (နှိပ်ပြီး သုံးပါ)',
+  );
+  String get wizardKeySecureNote => pick(
+    'The API key is saved only in this device\'s secure storage '
+        '(Android Keystore, macOS Keychain, Windows protected '
+        'storage) when you finish. It is never logged, and the '
+        'connection test sends it only to the address above, as '
+        'its Authorization header. Leave it empty for Ollama.',
+    'API key ကို ပြီးတဲ့အခါ ဒီစက်ရဲ့ လုံခြုံသိမ်းဆည်းမှု '
+        '(Android Keystore, macOS Keychain, Windows protected '
+        'storage) မှာပဲ သိမ်းပါတယ်။ မှတ်တမ်းမှာ မရေးပါ၊ '
+        'ချိတ်ဆက်မှု စမ်းတဲ့အခါ အပေါ်က လိပ်စာဆီပဲ '
+        'Authorization အဖြစ် ပို့ပါတယ်။ Ollama ဆို '
+        'အလွတ်ထားပါ။',
+  );
+  String get wizardNoKeyWarning => pick(
+    'No API key typed. Most OpenAI-compatible providers need '
+        'one — the test will say plainly if this one does.',
+    'API key မရိုက်ရသေးပါ။ OpenAI-compatible provider '
+        'အများစုက လိုပါတယ် — ဒီ provider လိုရင် စမ်းတဲ့အခါ '
+        'ရှင်းရှင်းလင်းလင်း ပြောပါမယ်။',
+  );
+  String get wizardClearTextKeyWarning => pick(
+    'Careful: this address uses plain http, so the API key '
+        'would travel unencrypted. Use https unless this is a '
+        'server on your own trusted network.',
+    'သတိထားပါ: ဒီလိပ်စာက http သုံးလို့ API key က '
+        'မကုဒ်ဘဲ သွားပါမယ်။ ကိုယ့်ယုံကြည်ရတဲ့ network က '
+        'server မဟုတ်ရင် https သုံးပါ။',
+  );
+  String get wizardDoneDemo => pick(
+    'Demo (offline) will be used: plans and live sessions work '
+        'with no key and no internet, and nothing leaves this '
+        'device. You can set up a real provider here any time.',
+    'Demo (offline) သုံးပါမယ်: အစီအစဉ်နဲ့ live session တွေက '
+        'key မလို၊ အင်တာနက် မလိုဘဲ အလုပ်လုပ်ပြီး ဒီစက်က '
+        'ဘာမှ မထွက်ပါ။ Provider အစစ်ကို ဒီမှာ အချိန်မရွေး '
+        'တပ်ဆင်နိုင်ပါတယ်။',
+  );
+  String wizardDoneProvider(String kindLabel, String model, String baseUrl) =>
+      pick(
+        '$kindLabel will be used with model "$model" at $baseUrl. '
+            'Your request text goes to that provider when you run '
+            'something; a screen image only if you attach it and '
+            '"Send screen to model" is on.',
+        '$kindLabel ကို model "$model"၊ $baseUrl နဲ့ သုံးပါမယ်။ '
+            'တစ်ခုခု လုပ်တဲ့အခါ တောင်းဆိုစာသား အဲဒီ provider '
+            'ဆီ သွားပါတယ်။ မျက်နှာပြင်ပုံက တွဲထားပြီး '
+            '"မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ဖွင့်ထားမှသာ '
+            'သွားပါတယ်။',
+      );
+  String get wizardTestFirstHint => pick(
+    'Tap "Test connection" to check the address and key before '
+        'you finish. You can also finish without testing.',
+    'မပြီးခင် လိပ်စာနဲ့ key စစ်ဖို့ "ချိတ်ဆက်မှု စမ်းပါ" '
+        'နှိပ်ပါ။ မစမ်းဘဲ ပြီးလို့လည်း ရပါတယ်။',
+  );
+
+  // Android accessibility onboarding (v1.0.0).
+  String get accessibilityTitle =>
+      pick('Android accessibility service', 'Android accessibility service');
+  String get accessibilityChecking => pick(
+    'Checking whether the Mm Freefall accessibility service is '
+        'turned on…',
+    'Mm Freefall accessibility service ဖွင့်ထားလား '
+        'စစ်နေပါတယ်…',
+  );
+  String get accessibilityOn => pick(
+    'ON — Android says the Mm Freefall accessibility service is '
+        'enabled, so Drive and Background can click, scroll, '
+        'type and use Back/Home for you after you consent.',
+    'ဖွင့်ထားပါတယ် — Android က Mm Freefall accessibility '
+        'service ဖွင့်ထားတယ်လို့ ပြောလို့ Drive နဲ့ '
+        'Background က ခွင့်ပြုပြီးရင် နှိပ်၊ ရွှေ့၊ ရိုက်၊ '
+        'Back/Home သုံးပေးနိုင်ပါတယ်။',
+  );
+  String get accessibilityOnNotBound => pick(
+    'ON in Android Settings, but Android has not started the '
+        'service yet. If Drive/Background steps fail, turn it '
+        'off and on again in Accessibility settings, then tap '
+        '"Check again".',
+    'Android Settings မှာ ဖွင့်ထားပေမယ့် Android က service '
+        'ကို မစရသေးပါ။ Drive/Background အဆင့်တွေ '
+        'မအောင်မြင်ရင် Accessibility settings မှာ ပိတ်ပြီး '
+        'ပြန်ဖွင့်ပါ၊ ပြီးရင် "ပြန်စစ်ပါ" နှိပ်ပါ။',
+  );
+  String get accessibilityOff => pick(
+    'OFF — Drive and Background will NOT work until you turn '
+        'the Mm Freefall accessibility service on. Dry-run, '
+        'Guide, planning and instant commands still work.',
+    'ပိတ်ထားပါတယ် — Mm Freefall accessibility service '
+        'မဖွင့်မချင်း Drive နဲ့ Background အလုပ်မလုပ်ပါ။ '
+        'Dry-run, Guide, အစီအစဉ်ချတာနဲ့ အမြန်အမိန့်တွေက '
+        'အလုပ်လုပ်ဆဲပါ။',
+  );
+  String get accessibilityUnknown => pick(
+    'Could not check the accessibility service status on this '
+        'device. Use the steps below to look in Android '
+        'Settings yourself.',
+    'ဒီစက်မှာ accessibility service အခြေအနေ စစ်လို့ '
+        'မရပါ။ အောက်က အဆင့်တွေနဲ့ Android Settings မှာ '
+        'ကိုယ်တိုင် ကြည့်ပါ။',
+  );
+  String get accessibilitySteps => pick(
+    'To turn it on:\n'
+        '1. Tap "Open Accessibility settings" below.\n'
+        '2. Tap "Installed apps" (on some phones: "Installed '
+        'services").\n'
+        '3. Tap "Mm Freefall" and turn "Use Mm Freefall" on. '
+        'Android may ask you to confirm — that is normal.\n'
+        '4. Come back here and tap "Check again".\n'
+        'Only you can turn it on; this app cannot do it for you. '
+        'To find a button you named it reads visible labels on '
+        'this device only; screen content is never sent '
+        'anywhere, and typing into a password field is always '
+        'refused.',
+    'ဖွင့်ဖို့:\n'
+        '၁။ အောက်က "Accessibility settings ဖွင့်ပါ" နှိပ်ပါ။\n'
+        '၂။ "Installed apps" နှိပ်ပါ (ဖုန်းအချို့မှာ "Installed '
+        'services")။\n'
+        '၃။ "Mm Freefall" နှိပ်ပြီး "Use Mm Freefall" ဖွင့်ပါ။ '
+        'Android က အတည်ပြုခိုင်းနိုင်ပါတယ် — ပုံမှန်ပါ။\n'
+        '၄။ ဒီကို ပြန်လာပြီး "ပြန်စစ်ပါ" နှိပ်ပါ။\n'
+        'သင်ပဲ ဖွင့်နိုင်ပါတယ်၊ ဒီ app က ဖွင့်ပေးလို့ မရပါ။ '
+        'သင်ပြောတဲ့ ခလုတ် ရှာဖို့ မြင်ရတဲ့ အညွှန်းတွေကို '
+        'ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်၊ မျက်နှာပြင် '
+        'အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ '
+        'ရိုက်တာကို အမြဲ ငြင်းပါတယ်။',
+  );
+  String get openAccessibilitySettings =>
+      pick('Open Accessibility settings', 'Accessibility settings ဖွင့်ပါ');
+  String get accessibilityOpenFailed => pick(
+    'Android would not open Accessibility settings from here. '
+        'Open it yourself: Settings > Accessibility > Installed '
+        'apps > Mm Freefall, and turn it on.',
+    'Android က ဒီကနေ Accessibility settings ဖွင့်မပေးပါ။ '
+        'ကိုယ်တိုင် ဖွင့်ပါ: Settings > Accessibility > '
+        'Installed apps > Mm Freefall ကို ဖွင့်ပါ။',
+  );
+  String get checkAgain => pick('Check again', 'ပြန်စစ်ပါ');
+  String accessibilityModeWarning(String modeLabel) => pick(
+    'The Mm Freefall accessibility service is OFF, so '
+        '$modeLabel steps that click, scroll, type or open apps '
+        'will fail until you turn it on in Android Settings > '
+        'Accessibility > Installed apps > Mm Freefall. You can '
+        'open those settings now, use $modeLabel anyway, or '
+        'stay in the current mode.',
+    'Mm Freefall accessibility service ပိတ်ထားလို့ နှိပ်၊ '
+        'ရွှေ့၊ ရိုက်၊ app ဖွင့်တဲ့ $modeLabel အဆင့်တွေက '
+        'Android Settings > Accessibility > Installed apps > '
+        'Mm Freefall မှာ မဖွင့်မချင်း မအောင်မြင်ပါ။ အဲဒီ '
+        'settings ကို အခု ဖွင့်နိုင်ပါတယ်၊ $modeLabel ကို '
+        'ဒီအတိုင်း သုံးနိုင်ပါတယ်၊ သို့မဟုတ် လက်ရှိပုံစံမှာ '
+        'နေနိုင်ပါတယ်။',
+  );
+  String get useModeAnyway => pick('Use anyway', 'ဒီအတိုင်း သုံးပါ');
+
+  // Diagnostics export (v1.0.0).
+  String get diagnostics => pick('Diagnostics', 'Diagnostics');
+  String get diagnosticsHint => pick(
+    'Copy a plain-text report for a bug report: app version, '
+        'platform, mode, provider (never the API key), brain / '
+        'accessibility status, last error and the last log lines, '
+        'redacted. No screen image and no saved history are '
+        'included. Nothing is sent anywhere — it goes to your '
+        'clipboard only.',
+    'Bug report အတွက် စာသားအစီရင်ခံစာ ကူးပါ: app '
+        'ဗားရှင်း၊ platform၊ ပုံစံ၊ provider (API key '
+        'ဘယ်တော့မှ မပါ)၊ brain / accessibility အခြေအနေ၊ '
+        'နောက်ဆုံး အမှားနဲ့ နောက်ဆုံး မှတ်တမ်းကြောင်းများ၊ '
+        '[redacted] လုပ်ထား။ မျက်နှာပြင်ပုံနဲ့ သိမ်းထားတဲ့ '
+        'မှတ်တမ်း မပါပါ။ ဘယ်ကိုမှ မပို့ပါ — clipboard ဆီပဲ '
+        'သွားပါတယ်။',
+  );
+  String get copyDiagnostics => pick('Copy diagnostics', 'Diagnostics ကူးပါ');
+  String get diagnosticsCopied => pick(
+    'Diagnostics copied to clipboard (API key not included).',
+    'Diagnostics ကို clipboard ဆီ ကူးပြီးပါပြီ (API key မပါ)။',
+  );
+  String get viewDiagnostics => pick('View', 'ကြည့်ပါ');
+
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
       'Dry-run: plans the steps and shows them. Nothing on your device is touched.',
