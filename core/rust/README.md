@@ -34,6 +34,7 @@ an action after the gate approves it and the mode allows it.
 | `coord` | Coordinate rescaling (Phase 6): downscaled screenshot points ↔ real display points, `downscale_factor`, rounding + clamping, `-1,-1` sentinel refused |
 | `update` | Update-check rules (Phase 7): semver parse/compare (prerelease ordering, build ignored), `verdict` (prereleases never offered, local-newer never downgraded), release-asset pick by platform (app bundle, brain fallback, never SHA256SUMS/other platform). Pure — downloads nothing |
 | `voice` | WAV header parse/validate (Phase 7): RIFF/fmt/data walk, sample rate/channels/bits/duration report, whisper-ideal 16 kHz mono 16-bit PCM, 8–48 kHz accepted with EN+MM warnings, unusable audio refused with reasons |
+| `history` | Opt-in history policy + ring (Phase 8): off by default, memory only, secret-shaped values redacted before storage (`redact_history_text`), last 20 entries (`HistoryLog`), text/JSON export, EN + MM policy lines |
 
 ## Action protocol
 
@@ -106,6 +107,7 @@ cargo run -- platform-demo          # platform capability matrix + TTS speak pol
 cargo run -- stream-demo            # stream session + privacy policy + coordinate rescaling
 cargo run -- update-demo            # semver compare + asset pick, synthetic release (no network)
 cargo run -- voice-demo             # WAV validation on synthetic audio (no recording)
+cargo run -- history-demo           # opt-in history ring + redaction, synthetic entries
 cargo run -- pack-validate ../../registry/packs/browser-basics.txt  # validate a community pack
 cargo run -- --help
 ```
@@ -305,6 +307,22 @@ reason. Same rules as the Go brain's `/v1/transcribe` validation
 and `zepa/update-voice.zp`; `voice-demo` shows ideal /
 accepted-with-warnings / refused on synthetic silence. Nothing
 is recorded or sent.
+
+## History policy + ring (Phase 8)
+
+`history::redact_history_text` collapses whitespace, replaces
+secret-shaped values (password/PIN/OTP assignments, bearer and
+`sk-` tokens, e-mail addresses, card-length digit runs, long
+token runs) with `[redacted]` and caps the result at 500
+characters, counting redactions. `HistoryLog` is a memory-only
+ring of the last 20 opted-in entries (`plan`/`execute`/`manual`)
+with `export_text()` / `export_json()` (same field names the Go
+brain serves from `GET /v1/history`) and `clear()`. There is no
+auto-record path: `push` is only for a caller whose user opted
+in (`HISTORY_DEFAULT_SAVED` is false), mirroring the brain's
+`save_history` flag and `zepa/history-packs.zp`. `history-demo`
+shows the empty default, redaction and both exports on synthetic
+entries; nothing real is recorded.
 
 ## Build & test
 
