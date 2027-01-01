@@ -14,7 +14,17 @@ import 'platform_capabilities.dart';
 ///   `mm_freefall/voice` `start {locale}` / `stop` / `isAvailable`,
 ///   EventChannel `mm_freefall/voice_events` with partial + final
 ///   transcripts. The platform speech service may process the audio
-///   depending on the device — the UI says so plainly.
+///   depending on the device — the UI says so plainly. Android
+///   v1.0.1: only standard recognizer extras are sent, and if the
+///   recognition service still returns ERROR_CLIENT (5) /
+///   RECOGNIZER_BUSY after one retry (or no service exists), the
+///   native side automatically opens the system voice dialog
+///   (`ACTION_RECOGNIZE_SPEECH`) and returns its transcript — or a
+///   plain cancel / no-dialog error — on the same event channel.
+///   A `started` event with code `SYSTEM_DIALOG` marks that path.
+///   The channel also answers `diagnostics` (recognizer available
+///   + component, dialog component, mic permission) for bug
+///   reports; see [VoiceDiagnostics].
 /// - Windows (v0.7.0, via brain whisper): the runner records the
 ///   microphone with Win32 waveIn to a temp WAV (16 kHz mono 16-bit)
 ///   behind the same MethodChannel (`start` / `stop` returns
@@ -66,9 +76,21 @@ class VoiceEvent {
       final code = raw['code']?.toString();
       final message = raw['message']?.toString();
       return switch (type) {
-        'started' => const VoiceEvent(VoiceEventType.started),
+        // Code/message survive on started/final: a SYSTEM_DIALOG
+        // started event tells the UI to say "speak in the system
+        // voice dialog" instead of the usual listening line.
+        'started' => VoiceEvent(
+          VoiceEventType.started,
+          code: code,
+          message: message,
+        ),
         'partial' => VoiceEvent(VoiceEventType.partial, text: text),
-        'final' => VoiceEvent(VoiceEventType.finalResult, text: text),
+        'final' => VoiceEvent(
+          VoiceEventType.finalResult,
+          text: text,
+          code: code,
+          message: message,
+        ),
         'stopped' => const VoiceEvent(VoiceEventType.stopped),
         'transcribing' => const VoiceEvent(VoiceEventType.transcribing),
         'error' => VoiceEvent(
@@ -111,7 +133,9 @@ class VoiceTranscript {
       case VoiceEventType.started:
         listening = true;
         transcribing = false;
-        liveText = '';
+        // A system-dialog takeover mid-listen keeps any partial
+        // already heard, so cancelling the dialog does not wipe it.
+        if (event.code != VoiceInput.systemDialogCode) liveText = '';
         errorCode = null;
         errorMessage = null;
       case VoiceEventType.partial:
@@ -217,6 +241,59 @@ Future<bool> _probeTool(String executable) async {
     return result.exitCode == 0;
   } on ProcessException {
     return false;
+  }
+}
+
+/// Native voice diagnostics (Android v1.0.1), for the copyable
+/// bug report: is a recognition service available, which
+/// component provides it, which activity would handle the system
+/// voice dialog, and the microphone permission state. Pure parse
+/// + summary so the mapping is unit-tested without a phone.
+class VoiceDiagnostics {
+  const VoiceDiagnostics({
+    required this.recognizerAvailable,
+    this.recognizerComponent,
+    this.dialogComponent,
+    this.micPermission,
+    this.micPermissionRationale,
+  });
+
+  final bool recognizerAvailable;
+  final String? recognizerComponent;
+  final String? dialogComponent;
+
+  /// 'granted' / 'denied' as reported natively, when known.
+  final String? micPermission;
+  final bool? micPermissionRationale;
+
+  static VoiceDiagnostics? parse(Object? raw) {
+    if (raw is! Map) return null;
+    String? text(Object? v) {
+      final t = v?.toString().trim() ?? '';
+      return t.isEmpty ? null : t;
+    }
+
+    return VoiceDiagnostics(
+      recognizerAvailable: raw['recognizerAvailable'] == true,
+      recognizerComponent: text(raw['recognizerComponent']),
+      dialogComponent: text(raw['dialogComponent']),
+      micPermission: text(raw['micPermission']),
+      micPermissionRationale: raw['micPermissionRationale'] is bool
+          ? raw['micPermissionRationale'] as bool
+          : null,
+    );
+  }
+
+  /// One plain line for diagnostics export. Unknown parts say so
+  /// instead of being guessed.
+  String get summaryLine {
+    final recognizer = recognizerAvailable
+        ? 'available${recognizerComponent == null ? '' : ' ($recognizerComponent)'}'
+        : 'not available';
+    final dialog = dialogComponent ?? 'none found';
+    final mic = micPermission ?? 'unknown';
+    return 'recognizer $recognizer; system voice dialog $dialog; '
+        'microphone permission $mic';
   }
 }
 
@@ -366,6 +443,17 @@ class VoiceInput {
   static String localeFor({required bool burmese}) =>
       burmese ? 'my-MM' : 'en-US';
 
+  /// Code on the `started` event when Android opened the system
+  /// voice dialog as the ERROR_CLIENT (5) / busy fallback.
+  static const systemDialogCode = 'SYSTEM_DIALOG';
+
+  /// Whether a native voice error code is one the Android side
+  /// answers by opening the system voice dialog (after one
+  /// fresh-recognizer retry) instead of failing the Talk press.
+  /// Mirrors MainActivity; kept pure for tests.
+  static bool shouldUseSystemDialogFallback(String? code) =>
+      code == 'CLIENT_ERROR' || code == 'RECOGNIZER_BUSY';
+
   /// First-open UI language (v0.9.1): a Burmese device locale
   /// (`my`, `my-MM`, `my_MM`) starts in Burmese; anything else
   /// starts in English. The app-bar toggle still switches freely.
@@ -422,6 +510,22 @@ class VoiceInput {
       return false;
     } on PlatformException {
       return false;
+    }
+  }
+
+  /// Native voice diagnostics for bug reports (Android). Null on
+  /// routes with no native recognizer diagnostics (record route,
+  /// macOS runner without the method, unsupported platform) —
+  /// omitted from the report rather than faked.
+  Future<VoiceDiagnostics?> diagnostics() async {
+    if (!_nativeSupported) return null;
+    try {
+      final raw = await _channel.invokeMethod<Object?>('diagnostics');
+      return VoiceDiagnostics.parse(raw);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 
@@ -932,17 +1036,21 @@ class VoiceInput {
     return switch (code) {
       // Android ERROR_CLIENT (5): the recognizer client failed —
       // usually mic permission, a busy recognizer, or no voice
-      // pack for the requested language. It is retried once on
-      // Android before this is shown. Name the causes, not "5".
+      // pack for the requested language. On Android it is retried
+      // once and then the system voice dialog takes over, so this
+      // text only surfaces if that path also could not run (or on
+      // an older native side). Name the causes, not just "5".
       'CLIENT_ERROR' || 'RECOGNIZER_ERROR' => pick(
         'Voice input could not start on this device (Android '
             'recognizer error 5). Usual causes: microphone '
             'permission is off for Mm Freefall, another app is '
             'using the microphone or voice recognizer, or '
             '${burmeseVoice ? 'no Burmese voice is installed for the speech service' : 'no voice is installed for that language'}. '
-            'Check Settings > Apps > Mm Freefall > Permissions > '
-            'Microphone, close other voice apps, then hold Talk '
-            'again — or type instead. Nothing was recorded.',
+            'The system voice dialog was tried as a fallback and '
+            'could not take over either. Check Settings > Apps > '
+            'Mm Freefall > Permissions > Microphone, close other '
+            'voice apps, then hold Talk again — or type instead. '
+            'Nothing was recorded.',
         'ဒီစက်မှာ အသံထည့်တာ စလို့ မရပါ (Android recognizer '
             'error 5)။ အဖြစ်များတဲ့ အကြောင်းရင်းတွေ: Mm Freefall '
             'အတွက် မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပိတ်ထားတာ၊ တခြား '
@@ -952,6 +1060,40 @@ class VoiceInput {
             'Freefall > Permissions > Microphone စစ်ပါ၊ တခြား '
             'အသံ app တွေ ပိတ်ပြီး Talk ကို ပြန်ဖိပါ — သို့မဟုတ် '
             'ရိုက်ပါ။ အသံကို မှတ်တမ်းမတင်ပါ။',
+      ),
+      // System voice-dialog fallback outcomes (v1.0.1): a cancel
+      // is the user's own close, plainly said; no dialog app at
+      // all names the disabled/missing voice service.
+      'VOICE_DIALOG_CANCELLED' || 'CANCELLED' => pick(
+        'The system voice dialog was closed before any speech '
+            'was recognized, so nothing was recorded. Hold Talk '
+            'to try again, or type instead.',
+        'System voice dialog ကို အသံ မမှတ်မိခင် ပိတ်လိုက်လို့ '
+            'ဘာမှ မှတ်တမ်းမတင်ပါ။ Talk ကို ပြန်ဖိပြီး စမ်းပါ၊ '
+            'သို့မဟုတ် ရိုက်ပါ။',
+      ),
+      'VOICE_DIALOG_UNAVAILABLE' || 'NO_VOICE_DIALOG' => pick(
+        'Voice input could not start on this device: the speech '
+            'recognizer failed (Android recognizer error 5) and '
+            'no system voice dialog app could open either. Usual '
+            'causes: microphone permission is off for Mm '
+            'Freefall, another app is using the microphone, '
+            '${burmeseVoice ? 'no Burmese voice is installed for the speech service' : 'no voice is installed for that language'}, '
+            'or the phone\'s voice/speech service is disabled. '
+            'Check Settings > Apps > Mm Freefall > Permissions > '
+            'Microphone, enable the phone\'s voice app, then hold '
+            'Talk again — or type instead. Nothing was recorded.',
+        'ဒီစက်မှာ အသံထည့်တာ စလို့ မရပါ: recognizer က '
+            'အလုပ်မလုပ်ဘဲ (Android recognizer error 5) system '
+            'voice dialog app လည်း ဖွင့်လို့ မရပါ။ အဖြစ်များတဲ့ '
+            'အကြောင်းရင်းတွေ: Mm Freefall အတွက် မိုက်ခရိုဖုန်း '
+            'ခွင့်ပြုချက် ပိတ်ထားတာ၊ တခြား app က မိုက်ခရိုဖုန်း '
+            'သုံးနေတာ၊ မြန်မာအသံ (Burmese voice) မထည့်ထားတာ၊ '
+            'သို့မဟုတ် ဖုန်းရဲ့ voice/speech service ပိတ်ထားတာ '
+            'ဖြစ်နိုင်ပါတယ်။ Settings > Apps > Mm Freefall > '
+            'Permissions > Microphone စစ်ပါ၊ ဖုန်းရဲ့ voice app '
+            'ကို ဖွင့်ပြီး Talk ကို ပြန်ဖိပါ — သို့မဟုတ် ရိုက်ပါ။ '
+            'အသံကို မှတ်တမ်းမတင်ပါ။',
       ),
       'BUSY' || 'RECOGNIZER_BUSY' || 'TOO_MANY_REQUESTS' => pick(
         'The voice recognizer is busy — another app or an earlier '

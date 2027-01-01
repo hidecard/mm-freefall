@@ -118,7 +118,7 @@ class UpdateCheckResult {
 
   final UpdateStatus status;
 
-  /// This build's version, e.g. '1.0.0'.
+  /// This build's version, e.g. '1.0.1'.
   final String currentVersion;
 
   /// Latest release version without the leading 'v', when known.
@@ -145,7 +145,7 @@ class UpdateChecker {
 
   /// This build's version. Keep in step with pubspec.yaml
   /// (a test asserts they match).
-  static const currentAppVersion = '1.0.0';
+  static const currentAppVersion = '1.0.1';
 
   static final latestReleaseUri = Uri.parse(
     'https://api.github.com/repos/hidecard/mm-freefall/releases/latest',

@@ -3,8 +3,10 @@ import 'run_history.dart';
 
 /// Diagnostics export (v1.0.0): one copyable plain-text report for
 /// bug reports — app version, platform, mode, provider (never the
-/// key), brain/accessibility status, last error, and the tail of
-/// the step log, redacted.
+/// key), brain/accessibility status, voice recognizer status
+/// (v1.0.1: available/component, system-dialog component, mic
+/// permission), last error, and the tail of the step log,
+/// redacted.
 ///
 /// Privacy by construction, same rule as run history: the API key
 /// is never passed in as a value to print — only whether one is set
@@ -63,6 +65,7 @@ class DiagnosticsReport {
     required bool privateMode,
     String? brainStatus,
     String? accessibilityStatus,
+    String? voiceStatus,
     String? lastError,
     List<StepLogEntry> logTail = const [],
     DateTime? generatedAt,
@@ -90,6 +93,7 @@ class DiagnosticsReport {
       if (accessibilityStatus != null)
         'Android accessibility service: '
             '${scrub(accessibilityStatus, secret: secret)}',
+      if (voiceStatus != null) 'Voice: ${scrub(voiceStatus, secret: secret)}',
       'Last error: '
           '${lastError == null || lastError.trim().isEmpty ? 'none recorded' : scrub(lastError.trim(), secret: secret)}',
       '',
