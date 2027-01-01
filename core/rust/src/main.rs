@@ -15,6 +15,7 @@
 //! mm-freefall-core history-demo       opt-in history ring + redaction on synthetic entries
 //! mm-freefall-core bundled-demo       bundled-Zepa source precedence + split-APK assets (synthetic)
 //! mm-freefall-core diagnostics-demo   v1.0 doctor checklist on synthetic inputs
+//! mm-freefall-core routine-demo       routines: validate/save/export on synthetic steps (nothing runs)
 //! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
@@ -39,6 +40,7 @@ use mm_freefall_core::gate::{classify, ScreenBounds};
 use mm_freefall_core::history::{history_policy_lines, HistoryKind, HistoryLog, HISTORY_CAP};
 use mm_freefall_core::live::{EscOutcome, LiveSession};
 use mm_freefall_core::platform::Platform;
+use mm_freefall_core::routine::{routine_policy_lines, validate_routine, RoutineBook, ROUTINE_CAP};
 use mm_freefall_core::stream::{StreamPolicy, StreamSession};
 use mm_freefall_core::tts::{evaluate_speak, SpeakSource, MAX_SPEAK_CHARS};
 use mm_freefall_core::update::{pick_asset, verdict, ReleaseAsset, SemVer};
@@ -69,6 +71,7 @@ fn print_help() {
          \x20 mm-freefall-core history-demo       opt-in history ring + redaction, synthetic entries\n\
          \x20 mm-freefall-core bundled-demo       bundled-Zepa source precedence + split-APK assets, synthetic\n\
          \x20 mm-freefall-core diagnostics-demo   v1.0 doctor checklist on synthetic inputs\n\
+         \x20 mm-freefall-core routine-demo       routines validate/save/export, synthetic (nothing runs)\n\
          \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
@@ -184,7 +187,7 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
-    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord, update, voice, history, bundled, diagnostics");
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord, update, voice, history, bundled, diagnostics, routine");
     println!(
         "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
         mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
@@ -262,6 +265,10 @@ fn doctor() -> ExitCode {
     );
     println!(
         "diagnostics: v1.0 checklist (version/planner/listen/executor/screen/whisper/zepa/gate/history/update; ready/action_needed/optional/not_available) mirrors the Go doctor v1_checklist (diagnostics-demo)"
+    );
+    println!(
+        "routines: explicit-save only, memory only, at most {} routines of at most 20 steps, validated + gated at save time (secrets rejected, risky steps needs_confirmation), never auto-run or scheduled, saving is not consent (routine-demo)",
+        ROUTINE_CAP
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -469,6 +476,7 @@ fn main() -> ExitCode {
         Some("history-demo") => history_demo(),
         Some("bundled-demo") => bundled_demo(),
         Some("diagnostics-demo") => diagnostics_demo(),
+        Some("routine-demo") => routine_demo(),
         Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
@@ -825,5 +833,68 @@ fn diagnostics_demo() -> ExitCode {
         println!("{label}:");
         println!("{}", format_checklist(&v1_checklist(input)));
     }
+    ExitCode::SUCCESS
+}
+
+/// Routines on synthetic steps — nothing is executed, scheduled or
+/// stored anywhere real. Shows validate-without-saving, an explicit
+/// save, a risky routine marked needs_confirmation, a secret
+/// routine refused whole, and both exports.
+fn routine_demo() -> ExitCode {
+    println!("routine-demo: synthetic steps, nothing runs or is scheduled");
+    for (en, mm) in routine_policy_lines() {
+        println!("  policy: {en}");
+        println!("          {mm}");
+    }
+    let morning = [
+        Action::OpenApp {
+            name: "Notes".into(),
+        },
+        Action::Wait { ms: 500 },
+        Action::Scroll { dx: 0, dy: 5 },
+        Action::Type {
+            text: "hello".into(),
+        },
+    ];
+    match validate_routine("Morning setup", "Open notes and scroll", &morning) {
+        Ok(r) => println!(
+            "  validate \"Morning setup\" -> {} steps, highest {}, needs_confirmation {} (saved nothing)",
+            r.step_count(),
+            r.highest_risk().as_str(),
+            r.needs_confirmation
+        ),
+        Err(e) => println!("  validate refused: {e}"),
+    }
+    let mut book = RoutineBook::new();
+    println!("  before explicit save: {} routines", book.len());
+    match book.add("Morning setup", "Open notes and scroll", &morning) {
+        Ok(r) => println!(
+            "  saved #{} \"{}\" ({} steps)",
+            r.id,
+            r.name,
+            r.step_count()
+        ),
+        Err(e) => println!("  save refused: {e}"),
+    }
+    match book.add("Send report", "", &[Action::Click { x: 10, y: 10 }]) {
+        Ok(r) => println!(
+            "  saved #{} \"{}\" needs_confirmation={} (fresh confirmation still asked on every run)",
+            r.id, r.name, r.needs_confirmation
+        ),
+        Err(e) => println!("  save refused: {e}"),
+    }
+    match book.add(
+        "Login",
+        "",
+        &[Action::Type {
+            text: "password hunter2".into(),
+        }],
+    ) {
+        Ok(r) => println!("  saved #{} \"{}\" (BUG: secret stored)", r.id, r.name),
+        Err(e) => println!("  secret routine refused whole: {e}"),
+    }
+    println!("{}", book.export_text());
+    println!("json export: {}", book.export_json());
+    println!("cleared {} routines; book is empty again", book.clear());
     ExitCode::SUCCESS
 }

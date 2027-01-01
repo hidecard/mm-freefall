@@ -59,6 +59,12 @@
 //! - [`diagnostics`] — v1.0 diagnostics checklist (Phase 10):
 //!   the pure mirror of the Go doctor's `v1_checklist` (ready /
 //!   action_needed / optional / not_available per surface).
+//! - [`routine`] — routines (Phase 11): named saved step sequences,
+//!   explicit-save only, memory only, validated + gated at save
+//!   time (secrets rejected, risky steps marked
+//!   needs_confirmation), capped book that refuses instead of
+//!   evicting, text/JSON export. Saving is not consent; nothing
+//!   here runs or schedules a routine.
 //! - [`bundled`] — bundled-Zepa source precedence (Phase 9):
 //!   explicit off > env pair > bundled beside the brain > off,
 //!   plus Android split-per-ABI asset names. Pure; runs nothing.
@@ -87,6 +93,7 @@ pub mod mode;
 pub mod notes;
 pub mod pack;
 pub mod platform;
+pub mod routine;
 pub mod stream;
 pub mod timing;
 pub mod transcript;
