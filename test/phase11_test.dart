@@ -492,10 +492,7 @@ void main() {
       await tester.pump();
       expect(find.textContaining('Not allowed'), findsOneWidget);
       expect(find.textContaining('does not draw'), findsNothing);
-      expect(
-        find.textContaining('companion preview stays in this app'),
-        findsWidgets,
-      );
+      expect(find.textContaining('no floating window is shown'), findsWidgets);
 
       await tester.ensureVisible(
         find.byKey(const ValueKey('open-overlay-settings')),
@@ -669,10 +666,10 @@ void main() {
   });
 
   group('v1.1.0 version', () {
-    test('app version is 1.1.0 and pubspec build is +13', () {
-      expect(UpdateChecker.currentAppVersion, '1.1.0');
+    test('app version is 1.2.0 and pubspec build is +14', () {
+      expect(UpdateChecker.currentAppVersion, '1.2.0');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.1.0+13'));
+      expect(pubspec, contains('version: 1.2.0+14'));
     });
 
     test('android native companion routes exist, no new dep', () {

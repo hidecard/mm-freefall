@@ -244,10 +244,10 @@ void main() {
   });
 
   group('app version + split APK assets', () {
-    test('app version is 1.1.0 and pubspec build is +13', () {
-      expect(UpdateChecker.currentAppVersion, '1.1.0');
+    test('app version is 1.2.0 and pubspec build is +14', () {
+      expect(UpdateChecker.currentAppVersion, '1.2.0');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.1.0+13'));
+      expect(pubspec, contains('version: 1.2.0+14'));
     });
 
     test('release + CI workflows ship split APKs, no universal', () {
