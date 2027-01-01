@@ -287,8 +287,11 @@ build metadata ignored; garbage tags are errors, never guessed).
 `prerelease_not_offered` with EN + MM reasons — a prerelease is
 never offered and a newer local build is never downgraded.
 `update::pick_asset(platform, assets)` names the app bundle for
-the platform (`mm-freefall-android.apk`, `-windows.zip`,
-`-macos.zip`, `-linux.tar.gz`), then the brain binary as fallback;
+the platform (Android split-per-ABI since v0.9.0:
+`mm-freefall-android-arm64-v8a.apk`, then `-armeabi-v7a`,
+`-x86_64`, then the pre-0.9 universal name for old releases;
+`-windows.zip`, `-macos.zip`, `-linux.tar.gz`), then the brain
+binary as fallback;
 never `SHA256SUMS` (that verifies the download), never another
 platform's file, and nothing for iOS/other. This crate has no
 network: the Go brain's `update-check` is the live face, and even
@@ -323,6 +326,22 @@ in (`HISTORY_DEFAULT_SAVED` is false), mirroring the brain's
 `save_history` flag and `zepa/history-packs.zp`. `history-demo`
 shows the empty default, redaction and both exports on synthetic
 entries; nothing real is recorded.
+
+## Bundled Zepa + split APKs (Phase 9)
+
+`bundled::resolve_zepa_source(explicit_off, env_bin, env_pack,
+bundled_found)` mirrors the Go brain's precedence exactly:
+`MM_FREEFALL_ZEPA=off` > explicit env pair (half-set =
+misconfigured, never bundle-filled) > bundled pair beside the
+brain (source `bundled`, the Windows/Linux desktop default) >
+off. macOS ships no bundled zepa (no macOS binary in zepa
+2.14.0). `bundled::bundled_pair_layouts` lists the searched
+layouts (`zepa/zepa` + `zepa/policy-decision.zp` first, flat,
+then `../Resources`); `android_asset_for_abi` names the
+split-per-ABI APKs (arm64-v8a first, unknown ABI = none).
+`bundled-demo` prints the rules on synthetic inputs; this crate
+still runs nothing and downloads nothing. Same rules in
+`zepa/bundled-zepa.zp`.
 
 ## Build & test
 
