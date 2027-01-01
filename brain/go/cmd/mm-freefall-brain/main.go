@@ -188,6 +188,8 @@ func printDoctor(report brain.DoctorReport) {
 	}
 	fmt.Println("Whisper audio:  ", report.WhisperExpectedFormat)
 	fmt.Println(" ", report.WhisperHint)
+	fmt.Println("Zepa bridge:    ", report.ZepaBridgeStatus)
+	fmt.Println(" ", report.ZepaBridgeHint)
 	fmt.Println()
 	fmt.Println("Good to know:")
 	for _, hint := range report.Hints {
