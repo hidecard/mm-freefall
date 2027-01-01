@@ -1,14 +1,20 @@
 import 'package:flutter/material.dart';
 
+import '../engine/accessibility_status.dart';
 import '../engine/app_notes.dart';
 import '../engine/continuous_screen.dart';
 import '../engine/packs.dart';
+import '../engine/platform_capabilities.dart';
+import '../engine/provider_setup.dart';
 import '../engine/screen_privacy.dart';
 import '../engine/settings_store.dart';
 import '../engine/update_check.dart';
 import '../models/action.dart';
 import '../models/strings.dart';
+import '../widgets/accessibility_card.dart';
+import '../widgets/provider_connection_test.dart';
 import '../widgets/update_dialog.dart';
+import 'provider_wizard_screen.dart';
 
 /// What the settings screen hands back on Save.
 class SettingsResult {
@@ -89,6 +95,9 @@ class SettingsScreen extends StatefulWidget {
     this.initialSaveRunHistory = false,
     this.updateChecker,
     this.store,
+    this.capabilities,
+    this.accessibilityChecker,
+    this.providerTester,
   });
 
   final ProviderSettings initial;
@@ -126,6 +135,16 @@ class SettingsScreen extends StatefulWidget {
 
   /// Used only for the immediate "Clear saved key" action.
   final SettingsStore? store;
+
+  /// Platform matrix (v1.0.0): the accessibility onboarding card
+  /// shows on Android only. Defaults to the running platform.
+  final PlatformCapabilities? capabilities;
+
+  /// Injectable for tests (v1.0.0 accessibility status/settings).
+  final AccessibilityChecker? accessibilityChecker;
+
+  /// Injectable for tests (v1.0.0 connection test).
+  final ProviderConnectionTester? providerTester;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -226,6 +245,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (knownModels.contains(_model.text.trim())) {
         _model.text = defaults.model;
       }
+    });
+  }
+
+  /// Provider setup wizard (v1.0.0): applies the chosen provider
+  /// to the fields above; nothing is saved until Save below, same
+  /// as the custom pack import.
+  Future<void> _openWizard() async {
+    final chosen = await Navigator.of(context).push<ProviderSettings>(
+      MaterialPageRoute(
+        builder: (_) => ProviderWizardScreen(
+          initial: ProviderSettings(
+            kind: _kind,
+            baseUrl: _baseUrl.text.trim(),
+            model: _model.text.trim(),
+            apiKey: _apiKey.text.trim(),
+          ),
+          strings: widget.strings,
+          tester: widget.providerTester,
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _kind = chosen.kind;
+      _baseUrl.text = chosen.baseUrl;
+      _model.text = chosen.model;
+      _apiKey.text = chosen.apiKey;
     });
   }
 
@@ -581,19 +627,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Title + version stacked: side by side they overflow
+            // a 320px phone (v1.0.0 UI audit).
             Row(
               children: [
                 const Icon(Icons.system_update_alt_outlined),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    s.updates,
-                    style: Theme.of(context).textTheme.titleMedium,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.updates,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        s.currentVersionLabel(UpdateChecker.currentAppVersion),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
-                ),
-                Text(
-                  s.currentVersionLabel(UpdateChecker.currentAppVersion),
-                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
             ),
@@ -638,6 +691,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.tune_outlined),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.providerSetup,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(s.providerSetupHint),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      key: const ValueKey('open-provider-wizard'),
+                      onPressed: _openWizard,
+                      icon: const Icon(Icons.arrow_forward_outlined),
+                      label: Text(s.providerSetup),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             Text(s.provider, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             RadioGroup<ProviderKind>(
@@ -752,6 +840,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 minimumSize: const Size.fromHeight(48),
               ),
             ),
+            const SizedBox(height: 12),
+            ProviderConnectionTest(
+              strings: s,
+              tester: widget.providerTester,
+              settings: () => ProviderSettings(
+                kind: _kind,
+                baseUrl: _baseUrl.text.trim(),
+                model: _model.text.trim(),
+                apiKey: _apiKey.text.trim(),
+              ),
+              onPickModel: (model) => setState(() => _model.text = model),
+            ),
             const SizedBox(height: 16),
             Card(
               child: SwitchListTile(
@@ -808,24 +908,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.accessibility_new_outlined),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        s.accessibilityPrivacyNote,
-                        style: Theme.of(context).textTheme.bodyMedium,
+            if ((widget.capabilities ?? PlatformCapabilities.current())
+                    .platform ==
+                AppPlatform.android)
+              AccessibilityCard(
+                strings: s,
+                checker: widget.accessibilityChecker,
+              )
+            else
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.accessibility_new_outlined),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          s.accessibilityPrivacyNote,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
             const SizedBox(height: 16),
             Card(
               child: Padding(

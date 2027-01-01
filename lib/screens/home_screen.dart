@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../engine/accessibility_status.dart';
 import '../engine/app_notes.dart';
 import '../engine/brain_status.dart';
 import '../engine/bench.dart';
 import '../engine/continuous_screen.dart';
 import '../engine/coordinate_scaler.dart';
 import '../engine/decider.dart';
+import '../engine/diagnostics.dart';
 import '../engine/executor.dart';
 import '../engine/frame_signature.dart';
 import '../engine/live_session.dart';
@@ -16,6 +18,7 @@ import '../engine/packs.dart';
 import '../engine/platform_capabilities.dart';
 import '../engine/instant_commands.dart';
 import '../engine/provider_planner.dart';
+import '../engine/provider_setup.dart';
 import '../engine/run_history.dart';
 import '../engine/safety_gate.dart';
 import '../engine/screen_privacy.dart';
@@ -27,9 +30,11 @@ import '../engine/voice_input.dart';
 import '../models/action.dart';
 import '../models/screen_frame.dart';
 import '../models/strings.dart';
+import '../widgets/accessibility_card.dart';
 import '../widgets/companion_overlay.dart';
 import '../widgets/update_dialog.dart';
 import 'history_screen.dart';
+import 'provider_wizard_screen.dart';
 import 'settings_screen.dart';
 
 /// Planner call shape (ProviderPlanner.plan), injectable for tests
@@ -58,6 +63,8 @@ class HomeScreen extends StatefulWidget {
     this.historyStore,
     this.brainChecker,
     this.brainLauncher,
+    this.accessibilityChecker,
+    this.providerTester,
   });
 
   /// Injectable for tests; defaults are the real secure store, native
@@ -93,6 +100,14 @@ class HomeScreen extends StatefulWidget {
   /// for tests so no real brain or binary is needed.
   final BrainStatusChecker? brainChecker;
   final BrainLauncher? brainLauncher;
+
+  /// Android accessibility status/settings (v1.0.0); injectable
+  /// for tests so no real Android settings are needed.
+  final AccessibilityChecker? accessibilityChecker;
+
+  /// Provider connection tester for the setup wizard (v1.0.0);
+  /// injectable for tests.
+  final ProviderConnectionTester? providerTester;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -181,6 +196,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _brainLaunchDetail;
   bool _appBackgrounded = false;
 
+  // v1.0.0: Android accessibility onboarding status.
+  AccessibilityStatus _accessibilityStatus =
+      const AccessibilityStatus.unknown();
+  bool _accessibilityChecking = false;
+
+  AccessibilityChecker get _accessibilityChecker =>
+      widget.accessibilityChecker ?? AccessibilityChecker();
+
+  bool get _isAndroid => _caps.platform == AppPlatform.android;
+
   /// Continuous capture was started (or attempted) for the current
   /// live session. While true, live turns take the pending
   /// continuous frame instead of capturing per turn — including
@@ -245,6 +270,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     _loadSettings();
     unawaited(_loadHistory());
+    // Android accessibility onboarding (v1.0.0): know on start
+    // whether Drive/Background can work at all.
+    if (_isAndroid) unawaited(_checkAccessibility());
   }
 
   @override
@@ -258,6 +286,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         state == AppLifecycleState.detached;
     if (backgrounded == _appBackgrounded) return;
     _appBackgrounded = backgrounded;
+    // Returning from Android Accessibility settings: re-check so
+    // the card and mode warning reflect the switch just flipped.
+    if (!backgrounded && _isAndroid) unawaited(_checkAccessibility());
     if (_live.active && _continuousForSession) {
       _addLog(
         const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
@@ -556,6 +587,132 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Refreshes the Android accessibility status from
+  /// Settings.Secure (v1.0.0). No-op off Android.
+  Future<void> _checkAccessibility() async {
+    if (!_isAndroid || _accessibilityChecking) return;
+    _accessibilityChecking = true;
+    final status = await _accessibilityChecker.check();
+    _accessibilityChecking = false;
+    if (!mounted) return;
+    setState(() => _accessibilityStatus = status);
+  }
+
+  /// Provider setup wizard (v1.0.0) from home: on finish the
+  /// chosen provider is applied and saved to secure storage at
+  /// once (the wizard itself saves nothing; backing out changes
+  /// nothing).
+  Future<void> _openProviderWizard() async {
+    final chosen = await Navigator.of(context).push<ProviderSettings>(
+      MaterialPageRoute(
+        builder: (_) => ProviderWizardScreen(
+          initial: _settings,
+          strings: _s,
+          tester: widget.providerTester,
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _settings = chosen);
+    await _persistSettings();
+    if (!mounted) return;
+    _addLog(
+      const AgentAction(kind: ActionKind.note, label: 'Provider setup'),
+      StepStatus.planned,
+      chosen.kind == ProviderKind.demo
+          ? 'Provider setup finished: Demo (offline) selected and '
+                'saved. No key, no internet.'
+          : 'Provider setup finished: ${chosen.kind.label} with '
+                'model "${chosen.model}" at ${chosen.baseUrl} saved '
+                'to secure storage. The API key was not logged.',
+    );
+  }
+
+  /// Plain brain status line for diagnostics (desktop only).
+  String? get _brainDiagnosticsLine {
+    if (!_brainRelevant) return null;
+    final health = _brainHealth;
+    return switch (health.status) {
+      BrainHealthStatus.checking => 'checking',
+      BrainHealthStatus.ok =>
+        'running${health.version == null ? '' : ' (version ${health.version})'}'
+            '${health.zepaBridgeStatus == null ? '' : ', Zepa bridge ${health.zepaBridgeStatus}/${health.zepaBridgeSource ?? 'unknown'}'}',
+      BrainHealthStatus.notRunning => 'not running',
+      BrainHealthStatus.wrongResponse =>
+        'wrong response${health.detail == null ? '' : ' (${health.detail})'}',
+      BrainHealthStatus.timeout => 'timeout',
+    };
+  }
+
+  /// Plain accessibility status line for diagnostics (Android).
+  String? get _accessibilityDiagnosticsLine {
+    if (!_isAndroid) return null;
+    return switch (_accessibilityStatus.state) {
+      AccessibilityState.unknown => 'not checked yet',
+      AccessibilityState.enabled =>
+        _accessibilityStatus.enabledButNotBound
+            ? 'enabled in Settings, not bound yet'
+            : 'enabled',
+      AccessibilityState.disabled => 'disabled (Drive/Background will fail)',
+      AccessibilityState.unavailable => 'could not be checked',
+    };
+  }
+
+  /// The copyable diagnostics report (v1.0.0): version, platform,
+  /// mode, provider without the key, brain/accessibility status,
+  /// last error, redacted log tail.
+  String _diagnosticsText() => DiagnosticsReport.build(
+    appVersion: UpdateChecker.currentAppVersion,
+    platformLabel: _caps.platformLabel,
+    mode: _mode,
+    provider: _settings,
+    sendScreenToModel: _screen.sendEnabled,
+    privateMode: _privateMode,
+    brainStatus: _brainDiagnosticsLine,
+    accessibilityStatus: _accessibilityDiagnosticsLine,
+    lastError: DiagnosticsReport.lastErrorFromLog(_log),
+    logTail: _log,
+  );
+
+  Future<void> _copyDiagnostics() async {
+    await Clipboard.setData(ClipboardData(text: _diagnosticsText()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(_s.diagnosticsCopied)));
+  }
+
+  Future<void> _viewDiagnostics() async {
+    final s = _s;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.bug_report_outlined),
+        title: Text(s.diagnostics),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            _diagnosticsText(),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(s.cancel),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await _copyDiagnostics();
+              if (context.mounted) Navigator.of(context).pop();
+            },
+            icon: const Icon(Icons.copy_outlined),
+            label: Text(s.copyDiagnostics),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _selectMode(AgentMode mode) async {
     if (!_caps.modeAllowed(mode)) {
       // Guide-only platform (iOS): executing modes are disabled in
@@ -598,6 +755,50 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
       if (ok != true || !mounted) return;
       _consented.add(mode);
+    }
+    // Android accessibility onboarding (v1.0.0): warn before an
+    // executing mode is selected while the service is off, with
+    // a direct route to the system settings. Unknown/unavailable
+    // never blocks — only a known OFF warns.
+    if (_isAndroid && mode.executes) {
+      await _checkAccessibility();
+      if (!mounted) return;
+      if (_accessibilityStatus.isDisabled) {
+        final choice = await showDialog<String>(
+          context: context,
+          builder: (context) => AlertDialog(
+            icon: const Icon(Icons.accessibility_new_outlined),
+            title: Text(_s.accessibilityTitle),
+            content: SingleChildScrollView(
+              child: Text(_s.accessibilityModeWarning(mode.label)),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop('cancel'),
+                child: Text(_s.cancel),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop('anyway'),
+                child: Text(_s.useModeAnyway),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop('settings'),
+                child: Text(_s.openAccessibilitySettings),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || choice == null || choice == 'cancel') return;
+        if (choice == 'settings') {
+          final opened = await _accessibilityChecker.openSettings();
+          if (!mounted) return;
+          if (!opened) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(_s.accessibilityOpenFailed)));
+          }
+        }
+      }
     }
     setState(() => _mode = mode);
   }
@@ -2029,6 +2230,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           initialSaveRunHistory: _saveRunHistory,
           updateChecker: widget.updateChecker,
           store: _store,
+          capabilities: _caps,
+          accessibilityChecker: widget.accessibilityChecker,
+          providerTester: widget.providerTester,
         ),
       ),
     );
@@ -2310,6 +2514,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
         if (_showOnboarding) ...[
           _onboardingCard(s),
+          const SizedBox(height: 16),
+        ],
+        if (_isAndroid) ...[
+          AccessibilityCard(
+            strings: s,
+            checker: widget.accessibilityChecker,
+            initialStatus: _accessibilityStatus,
+            onStatus: (status) {
+              if (mounted && status != _accessibilityStatus) {
+                setState(() => _accessibilityStatus = status);
+              }
+            },
+          ),
           const SizedBox(height: 16),
         ],
         Text(s.tagline, style: Theme.of(context).textTheme.bodyLarge),
@@ -2834,6 +3051,59 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
         ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.bug_report_outlined),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.diagnostics,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  s.diagnosticsHint,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      key: const ValueKey('copy-diagnostics'),
+                      onPressed: _copyDiagnostics,
+                      icon: const Icon(Icons.copy_outlined),
+                      label: Text(s.copyDiagnostics),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('view-diagnostics'),
+                      onPressed: _viewDiagnostics,
+                      icon: const Icon(Icons.visibility_outlined),
+                      label: Text(s.viewDiagnostics),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -2898,6 +3168,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
             const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const ValueKey('onboarding-provider-setup'),
+              onPressed: _openProviderWizard,
+              icon: const Icon(Icons.tune_outlined),
+              label: Text(s.providerSetup),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+            ),
+            const SizedBox(height: 12),
             Text(
               s.pick(
                 'Say or type what you want done. Mm Freefall plans the '
@@ -2937,7 +3217,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'Drive/Background (Settings > Accessibility), and the '
                     'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
                     'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New in v0.9.1: Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'New in v1.0.0: a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -2973,7 +3253,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
                     'Drive/Background အတွက် accessibility service '
                     '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv0.9.1 အသစ်: Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
+                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.0.0 အသစ်: Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
               ),
             ),
           ],
