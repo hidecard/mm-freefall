@@ -132,6 +132,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _listening = false;
   bool _transcribing = false;
   String? _voiceStatus;
+  // Native voice diagnostics line (v1.0.1), refreshed before a
+  // diagnostics copy/view; null off Android / when unavailable.
+  String? _voiceDiagnosticsLine;
 
   // Screen attach (one-shot, opt-in send, preview before send).
   final _screen = ScreenAttachState();
@@ -658,9 +661,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     };
   }
 
+  /// Refreshes the native voice diagnostics line (v1.0.1):
+  /// recognizer available/component, system voice-dialog
+  /// component, microphone permission. Android only; elsewhere
+  /// the line stays null and is omitted, never faked.
+  Future<void> _refreshVoiceDiagnostics() async {
+    if (!_isAndroid) return;
+    final diag = await _voice.diagnostics();
+    _voiceDiagnosticsLine = diag?.summaryLine;
+  }
+
   /// The copyable diagnostics report (v1.0.0): version, platform,
-  /// mode, provider without the key, brain/accessibility status,
-  /// last error, redacted log tail.
+  /// mode, provider without the key, brain/accessibility/voice
+  /// status, last error, redacted log tail.
   String _diagnosticsText() => DiagnosticsReport.build(
     appVersion: UpdateChecker.currentAppVersion,
     platformLabel: _caps.platformLabel,
@@ -670,11 +683,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     privateMode: _privateMode,
     brainStatus: _brainDiagnosticsLine,
     accessibilityStatus: _accessibilityDiagnosticsLine,
+    voiceStatus: _voiceDiagnosticsLine,
     lastError: DiagnosticsReport.lastErrorFromLog(_log),
     logTail: _log,
   );
 
   Future<void> _copyDiagnostics() async {
+    await _refreshVoiceDiagnostics();
     await Clipboard.setData(ClipboardData(text: _diagnosticsText()));
     if (!mounted) return;
     ScaffoldMessenger.of(
@@ -683,6 +698,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _viewDiagnostics() async {
+    await _refreshVoiceDiagnostics();
+    if (!mounted) return;
     final s = _s;
     await showDialog<void>(
       context: context,
@@ -818,7 +835,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           selection: TextSelection.collapsed(offset: shown.length),
         );
       }
-      if (event.type == VoiceEventType.transcribing) {
+      if (event.type == VoiceEventType.started &&
+          event.code == VoiceInput.systemDialogCode) {
+        // Android error-5/busy fallback (v1.0.1): the system
+        // voice dialog is open; speak there. Its final/cancel
+        // arrives as the usual final/error event.
+        _voiceStatus = _burmese
+            ? 'System voice dialog ပွင့်လာပါတယ် — အဲဒီမှာ ပြောပါ။'
+            : 'The system voice dialog opened — speak there.';
+      } else if (event.type == VoiceEventType.transcribing) {
         // Windows: recording done, local whisper is working. The
         // final text will fill the box; nothing runs by itself.
         _voiceStatus = _s.transcribing;
@@ -3217,7 +3242,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'Drive/Background (Settings > Accessibility), and the '
                     'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
                     'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New in v1.0.0: a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'New in v1.0.1: Android voice error 5 root fix — standard recognizer extras only, and if the speech service still fails, the system voice dialog opens automatically with the same language and its text fills the box; diagnostics now show the recognizer/dialog component and microphone permission. Earlier (v1.0.0): a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -3253,7 +3278,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
                     'Drive/Background အတွက် accessibility service '
                     '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.0.0 အသစ်: Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
+                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.0.1 အသစ်: Android အသံ error 5 အမြစ်ပြင်ဆင်မှု — standard recognizer extras ပဲ ပို့ပြီး speech service က ထပ်ပျက်ရင် system voice dialog က အဲဒီဘာသာနဲ့ပဲ အလိုအလျောက် ပွင့်ကာ စာသားက box ထဲ ဝင်ပါတယ်၊ diagnostics မှာ recognizer/dialog component နဲ့ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပြပါတယ်။ အရင်က (v1.0.0): Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
               ),
             ),
           ],
