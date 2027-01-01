@@ -37,7 +37,8 @@ an action after the gate approves it and the mode allows it.
 | `history` | Opt-in history policy + ring (Phase 8): off by default, memory only, secret-shaped values redacted before storage (`redact_history_text`), last 20 entries (`HistoryLog`), text/JSON export, EN + MM policy lines |
 | `bundled` | Bundled-Zepa source precedence + Android split-APK assets (Phase 9): off > env pair (half-set misconfigured) > bundled > off, layouts beside the brain, arm64-v8a first |
 | `diagnostics` | v1.0 diagnostics checklist (Phase 10): pure mirror of the Go doctor `v1_checklist` — ten rows, `ready`/`action_needed`/`optional`/`not_available`, EN + MM labels, loopback check. Probes nothing |
-| `routine` | Routines (Phase 11): named saved step sequences — explicit-save only, memory only, 20 routines × 20 steps, validated + gate-classified at save time (secrets rejected whole, confirm steps mark `needs_confirmation`), full book refuses instead of evicting, text/JSON export, EN + MM policy lines. Never runs or schedules anything |
+| `routine` | Routines (Phase 11, import Phase 12): named saved step sequences — explicit-save only, memory only, 20 routines × 20 steps, validated + gate-classified at save time (secrets rejected whole, confirm steps mark `needs_confirmation`), full book refuses instead of evicting, text/JSON export, atomic import that re-validates/re-gates every routine, EN + MM policy lines. Never runs or schedules anything |
+| `overlay_schedule` | Overlay + schedule policy (Phase 12): overlay opt-in display/control only (denied/unknown permission = in-app only, visibility/timeout never confirms), schedule reminder-only (never auto-run, never catch-up), running needs fresh confirmation + mode + gate, EN + MM policy lines. Draws/stores/executes nothing |
 
 ## Action protocol
 
@@ -113,7 +114,8 @@ cargo run -- voice-demo             # WAV validation on synthetic audio (no reco
 cargo run -- history-demo           # opt-in history ring + redaction, synthetic entries
 cargo run -- bundled-demo           # bundled-Zepa source + split-APK assets, synthetic
 cargo run -- diagnostics-demo       # v1.0 doctor checklist, synthetic inputs
-cargo run -- routine-demo           # routines validate/save/export, synthetic (nothing runs)
+cargo run -- routine-demo           # routines validate/save/import/export, synthetic (nothing runs)
+cargo run -- overlay-schedule-demo  # overlay + schedule policy, synthetic (nothing runs)
 cargo run -- pack-validate ../../registry/packs/browser-basics.txt  # validate a community pack
 cargo run -- --help
 ```
@@ -363,6 +365,29 @@ cargo clippy --all-targets
 cargo fmt --check
 ```
 
+## Overlay + schedule policy (Phase 12, v1.2.0)
+
+`overlay_schedule::overlay_decision(opted_in, permission)` and
+`schedule_decision(due, confirmed_now, mode, needs_confirmation,
+confirmed_risky)` are the pure verdicts every surface shares.
+The overlay is opt-in display/control only and needs the OS
+overlay permission — denied or unknown means no floating window
+(in-app companion only), never a guessed grant — and showing,
+hiding or timing it out confirms nothing
+(`OVERLAY_TIMEOUT_CONFIRMS` is false). A schedule is a reminder
+only, never a trigger (`SCHEDULE_AUTO_RUN` and
+`SCHEDULE_MISSED_CATCH_UP` are false): at its time it may only
+prompt, a missed/ignored prompt does nothing, and creating one
+is not consent. Running still needs explicit confirmation now, a
+fresh mode (dry-run/guide never execute) and the gate on every
+step, risky steps asking again. `RoutineBook::import_routines`
+mirrors the brain import: every routine re-validated/re-gated,
+exported risks/marks recomputed, atomic refusal. Mirrors the Go
+brain (`GET /v1/policy/overlay-schedule`,
+`POST /v1/routines/import`) and `zepa/overlay-schedule.zp` +
+`zepa/routines.zp`. `overlay-schedule-demo` prints the verdicts
+on synthetic facts.
+
 ## Routines (Phase 11, v1.1.0)
 
 `routine::validate_routine(name, description, actions)` judges a
@@ -382,8 +407,8 @@ included, so share carefully. Saving is not consent: this module
 never runs or schedules a routine (`ROUTINE_AUTO_RUN` is false),
 and running one re-enters the executor path with a fresh mode and
 confirmation. Mirrors the Go brain `/v1/routines` endpoints and
-`zepa/routines.zp`. `routine-demo` shows validate/save/refuse/
-export on synthetic steps.
+`zepa/routines.zp`. `routine-demo` shows validate/save/import/
+refuse/export on synthetic steps.
 
 ## Diagnostics checklist (Phase 10, v1.0.0)
 
