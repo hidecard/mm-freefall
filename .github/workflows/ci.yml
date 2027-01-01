@@ -98,11 +98,21 @@ jobs:
           cache: true
       - run: flutter config --jdk-dir="$JAVA_HOME"
       - run: flutter pub get
-      - run: flutter build apk --release
+      # Split-per-ABI check (v0.9.0): the release ships one smaller
+      # APK per CPU and no universal APK, so CI proves all three
+      # split outputs build and exist.
+      - run: flutter build apk --release --split-per-abi
+      - name: Verify split APKs
+        run: |
+          set -e
+          ls -lh build/app/outputs/flutter-apk/
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -s "build/app/outputs/flutter-apk/app-$abi-release.apk"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: mm-freefall-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: mm-freefall-android-apks
+          path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
 
   build-windows:

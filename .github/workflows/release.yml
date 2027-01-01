@@ -6,7 +6,7 @@ on:
       version:
         description: "Release version tag (e.g. v0.1.0)"
         required: true
-        default: "v0.1.0"
+        default: "v0.9.0"
       include_macos:
         description: "Include macOS build (uncheck only if macOS runners unavailable)"
         required: false
@@ -32,12 +32,22 @@ jobs:
           cache: true
       - run: flutter config --jdk-dir="$JAVA_HOME"
       - run: flutter pub get
-      - run: flutter build apk --release
-      - run: cp build/app/outputs/flutter-apk/app-release.apk mm-freefall-android.apk
+      # Split-per-ABI APKs (v0.9.0): one smaller download per CPU
+      # instead of one universal APK carrying every ABI. No
+      # universal asset is published any more.
+      - run: flutter build apk --release --split-per-abi
+      - name: Name split APK assets
+        run: |
+          set -e
+          ls -lh build/app/outputs/flutter-apk/
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk mm-freefall-android-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk mm-freefall-android-armeabi-v7a.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk mm-freefall-android-x86_64.apk
+          ls -lh mm-freefall-android-*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: release-android
-          path: mm-freefall-android.apk
+          path: mm-freefall-android-*.apk
           if-no-files-found: error
 
   build-windows:
@@ -57,6 +67,31 @@ jobs:
       - name: Bundle brain beside app
         working-directory: brain/go
         run: go build -o "$env:GITHUB_WORKSPACE/build/windows/x64/runner/Release/mm-freefall-brain.exe" ./cmd/mm-freefall-brain
+      # Zepa primary by default (v0.9.0): pinned zepa 2.14.0 beside
+      # the brain as zepa/zepa.exe + zepa/policy-decision.zp; the
+      # brain auto-detects that pair (MM_FREEFALL_ZEPA=off disables).
+      # SHA-256 verified against the release .sha256 file before use.
+      - name: Bundle pinned zepa 2.14.0 beside brain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $base = "https://github.com/hidecard/zepa/releases/download/v2.14.0"
+          Invoke-WebRequest "$base/zepa-2.14.0-windows-x86_64.zip" -OutFile zepa.zip
+          Invoke-WebRequest "$base/zepa-2.14.0-windows-x86_64.zip.sha256" -OutFile zepa.zip.sha256
+          $want = ((Get-Content zepa.zip.sha256 -Raw).Trim() -split "\s+")[0].ToLower()
+          $got = (Get-FileHash zepa.zip -Algorithm SHA256).Hash.ToLower()
+          if ($want -ne $got) { throw "zepa zip SHA-256 mismatch: want $want got $got" }
+          Expand-Archive zepa.zip -DestinationPath zepa-extract -Force
+          $exe = Get-ChildItem zepa-extract -Recurse -Filter zepa.exe | Select-Object -First 1
+          if (-not $exe) { throw "zepa.exe not found in zepa 2.14.0 windows zip" }
+          $dest = "build/windows/x64/runner/Release/zepa"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item $exe.FullName "$dest/zepa.exe"
+          Copy-Item zepa/policy-decision.zp "$dest/policy-decision.zp"
+          & "$dest/zepa.exe" --version
+          $env:FREEFALL_WORDING = "Sender name"
+          $verdict = & "$dest/zepa.exe" run "$dest/policy-decision.zp"
+          if ($verdict -ne "VERDICT=confirm") { throw "bundled zepa verdict check failed: $verdict" }
       - shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath mm-freefall-windows.zip
       - uses: actions/upload-artifact@v4
@@ -88,6 +123,14 @@ jobs:
         run: |
           APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
           cd brain/go && go build -o "$GITHUB_WORKSPACE/$APP/Contents/Resources/mm-freefall-brain" ./cmd/mm-freefall-brain
+      # No bundled zepa on macOS, stated plainly: zepa 2.14.0 has
+      # no macOS release asset (Linux + Windows only, see
+      # docs/ZEPA_RUNTIME_TEST.md). The brain's built-in gate runs
+      # alone there unless the owner sets MM_FREEFALL_ZEPA_BIN +
+      # MM_FREEFALL_ZEPA_PACK to a trusted pair of their own.
+      - name: Zepa bundle skipped on macOS (no zepa 2.14.0 macOS asset)
+        run: echo "macOS package ships without bundled zepa - no macOS asset in zepa v2.14.0; built-in gate only by default."
+
       - name: Zip the app
         run: |
           APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
@@ -118,6 +161,29 @@ jobs:
       - name: Bundle brain beside app
         working-directory: brain/go
         run: go build -o "$GITHUB_WORKSPACE/build/linux/x64/release/bundle/mm-freefall-brain" ./cmd/mm-freefall-brain
+      # Zepa primary by default (v0.9.0): pinned zepa 2.14.0 beside
+      # the brain as zepa/zepa + zepa/policy-decision.zp; the brain
+      # auto-detects that pair (MM_FREEFALL_ZEPA=off disables).
+      # SHA-256 verified against the release .sha256 file AND the
+      # digest pinned in docs/ZEPA_RUNTIME_TEST.md.
+      - name: Bundle pinned zepa 2.14.0 beside brain
+        run: |
+          set -e
+          base=https://github.com/hidecard/zepa/releases/download/v2.14.0
+          curl -fsSL -O "$base/zepa-2.14.0-linux-x86_64.tar.gz"
+          curl -fsSL -O "$base/zepa-2.14.0-linux-x86_64.tar.gz.sha256"
+          sha256sum -c zepa-2.14.0-linux-x86_64.tar.gz.sha256
+          echo "3f6421a94efdc61f2b2a7a41afe8d3a7efa71ee03df0ea13b9a2e6298d3790b2  zepa-2.14.0-linux-x86_64.tar.gz" | sha256sum -c -
+          mkdir -p zepa-extract
+          tar xzf zepa-2.14.0-linux-x86_64.tar.gz -C zepa-extract
+          exe=$(find zepa-extract -type f -name zepa | head -1)
+          test -n "$exe"
+          dest=build/linux/x64/release/bundle/zepa
+          mkdir -p "$dest"
+          install -m 755 "$exe" "$dest/zepa"
+          cp zepa/policy-decision.zp "$dest/policy-decision.zp"
+          "$dest/zepa" --version
+          test "$(FREEFALL_WORDING='Sender name' "$dest/zepa" run "$dest/policy-decision.zp")" = "VERDICT=confirm"
       - name: Tar the bundle
         run: tar -czf mm-freefall-linux.tar.gz -C build/linux/x64/release bundle
       - uses: actions/upload-artifact@v4
@@ -195,10 +261,13 @@ jobs:
           Dry-run first, safety gate always.
 
           ### Downloads
-          - `mm-freefall-android.apk` — Android app (debug-signed; allow unknown sources)
-          - `mm-freefall-windows.zip` — Windows app (unsigned; SmartScreen: More info → Run anyway)
-          - `mm-freefall-macos.zip` — macOS app (unsigned; right-click → Open first time)
-          - `mm-freefall-linux.tar.gz` — Linux app bundle (planner/guide/instant; execution via brain not yet)
+          - `mm-freefall-android-arm64-v8a.apk` — Android app for most phones (64-bit ARM; debug-signed, allow unknown sources). Smaller split-per-ABI downloads since v0.9.0 — no universal APK any more.
+          - `mm-freefall-android-armeabi-v7a.apk` — Android app for older 32-bit ARM phones
+          - `mm-freefall-android-x86_64.apk` — Android app for x86_64 emulators / Chromebooks
+          - Not sure which Android file? Try `arm64-v8a` first; Android refuses a wrong-CPU APK with a plain install error, then try `armeabi-v7a`.
+          - `mm-freefall-windows.zip` — Windows app (unsigned; SmartScreen: More info → Run anyway). Includes the Go brain + bundled zepa 2.14.0 policy bridge, on by default (MM_FREEFALL_ZEPA=off disables).
+          - `mm-freefall-macos.zip` — macOS app (unsigned; right-click → Open first time). No bundled zepa: zepa 2.14.0 has no macOS binary, so the built-in safety gate runs alone unless you set MM_FREEFALL_ZEPA_BIN + MM_FREEFALL_ZEPA_PACK yourself.
+          - `mm-freefall-linux.tar.gz` — Linux app bundle with Go brain + bundled zepa 2.14.0 policy bridge, on by default (MM_FREEFALL_ZEPA=off disables)
           - `mm-freefall-brain-*` — Go brain CLI/server for desktop execution
           - `mm-freefall-core-*` — Rust core CLI (gate/grammar demo, parse, doctor)
           - `SHA256SUMS` — verify every download: `sha256sum -c --ignore-missing SHA256SUMS`
@@ -212,7 +281,9 @@ jobs:
           - Continuous change-gated screen in Live, private mode + per-app exclusion, coordinate rescaling, community templates
           - Windows voice via brain whisper, update check (manual, nothing auto-installed), real app icon, docs site
           - Brain bundled inside desktop app packages; app can start it
-          - Opt-in redacted history (memory only, last 20), three new seed packs (6 packs / 163 entries), escalate-only brain-Zepa bridge (opt-in, built-in gate first)
+          - Opt-in redacted history (memory only, last 20), three new seed packs (6 packs / 163 entries), escalate-only brain-Zepa bridge (built-in gate first)
+          - Zepa primary by default in Windows/Linux desktop packages: pinned zepa 2.14.0 (SHA-256 verified) + policy-decision.zp bundled beside the brain and auto-detected; doctor/health/app card show source bundled/env/off; MM_FREEFALL_ZEPA=off disables; macOS honestly has no bundled zepa (no macOS asset upstream)
+          - Android split-per-ABI APKs (arm64-v8a / armeabi-v7a / x86_64) replace the universal APK for smaller downloads
           - Instant commands in English + Burmese, no model and no key
           - Offline Demo planner; optional OpenAI-compatible / Ollama planner
           - Safety gate: send/delete/pay/submit need confirmation, passwords always refused
