@@ -105,10 +105,12 @@ void main() {
   });
 
   group('LiveSession', () {
-    test('Demo cannot live; real providers can', () {
-      expect(LiveSession.canStart(ProviderKind.demo), isFalse);
+    test('Demo live is allowed offline; real providers can too', () {
+      expect(LiveSession.canStart(ProviderKind.demo), isTrue);
       expect(LiveSession.canStart(ProviderKind.openAiCompatible), isTrue);
       expect(LiveSession.canStart(ProviderKind.ollama), isTrue);
+      expect(LiveSession.isOfflineDemo(ProviderKind.demo), isTrue);
+      expect(LiveSession.isOfflineDemo(ProviderKind.ollama), isFalse);
     });
 
     test('turns and log with timing', () {

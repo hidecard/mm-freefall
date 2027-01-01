@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +31,12 @@ void main() {
     expect(find.text('Drive'), findsOneWidget);
     expect(find.textContaining('Talk'), findsWidgets);
     expect(find.textContaining('See it work'), findsOneWidget);
+    // First-open (v0.9.1): Demo preselected, no API key needed.
+    expect(
+      find.textContaining('Demo (offline) is already selected'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('no API key'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -51,12 +59,12 @@ void main() {
     }
     // The step log is below the fold at phone width; scroll to it.
     await tester.scrollUntilVisible(
-      find.textContaining('Demo plan'),
+      find.textContaining('Demo plan (offline').first,
       300,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pump();
-    expect(find.textContaining('Demo plan'), findsWidgets);
+    expect(find.textContaining('Demo plan (offline'), findsWidgets);
     expect(find.textContaining('planned'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
@@ -300,10 +308,10 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('live card: honest label, Demo cannot start live', (
+  testWidgets('live card: Demo live starts offline, typed turn runs', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = const Size(390, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -324,10 +332,123 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('not a realtime streaming API'), findsOneWidget);
+    // Clearly labelled Demo offline, no refusal.
+    expect(find.textContaining('Demo live session (offline)'), findsWidgets);
+    expect(find.textContaining('cannot run a live session'), findsNothing);
     await tester.tap(find.text('Start live session'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no API key'), findsWidgets);
+    await tester.tap(find.text('Start live session').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('Demo cannot run a live session'), findsWidgets);
+    expect(find.text('Stop live session'), findsOneWidget);
+    expect(find.text('Send turn'), findsOneWidget);
+
+    // Typed instant-command turn runs inside the Demo session.
+    await tester.ensureVisible(find.byType(TextField).first);
+    await tester.enterText(find.byType(TextField).first, 'scroll down');
+    await tester.ensureVisible(find.text('Send turn'));
+    await tester.tap(find.text('Send turn'));
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    await tester.scrollUntilVisible(
+      find.textContaining('Turn 1').first,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.textContaining('Turn 1'), findsWidgets);
+    expect(find.textContaining('scroll down'), findsWidgets);
+
+    await tester.ensureVisible(find.text('Stop live session'));
+    await tester.pump();
+    await tester.tap(find.text('Stop live session'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.scrollUntilVisible(
+      find.text('Start live session'),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.text('Start live session'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Demo live: voice turn, error 5 falls back to typed', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final voice = _FakeVoice();
+    addTearDown(voice.controller.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(store: MemorySettingsStore(), voice: voice),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Start live session'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(find.text('Start live session'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start live session').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(voice.starts, greaterThanOrEqualTo(1));
+    // Typed alternative is offered while listening.
+    expect(find.text('Send turn'), findsOneWidget);
+
+    // Voice turn: final transcript runs as turn 1.
+    voice.controller.add(
+      const VoiceEvent(VoiceEventType.finalResult, text: 'scroll down'),
+    );
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    expect(voice.starts, greaterThanOrEqualTo(2));
+
+    // Android error 5 on the next listen: session stays open,
+    // plain cause shown, turn falls back to typing.
+    voice.controller.add(
+      const VoiceEvent(
+        VoiceEventType.error,
+        code: 'CLIENT_ERROR',
+        message: 'Voice input stopped with an error (5).',
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Stop live session'), findsOneWidget);
+    expect(find.textContaining('microphone permission'), findsWidgets);
+    expect(find.text('Send turn'), findsOneWidget);
+
+    await tester.ensureVisible(find.byType(TextField).first);
+    await tester.enterText(find.byType(TextField).first, 'zoom in');
+    await tester.ensureVisible(find.text('Send turn'));
+    await tester.tap(find.text('Send turn'));
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    await tester.scrollUntilVisible(
+      find.textContaining('Turn 2').first,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.textContaining('Turn 2'), findsWidgets);
+
+    await tester.ensureVisible(find.text('Stop live session'));
+    await tester.tap(find.text('Stop live session'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(tester.takeException(), isNull);
   });
 
@@ -403,4 +524,32 @@ void main() {
     expect(find.text('Resume'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+}
+
+/// Native-voice fake: scripted events, no platform channel.
+class _FakeVoice extends VoiceInput {
+  _FakeVoice() : super(nativeSupported: true, viaBrainWhisper: false);
+
+  final controller = StreamController<VoiceEvent>.broadcast();
+  int starts = 0;
+  int cancels = 0;
+
+  @override
+  Stream<VoiceEvent> get events => controller.stream;
+
+  @override
+  Future<VoiceStartResult> start(String locale) async {
+    starts++;
+    controller.add(const VoiceEvent(VoiceEventType.started));
+    return const VoiceStartResult(ok: true);
+  }
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    controller.add(const VoiceEvent(VoiceEventType.stopped));
+  }
 }

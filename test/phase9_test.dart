@@ -243,11 +243,11 @@ void main() {
     });
   });
 
-  group('v0.9.0 version + split APK assets', () {
-    test('app version is 0.9.0 and pubspec build is +9', () {
-      expect(UpdateChecker.currentAppVersion, '0.9.0');
+  group('v0.9.1 version + split APK assets', () {
+    test('app version is 0.9.1 and pubspec build is +10', () {
+      expect(UpdateChecker.currentAppVersion, '0.9.1');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 0.9.0+9'));
+      expect(pubspec, contains('version: 0.9.1+10'));
     });
 
     test('release + CI workflows ship split APKs, no universal', () {
