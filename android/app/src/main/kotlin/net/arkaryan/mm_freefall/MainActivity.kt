@@ -54,11 +54,22 @@ import java.util.Locale
  */
 class MainActivity : FlutterActivity() {
 
-    // Voice state.
+    // Voice state. One SpeechRecognizer per listening session,
+    // destroyed and recreated every time (v0.9.1): reusing one, or
+    // startListening immediately after destroy(), is the classic
+    // Android ERROR_CLIENT (5) cause. A generation counter makes
+    // callbacks from a destroyed recognizer no-ops.
     private var voiceEvents: EventChannel.EventSink? = null
     private var recognizer: SpeechRecognizer? = null
     private var pendingVoiceResult: MethodChannel.Result? = null
     private var pendingVoiceLocale: String = "en-US"
+    private var pendingStartResult: MethodChannel.Result? = null
+    private var voiceGeneration: Int = 0
+    private var voiceRetriedClientError: Boolean = false
+    private var voiceStopping: Boolean = false
+    private var voiceHeardPartial: Boolean = false
+    private var voiceRetryRunnable: Runnable? = null
+    private var voiceStopFallbackRunnable: Runnable? = null
 
     // Screen-capture state (one capture at a time; plus the opt-in
     // continuous session, v0.6.0).
@@ -181,6 +192,10 @@ class MainActivity : FlutterActivity() {
                     }
                     "stop" -> {
                         stopVoice()
+                        result.success(null)
+                    }
+                    "cancel" -> {
+                        cancelVoice()
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -317,10 +332,33 @@ class MainActivity : FlutterActivity() {
     // ---------------------------------------------------------------- voice
 
     private fun startVoice(locale: String, result: MethodChannel.Result) {
+        if (pendingStartResult != null) {
+            result.error(
+                "RECOGNIZER_BUSY",
+                "Voice input is already starting. Wait a moment, " +
+                    "then hold Talk again. Or type instead.",
+                null,
+            )
+            return
+        }
+        if (pendingVoiceResult != null) {
+            // A microphone-permission request is already on screen;
+            // never overwrite its result (the first caller would hang).
+            result.error(
+                "BUSY",
+                "Microphone permission is already being asked. " +
+                    "Answer that first, then hold Talk again. Or type instead.",
+                null,
+            )
+            return
+        }
+        // Availability first, then microphone permission, then start:
+        // starting without either is an ERROR_CLIENT (5) on many phones.
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             result.error(
                 "UNAVAILABLE",
-                "No speech recognizer is available on this device — type instead.",
+                "No speech recognizer is available on this device — " +
+                    "no voice service is installed. Type instead.",
                 null,
             )
             return
@@ -330,7 +368,7 @@ class MainActivity : FlutterActivity() {
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         if (!granted) {
-            // Ask once; onRequestPermissionsResult starts or reports back.
+            // Ask first; onRequestPermissionsResult starts or reports back.
             pendingVoiceResult = result
             pendingVoiceLocale = locale
             ActivityCompat.requestPermissions(
@@ -344,12 +382,71 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun beginRecognition(locale: String, result: MethodChannel.Result) {
-        stopVoice()
+        val generation = ++voiceGeneration
+        voiceRetriedClientError = false
+        voiceStopping = false
+        voiceHeardPartial = false
+        pendingStartResult = result
+        cancelVoiceRunnables()
+        if (recognizer != null) {
+            // Destroy the old recognizer and let the speech service
+            // settle before creating the next one; an immediate
+            // startListening after destroy() races into ERROR_CLIENT.
+            destroyRecognizer(cancelFirst = true)
+            val retry = Runnable {
+                if (generation == voiceGeneration) {
+                    createAndStartRecognition(locale, result, generation)
+                }
+            }
+            voiceRetryRunnable = retry
+            mainHandler.postDelayed(retry, RECOGNIZER_SETTLE_MS)
+        } else {
+            createAndStartRecognition(locale, result, generation)
+        }
+    }
+
+    private fun createAndStartRecognition(
+        locale: String,
+        result: MethodChannel.Result?,
+        generation: Int,
+    ) {
+        if (generation != voiceGeneration) return // cancelled meanwhile
+        if (pendingStartResult === result) pendingStartResult = null
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            failVoiceStart(
+                result,
+                "UNAVAILABLE",
+                "No speech recognizer is available on this device — " +
+                    "no voice service is installed. Type instead.",
+            )
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            failVoiceStart(
+                result,
+                "PERMISSION_DENIED",
+                "Microphone permission is off for Mm Freefall, so " +
+                    "voice input cannot run. Allow it in Settings > " +
+                    "Apps > Mm Freefall > Permissions, or type instead.",
+            )
+            return
+        }
         val speech = SpeechRecognizer.createSpeechRecognizer(this)
         recognizer = speech
         speech.setRecognitionListener(object : RecognitionListener {
+            private fun stale(): Boolean =
+                generation != voiceGeneration || recognizer !== speech
+
             override fun onReadyForSpeech(params: Bundle?) {
-                sendVoiceEvent("started")
+                if (stale()) return
+                // A retry after a partial must not wipe heard text.
+                if (!(voiceRetriedClientError && voiceHeardPartial)) {
+                    sendVoiceEvent("started")
+                }
             }
 
             override fun onBeginningOfSpeech() {}
@@ -358,29 +455,54 @@ class MainActivity : FlutterActivity() {
             override fun onEndOfSpeech() {}
 
             override fun onError(error: Int) {
+                if (stale()) return
+                if (error == SpeechRecognizer.ERROR_CLIENT &&
+                    !voiceRetriedClientError &&
+                    !voiceStopping
+                ) {
+                    // Retry once with a fresh recognizer after a
+                    // settle delay before telling the user anything.
+                    voiceRetriedClientError = true
+                    destroyRecognizer(cancelFirst = true)
+                    val retry = Runnable {
+                        if (generation == voiceGeneration) {
+                            createAndStartRecognition(locale, null, generation)
+                        }
+                    }
+                    voiceRetryRunnable = retry
+                    mainHandler.postDelayed(retry, RECOGNIZER_RETRY_MS)
+                    return
+                }
+                voiceStopping = false
                 sendVoiceEvent(
                     "error",
                     code = voiceErrorCode(error),
-                    message = voiceErrorMessage(error),
+                    message = voiceErrorMessage(error, locale),
                 )
                 destroyRecognizer()
             }
 
             override fun onResults(results: Bundle?) {
+                if (stale()) return
                 val text = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     .orEmpty()
+                voiceStopping = false
                 sendVoiceEvent("final", text = text)
                 destroyRecognizer()
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (stale()) return
                 val text = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     .orEmpty()
-                if (text.isNotEmpty()) sendVoiceEvent("partial", text = text)
+                if (text.isNotEmpty()) {
+                    voiceHeardPartial = true
+                    sendVoiceEvent("partial", text = text)
+                }
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -391,39 +513,137 @@ class MainActivity : FlutterActivity() {
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
+            // Honest Burmese: no silent fallback to another language
+            // when my-MM has no voice pack — that reports as
+            // LANGUAGE_UNAVAILABLE and Dart names the cause. English
+            // stays tolerant of en-GB/en-US pack differences.
+            if (locale.lowercase().startsWith("my")) {
+                putExtra(
+                    RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE,
+                    true,
+                )
+            }
+            // Some OEM recognizers fail with ERROR_CLIENT without it.
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         try {
             speech.startListening(intent)
-            result.success(null)
+            result?.success(null)
         } catch (e: Exception) {
-            destroyRecognizer()
-            result.error(
-                "UNAVAILABLE",
-                "Voice input could not start on this device — type instead.",
-                null,
-            )
+            destroyRecognizer(cancelFirst = true)
+            if (!voiceRetriedClientError && generation == voiceGeneration) {
+                voiceRetriedClientError = true
+                val retry = Runnable {
+                    if (generation == voiceGeneration) {
+                        createAndStartRecognition(locale, null, generation)
+                    }
+                }
+                voiceRetryRunnable = retry
+                mainHandler.postDelayed(retry, RECOGNIZER_RETRY_MS)
+                // Listening starts on the retry; a final failure is
+                // reported as an error event, not a hung start.
+                result?.success(null)
+            } else {
+                failVoiceStart(
+                    result,
+                    "CLIENT_ERROR",
+                    voiceErrorMessage(SpeechRecognizer.ERROR_CLIENT, locale),
+                )
+            }
         }
     }
 
-    private fun stopVoice() {
-        try {
-            recognizer?.stopListening()
-        } catch (e: Exception) {
-            // Best effort; destroy below releases the recognizer anyway.
+    private fun failVoiceStart(
+        result: MethodChannel.Result?,
+        code: String,
+        message: String,
+    ) {
+        if (result != null) {
+            result.error(code, message, null)
+        } else {
+            sendVoiceEvent("error", code = code, message = message)
         }
-        destroyRecognizer()
+    }
+
+    /**
+     * User tapped stop: ask the recognizer to finish and deliver its
+     * final. Destroying immediately after stopListening() loses the
+     * final and often surfaces ERROR_CLIENT, so destroy happens in
+     * onResults/onError — or in the fallback below if neither comes.
+     */
+    private fun stopVoice() {
+        val speech = recognizer
+        if (speech == null) {
+            // A start may still be settling/retrying: cancel it.
+            if (voiceRetryRunnable != null || pendingStartResult != null) {
+                cancelVoice()
+            } else {
+                sendVoiceEvent("stopped")
+            }
+            return
+        }
+        if (voiceStopping) return
+        voiceStopping = true
+        val generation = voiceGeneration
+        try {
+            speech.stopListening()
+        } catch (e: Exception) {
+            // Fallback below still releases the recognizer.
+        }
+        val fallback = Runnable {
+            if (generation == voiceGeneration && recognizer === speech) {
+                voiceStopping = false
+                destroyRecognizer(cancelFirst = true)
+                sendVoiceEvent("stopped")
+            }
+        }
+        voiceStopFallbackRunnable = fallback
+        mainHandler.postDelayed(fallback, STOP_FALLBACK_MS)
+    }
+
+    /** Discard listening at once; no final is delivered. */
+    private fun cancelVoice() {
+        voiceGeneration++
+        cancelVoiceRunnables()
+        val pending = pendingStartResult
+        pendingStartResult = null
+        pending?.error(
+            "CANCELLED",
+            "Voice input was cancelled. Type instead.",
+            null,
+        )
+        voiceStopping = false
+        destroyRecognizer(cancelFirst = true)
         sendVoiceEvent("stopped")
     }
 
-    private fun destroyRecognizer() {
+    private fun cancelVoiceRunnables() {
+        voiceRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        voiceRetryRunnable = null
+        voiceStopFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        voiceStopFallbackRunnable = null
+    }
+
+    private fun destroyRecognizer(cancelFirst: Boolean = false) {
+        voiceStopFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        voiceStopFallbackRunnable = null
+        val speech = recognizer
+        recognizer = null
+        if (cancelFirst) {
+            try {
+                speech?.cancel()
+            } catch (e: Exception) {
+                // Already gone.
+            }
+        }
         try {
-            recognizer?.destroy()
+            speech?.destroy()
         } catch (e: Exception) {
             // Already gone.
         }
-        recognizer = null
     }
 
     private fun sendVoiceEvent(
@@ -446,27 +666,75 @@ class MainActivity : FlutterActivity() {
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "NO_SPEECH"
         SpeechRecognizer.ERROR_NETWORK,
         SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-        SpeechRecognizer.ERROR_SERVER -> "NETWORK"
+        SpeechRecognizer.ERROR_SERVER,
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "NETWORK"
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "LANGUAGE_UNAVAILABLE"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "BUSY"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "RECOGNIZER_BUSY"
+        SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "TOO_MANY_REQUESTS"
+        SpeechRecognizer.ERROR_AUDIO -> "AUDIO_ERROR"
+        SpeechRecognizer.ERROR_CLIENT -> "CLIENT_ERROR"
         else -> "RECOGNIZER_ERROR"
     }
 
-    private fun voiceErrorMessage(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-            "Microphone permission was denied, so voice input cannot run."
-        SpeechRecognizer.ERROR_NO_MATCH,
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-            "No speech was heard. Hold Talk and speak, or type instead."
-        SpeechRecognizer.ERROR_NETWORK,
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-        SpeechRecognizer.ERROR_SERVER ->
-            "The speech service could not be reached. Check the connection, or type instead."
-        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-            "That language is not available for voice input on this device."
-        else -> "Voice input stopped with an error ($error). Type instead."
+    /** Plain cause, never just a number (Dart localizes EN/MM too). */
+    private fun voiceErrorMessage(error: Int, locale: String): String {
+        val burmese = locale.lowercase().startsWith("my")
+        return when (error) {
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                "Microphone permission is off for Mm Freefall, so " +
+                    "voice input cannot run. Allow it in Settings > " +
+                    "Apps > Mm Freefall > Permissions, or type instead."
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                "No speech was heard. Hold Talk and speak, or type instead."
+            SpeechRecognizer.ERROR_NETWORK,
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+            SpeechRecognizer.ERROR_SERVER,
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+                "The speech service could not be reached. Check the " +
+                    "connection, or type instead."
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                if (burmese) {
+                    "No Burmese voice is available on this device — " +
+                        "the speech service has no my-MM voice pack. " +
+                        "Download it in the speech service settings, " +
+                        "switch the UI to English, or type instead."
+                } else {
+                    "That language is not available for voice input " +
+                        "on this device — no voice pack for it is " +
+                        "installed. Try the other UI language, or type instead."
+                }
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+            SpeechRecognizer.ERROR_TOO_MANY_REQUESTS ->
+                "The voice recognizer is busy — another app or an " +
+                    "earlier listening is still using the microphone. " +
+                    "Wait a moment, close other voice apps, then hold " +
+                    "Talk again. Or type instead."
+            SpeechRecognizer.ERROR_AUDIO ->
+                "The microphone could not be read — it may be busy " +
+                    "in another app, muted, or microphone permission " +
+                    "is off for Mm Freefall. Or type instead."
+            SpeechRecognizer.ERROR_CLIENT ->
+                "Voice input could not start on this device " +
+                    "(Android recognizer error 5). Usual causes: " +
+                    "microphone permission is off for Mm Freefall, " +
+                    "another app is using the microphone or voice " +
+                    "recognizer, or " +
+                    (if (burmese) {
+                        "no Burmese voice is installed for the speech service"
+                    } else {
+                        "no voice is installed for that language"
+                    }) +
+                    ". Check the microphone permission, close other " +
+                    "voice apps, then hold Talk again — or type instead."
+            else ->
+                "Voice input stopped with an error ($error). Usual " +
+                    "causes: microphone permission, a busy recognizer, " +
+                    "or no voice for that language on this device. " +
+                    "Hold Talk to try again, or type instead."
+        }
     }
 
     // --------------------------------------------------------- screen capture
@@ -1027,7 +1295,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        destroyRecognizer()
+        voiceGeneration++
+        cancelVoiceRunnables()
+        pendingStartResult = null
+        destroyRecognizer(cancelFirst = true)
         cleanupCapture()
         try {
             tts?.stop()
@@ -1061,5 +1332,10 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_RECORD_AUDIO = 4202
         private const val REQUEST_SCREEN_CAPTURE = 4203
         private const val CAPTURE_TIMEOUT_MS = 8000L
+        // Settle time between destroy() and the next recognizer, and
+        // before the one ERROR_CLIENT retry (v0.9.1).
+        private const val RECOGNIZER_SETTLE_MS = 300L
+        private const val RECOGNIZER_RETRY_MS = 400L
+        private const val STOP_FALLBACK_MS = 1800L
     }
 }
