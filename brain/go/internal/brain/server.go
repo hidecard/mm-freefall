@@ -30,6 +30,10 @@ type Server struct {
 	// Capturer takes screenshots for POST /v1/screen. Nil means the
 	// platform capturer; tests inject a fake.
 	Capturer ScreenCapturer
+	// Zepa is the optional escalate-only policy bridge
+	// (zepa_bridge.go), built from config by NewServer. Nil (the
+	// default) means the built-in gate stands alone.
+	Zepa *ZepaBridge
 
 	mu   sync.Mutex
 	last []Action // previous plan, for the instant "again" command
@@ -39,11 +43,16 @@ type Server struct {
 
 	streamMu sync.Mutex
 	stream   *streamSession // one in-memory stream session (stream.go)
+
+	historyMu  sync.Mutex
+	history    []HistoryEntry // opt-in history ring (history.go)
+	historySeq int64
 }
 
 // NewServer builds a server with the platform executor.
 func NewServer(cfg Config) *Server {
-	return &Server{Cfg: cfg, Executor: NewExecutor()}
+	return &Server{Cfg: cfg, Executor: NewExecutor(),
+		Zepa: ZepaBridgeFromConfig(cfg)}
 }
 
 // Handler returns the routed, logged HTTP handler.
@@ -63,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/transcribe", s.only(http.MethodPost, s.handleTranscribe))
 	mux.HandleFunc("/v1/bench", s.only(http.MethodGet, s.handleBench))
 	mux.HandleFunc("/v1/packs", s.only(http.MethodGet, s.handlePacks))
+	mux.HandleFunc("/v1/history", s.handleHistory)
 	return s.logRequests(mux)
 }
 
@@ -243,6 +253,10 @@ type PlanRequest struct {
 	// recorded for the exclusion check and never sent to the
 	// planner as guidance.
 	CurrentApp string `json:"current_app,omitempty"`
+	// SaveHistory is the explicit opt-in for the history ring
+	// (Phase 8, history.go): only when true is this request stored
+	// (redacted, memory-only, last 20). Default false saves nothing.
+	SaveHistory bool `json:"save_history,omitempty"`
 }
 
 // PlanResponse wraps a plan with the mode it was planned for.
@@ -253,6 +267,9 @@ type PlanResponse struct {
 	// same value under both names).
 	PlanMs   float64 `json:"plan_ms"`
 	TimingMs float64 `json:"timing_ms"`
+	// HistorySaved says whether this request was stored in the
+	// opt-in history ring (only when save_history was true).
+	HistorySaved bool `json:"history_saved"`
 }
 
 func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
@@ -416,7 +433,15 @@ func (s *Server) plan(ctx context.Context, req PlanRequest, origin string) (Plan
 		Source: plan.Source, Actions: len(plan.Actions),
 		TimingMs: ms, Outcome: "ok",
 	})
-	return PlanResponse{Plan: plan, Mode: mode, PlanMs: ms, TimingMs: ms}, nil
+	historySaved := false
+	if req.SaveHistory {
+		if _, err := s.addHistory(HistoryPlan, req.Text, plan.Source,
+			string(mode), len(plan.Actions), "ok"); err == nil {
+			historySaved = true
+		}
+	}
+	return PlanResponse{Plan: plan, Mode: mode, PlanMs: ms, TimingMs: ms,
+		HistorySaved: historySaved}, nil
 }
 
 // instantPlan is the shared instant-only operation behind the MCP
@@ -499,6 +524,11 @@ type ExecuteRequest struct {
 	// Text is the original request, when known. It lets the gate
 	// recognise "type my password" and "send it" shapes.
 	Text string `json:"text,omitempty"`
+	// SaveHistory is the explicit opt-in for the history ring
+	// (Phase 8): only when true is this run stored, redacted.
+	// Without Text, only the action kinds are stored, never any
+	// typed text. Default false saves nothing.
+	SaveHistory bool `json:"save_history,omitempty"`
 }
 
 // ActionResult reports what happened to one action.
@@ -519,6 +549,9 @@ type ExecuteResponse struct {
 	// (the same value under both names).
 	ExecuteMs float64 `json:"execute_ms"`
 	TimingMs  float64 `json:"timing_ms"`
+	// HistorySaved says whether this run was stored in the opt-in
+	// history ring (only when save_history was true).
+	HistorySaved bool `json:"history_saved"`
 }
 
 func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
@@ -563,6 +596,12 @@ func (s *Server) execute(ctx context.Context, req ExecuteRequest, origin string)
 	outcome := string(mode)
 	for i, a := range req.Actions {
 		decision, risk, reason := Gate(mode, a, req.ConfirmedRisky, req.Text)
+		if !stopped {
+			// Built-in gate first; the optional Zepa bridge may
+			// only escalate this verdict, never weaken it.
+			decision, risk, reason = s.consultZepa(ctx, a,
+				decision, risk, reason, req.ConfirmedRisky)
+		}
 		result := ActionResult{Index: i, Kind: a.Kind, Risk: risk}
 		switch {
 		case stopped:
@@ -608,5 +647,19 @@ func (s *Server) execute(ctx context.Context, req ExecuteRequest, origin string)
 		Source: "execute", Actions: len(req.Actions),
 		TimingMs: ms, Outcome: outcome,
 	})
+	if req.SaveHistory {
+		text := strings.TrimSpace(req.Text)
+		if text == "" {
+			kinds := make([]string, len(req.Actions))
+			for i, a := range req.Actions {
+				kinds[i] = string(a.Kind)
+			}
+			text = "execute: " + strings.Join(kinds, ", ")
+		}
+		if _, err := s.addHistory(HistoryExecute, text, "execute",
+			string(mode), len(req.Actions), outcome); err == nil {
+			resp.HistorySaved = true
+		}
+	}
 	return resp, nil
 }

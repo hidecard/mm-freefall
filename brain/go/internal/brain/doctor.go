@@ -35,10 +35,15 @@ type DoctorReport struct {
 	// WhisperStatus is listening | not_running | invalid_url
 	// (Phase 7): clearer than a bare bool, which could not tell
 	// "start whisper" apart from "fix the URL".
-	WhisperStatus         string   `json:"whisper_status"`
-	WhisperExpectedFormat string   `json:"whisper_expected_format"`
-	WhisperHint           string   `json:"whisper_hint"`
-	Hints                 []string `json:"permission_hints"`
+	WhisperStatus         string `json:"whisper_status"`
+	WhisperExpectedFormat string `json:"whisper_expected_format"`
+	WhisperHint           string `json:"whisper_hint"`
+	// ZepaBridgeStatus is disabled | misconfigured | ready for
+	// the opt-in escalate-only Zepa policy bridge (Phase 8).
+	// Doctor stats the configured paths; it never runs the binary.
+	ZepaBridgeStatus string   `json:"zepa_bridge_status"`
+	ZepaBridgeHint   string   `json:"zepa_bridge_hint"`
+	Hints            []string `json:"permission_hints"`
 }
 
 // Doctor builds the report for a resolved config and executor.
@@ -58,6 +63,7 @@ func Doctor(cfg Config, executor Executor) DoctorReport {
 		whisperURL = DefaultWhisperURL
 	}
 	whisperState, whisperOK, whisperHint := whisperStatus(whisperURL)
+	zepaStatus, zepaHint := ZepaBridgeStatus(cfg)
 	return DoctorReport{
 		Service:               "mm-freefall-brain",
 		Version:               Version,
@@ -78,6 +84,8 @@ func Doctor(cfg Config, executor Executor) DoctorReport {
 		WhisperStatus:         whisperState,
 		WhisperExpectedFormat: WhisperExpectedFormat,
 		WhisperHint:           whisperHint,
+		ZepaBridgeStatus:      zepaStatus,
+		ZepaBridgeHint:        zepaHint,
 		Hints:                 PermissionHints(runtime.GOOS, cfg),
 	}
 }

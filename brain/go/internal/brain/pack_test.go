@@ -234,10 +234,13 @@ func TestSeedRegistryVerifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(index.Packs) != 3 {
-		t.Fatalf("seed registry has %d packs, want 3", len(index.Packs))
+	if len(index.Packs) != 6 {
+		t.Fatalf("seed registry has %d packs, want 6", len(index.Packs))
 	}
-	wantEntries := map[string]int{"browser-basics": 30, "media-controls": 22, "office-notes": 11}
+	wantEntries := map[string]int{
+		"browser-basics": 30, "media-controls": 22, "office-notes": 11,
+		"developer-tools": 40, "study-focus": 30, "accessibility-basics": 30,
+	}
 	for _, entry := range index.Packs {
 		_, pack, _, err := RegistryPack(dir, entry.Name)
 		if err != nil {

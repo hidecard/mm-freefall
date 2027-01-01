@@ -61,6 +61,12 @@ type Config struct {
 	// is present the endpoint serves a plain empty index.
 	RegistryDir string `json:"registry_dir,omitempty"`
 
+	// ZepaBin / ZepaPack are the opt-in brain-Zepa bridge paths
+	// (MM_FREEFALL_ZEPA_BIN / MM_FREEFALL_ZEPA_PACK, zepa_bridge.go).
+	// Both empty (the default) means no bridge: built-in gate only.
+	ZepaBin  string `json:"zepa_bin,omitempty"`
+	ZepaPack string `json:"zepa_pack,omitempty"`
+
 	// APIKey is deliberately excluded from JSON so a Config can never
 	// leak its key into a response or a log line by accident.
 	APIKey string `json:"-"`
@@ -145,6 +151,12 @@ func ResolveConfig(cfg Config, getenv func(string) string) (Config, error) {
 	}
 	if cfg.RegistryDir == "" {
 		cfg.RegistryDir = strings.TrimSpace(getenv(RegistryEnv))
+	}
+	if cfg.ZepaBin == "" {
+		cfg.ZepaBin = strings.TrimSpace(getenv(ZepaBinEnv))
+	}
+	if cfg.ZepaPack == "" {
+		cfg.ZepaPack = strings.TrimSpace(getenv(ZepaPackEnv))
 	}
 	return cfg, nil
 }
