@@ -70,6 +70,13 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Lets the app find the system voice dialog activity
+             (ACTION_RECOGNIZE_SPEECH fallback, v1.0.1) so it can be
+             resolved/launched when the recognition service fails
+             with ERROR_CLIENT (5). -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
         <!-- Lets the app find the system text-to-speech engine
              (Speak results, off by default). -->
         <intent>
