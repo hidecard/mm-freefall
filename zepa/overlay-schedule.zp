@@ -1,0 +1,120 @@
+# Mm Freefall — overlay + schedule policy (Phase 12, v1.2.0).
+#
+# The readable mirror of the Go brain policy
+# (brain/go/internal/brain/overlay_schedule.go:
+# GET /v1/policy/overlay-schedule) and the Rust core
+# (core/rust/src/overlay_schedule.rs). Neither surface is
+# consent, and neither may ever start work by itself:
+#
+#   - overlay is opt-in display/control only and needs the OS
+#     overlay permission; denied or unknown means no floating
+#     window (in-app companion only), never a guessed grant;
+#   - showing, hiding or timing out the overlay confirms
+#     nothing — a risky step still waits for an explicit
+#     confirmation, and no answer is never yes;
+#   - a schedule is a reminder, never a trigger: at its time it
+#     may only prompt, a missed or ignored prompt does nothing
+#     and never catches up, and creating a schedule is not
+#     consent;
+#   - running still needs explicit confirmation now, a fresh
+#     mode (dry-run/guide never execute) and the safety gate on
+#     every step, with risky steps asking again.
+#
+# Run:  zepa run overlay-schedule.zp
+
+fn schedule_auto_run():
+    return false
+
+fn schedule_missed_catch_up():
+    return false
+
+fn overlay_timeout_confirms():
+    return false
+
+# The overlay verdict. Permission is granted/denied/unknown;
+# anything else is unknown, never granted.
+fn overlay_decision(user_opted_in, permission):
+    if user_opted_in == false:
+        return "overlay_off_not_opted_in"
+    if permission == "granted":
+        return "overlay_may_show_display_only"
+    if permission == "denied":
+        return "overlay_blocked_permission_denied_in_app_only"
+    return "overlay_blocked_permission_unknown_in_app_only"
+
+# The schedule verdict. A due schedule only ever prompts;
+# execution needs an explicit fresh confirmation in an acting
+# mode, and a needs_confirmation routine still needs the risky
+# confirmation too.
+fn schedule_decision(due, user_confirmed_now, mode, routine_needs_confirmation, confirmed_risky):
+    if due == false:
+        return "reminder_not_due_nothing_happens"
+    if user_confirmed_now == false:
+        return "prompt_only_never_auto_run"
+    if mode == "dry-run":
+        return "dry-run"
+    if mode == "guide":
+        return "guide"
+    if mode == "background":
+        if routine_needs_confirmation:
+            if confirmed_risky:
+                return "execute_via_gate"
+            return "needs_confirmation"
+        return "execute_via_gate"
+    if mode == "drive":
+        if routine_needs_confirmation:
+            if confirmed_risky:
+                return "execute_via_gate"
+            return "needs_confirmation"
+        return "execute_via_gate"
+    return "refused_unknown_mode"
+
+fn overlay_schedule_rules():
+    return [
+        {"en": "The overlay is opt-in display/control only and needs the OS overlay permission: denied or unknown means no floating window (in-app companion only), never a guessed grant.",
+         "mm": "Overlay က ကိုယ်တိုင် ဖွင့်မှသာ ပြတဲ့/ထိန်းတဲ့ မျက်နှာပြင်သက်သက်ဖြစ်ပြီး OS overlay permission လိုပါတယ်: ငြင်းထားရင် သို့မဟုတ် မသိရင် floating window မပြပါ (app ထဲက အဖော်ပဲ ရှိမယ်)၊ ခွင့်ပြုထားတယ်လို့ မှန်းမယူပါ။"},
+        {"en": "Showing, hiding or timing out the overlay is not consent and never confirms a risky step; no answer is never yes.",
+         "mm": "Overlay ပြတာ၊ ဖျောက်တာ၊ အချိန်ကုန်တာက ခွင့်ပြုတာ မဟုတ်ပါ၊ အန္တရာယ်ရှိတဲ့ step ကို ဘယ်တော့မှ အတည်မပြုပါ၊ အဖြေမပေးတာက ဟုတ်ကဲ့ မဟုတ်ပါ။"},
+        {"en": "A schedule is a reminder only, never a trigger: at its time it may only prompt you, a missed or ignored prompt does nothing and never catches up, and creating a schedule is not consent.",
+         "mm": "Schedule က သတိပေးရုံပဲ ဖြစ်ပြီး ဘယ်တော့မှ အလိုအလျောက် မစပါ: အချိန်ရောက်ရင် မေးရုံပဲ မေးနိုင်တယ်၊ လွတ်သွားရင်/လျစ်လျူရှုရင် ဘာမှ မလုပ်ဘဲ နောက်မှ လိုက်မလုပ်ပါ၊ schedule ဖန်တီးတာကလည်း ခွင့်ပြုတာ မဟုတ်ပါ။"},
+        {"en": "Running still needs your explicit confirmation now, a fresh mode, and the safety gate on every step, with risky steps asking again.",
+         "mm": "Run ရင် အခု ကိုယ်တိုင် အတည်ပြုရပြီး mode အသစ် ရွေးကာ step တိုင်းကို safety gate ဖြတ်ရမယ်၊ အန္တရာယ်ရှိတဲ့ step တွေက ထပ်မေးပါတယ်။"}
+    ]
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall overlay + schedule policy (Phase 12, v1.2.0)")
+    lines = append(lines, "schedule auto-run " + str(schedule_auto_run()) + ", missed catch-up " + str(schedule_missed_catch_up()) + ", overlay timeout confirms " + str(overlay_timeout_confirms()))
+    lines = append(lines, "overlay not opted in -> " + overlay_decision(false, "granted"))
+    lines = append(lines, "overlay granted -> " + overlay_decision(true, "granted"))
+    lines = append(lines, "overlay denied -> " + overlay_decision(true, "denied"))
+    lines = append(lines, "overlay unknown -> " + overlay_decision(true, "unknown"))
+    lines = append(lines, "schedule due unconfirmed -> " + schedule_decision(true, false, "drive", false, true))
+    lines = append(lines, "schedule due confirmed dry-run -> " + schedule_decision(true, true, "dry-run", false, false))
+    lines = append(lines, "schedule due confirmed risky unconfirmed -> " + schedule_decision(true, true, "drive", true, false))
+    lines = append(lines, "schedule due confirmed risky confirmed -> " + schedule_decision(true, true, "drive", true, true))
+    for rule in overlay_schedule_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(schedule_auto_run() == false, "schedule never auto-runs")
+assert(schedule_missed_catch_up() == false, "missed prompt never catches up")
+assert(overlay_timeout_confirms() == false, "overlay timeout never confirms")
+assert(overlay_decision(false, "granted") == "overlay_off_not_opted_in", "opt-in required")
+assert(overlay_decision(true, "granted") == "overlay_may_show_display_only", "granted display only")
+assert(overlay_decision(true, "denied") == "overlay_blocked_permission_denied_in_app_only", "denied in-app only")
+assert(overlay_decision(true, "unknown") == "overlay_blocked_permission_unknown_in_app_only", "unknown in-app only")
+assert(overlay_decision(true, "yes") == "overlay_blocked_permission_unknown_in_app_only", "unknown word never granted")
+assert(schedule_decision(false, true, "drive", false, true) == "reminder_not_due_nothing_happens", "not due nothing happens")
+assert(schedule_decision(true, false, "drive", false, true) == "prompt_only_never_auto_run", "due unconfirmed prompts only")
+assert(schedule_decision(true, false, "background", false, false) == "prompt_only_never_auto_run", "background due prompts only")
+assert(schedule_decision(true, true, "dry-run", false, false) == "dry-run", "dry-run never executes")
+assert(schedule_decision(true, true, "guide", false, false) == "guide", "guide never executes")
+assert(schedule_decision(true, true, "drive", true, false) == "needs_confirmation", "risky asks again")
+assert(schedule_decision(true, true, "drive", true, true) == "execute_via_gate", "confirmed via gate")
+assert(schedule_decision(true, true, "background", false, false) == "execute_via_gate", "safe via gate")
+assert(schedule_decision(true, true, "yolo", false, false) == "refused_unknown_mode", "unknown mode refused")
+assert(len(overlay_schedule_rules()) == 4, "four overlay/schedule rules")
+
+say render()

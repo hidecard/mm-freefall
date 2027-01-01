@@ -20,7 +20,8 @@ risky word changes, change it in every surface in the same pass.
 | `policy-decision.zp` | Phase 8 brain-Zepa bridge probe pack (native zepa only): reads one step wording from `FREEFALL_WORDING`, answers `VERDICT=safe\|confirm\|refuse` as the last line; word lists identical to `safety-policy.zp` (pinned by a Go test); escalate-only, never weakens the built-in gate |
 | `bundled-zepa.zp` | Phase 9 bundled-Zepa + split-APK rules: source precedence (off > env > bundled > off, half-env misconfigured), bundled layouts beside the brain, pinned zepa 2.14.0, Android split-per-ABI assets (arm64-v8a first, no universal) |
 | `diagnostics.zp` | Phase 10 v1.0 doctor checklist: ten rows (version/planner/listen/executor/screen/whisper/Zepa/gate/history/update), statuses ready/action_needed/optional/not_available, loopback + optional-means-supported rules, EN + MM |
-| `routines.zp` | Phase 11 routines: explicit-save only, memory only, 20 routines × 20 steps, full book/duplicate name conflict (never evict/replace), secrets + gate-refused steps refuse the whole save, confirm steps mark needs_confirmation, saving is not consent (run via execute path, fresh confirmation), JSON/text export data-only, EN + MM |
+| `routines.zp` | Phase 11 routines (+ Phase 12 import): explicit-save only, memory only, 20 routines × 20 steps, full book/duplicate name conflict (never evict/replace), secrets + gate-refused steps refuse the whole save, confirm steps mark needs_confirmation, saving is not consent (run via execute path, fresh confirmation), JSON/text export data-only, import re-validates atomically (exported risks/marks recomputed), EN + MM |
+| `overlay-schedule.zp` | Phase 12 overlay + schedule policy: overlay opt-in display/control only (denied/unknown permission = in-app only, visibility/timeout never confirms), schedule reminder-only (never auto-run, never catch-up, creating one is not consent), running needs fresh confirmation + mode + gate, EN + MM |
 | `app-notes.example.zp` | Per-app notes example (Mail sign-off style, draft-before-send, …). Copy to `app-notes.zp` and edit. Notes guide style only — they can never override the safety policy |
 
 ## Run
@@ -42,6 +43,7 @@ zepa run policy-decision.zp
 zepa run bundled-zepa.zp
 zepa run diagnostics.zp
 zepa run routines.zp
+zepa run overlay-schedule.zp
 FREEFALL_WORDING="Delete account" zepa run policy-decision.zp   # -> VERDICT=confirm
 ```
 
@@ -58,7 +60,8 @@ so a broken edit fails loudly instead of printing wrong rules.
   session + privacy policy, coordinate rescaling, update-check
   semver/asset rules, WAV voice validation, opt-in history
   policy/ring, bundled-Zepa source precedence + split-APK
-  assets, v1.0 diagnostics checklist, Phase 11 routines. Its tests pin the
+  assets, v1.0 diagnostics checklist, Phase 11 routines +
+  Phase 12 import, Phase 12 overlay/schedule policy. Its tests pin the
   behaviour.
 - **Go brain** (`../brain/go/`): planner/executor on desktop; speaks
   the same one-action-per-line protocol and must pass every line

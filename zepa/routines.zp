@@ -1,9 +1,10 @@
-# Mm Freefall — routines (Phase 11, v1.1.0).
+# Mm Freefall — routines (Phase 11, v1.1.0; import Phase 12,
+# v1.2.0).
 #
 # The readable mirror of the Go brain routine book
 # (brain/go/internal/brain/routines.go: POST/GET/DELETE
 # /v1/routines, POST /v1/routines/validate,
-# GET /v1/routines/export) and the Rust core
+# GET /v1/routines/export, POST /v1/routines/import) and the Rust core
 # (core/rust/src/routine.rs). A routine is a named, saved step
 # sequence — data, never consent and never a schedule:
 #
@@ -16,9 +17,15 @@
 #     refused steps refuse the whole save (secrets are rejected,
 #     never redacted-and-kept); risky steps may be saved but mark
 #     the routine needs_confirmation;
+#   - import re-validates everything: exported ids, risks and
+#     confirmation marks are ignored and recomputed, and one
+#     refused routine / duplicate / over-cap import stores
+#     nothing (atomic);
 #   - saving is not running: no endpoint executes or schedules a
-#     routine. Running one goes through the execute path with a
-#     fresh mode and confirmation, gate first, every time.
+#     routine. A schedule is a reminder only, never a trigger
+#     (overlay-schedule.zp). Running one goes through the
+#     execute path with a fresh mode and confirmation, gate
+#     first, every time.
 #
 # Run:  zepa run routines.zp
 
@@ -113,6 +120,23 @@ fn export_decision(format):
         return "export_text_data_only"
     return "refused_format_must_be_json_or_text"
 
+# Import is atomic and re-validates/re-gates every routine.
+# Exported ids, risks, counts and needs_confirmation are ignored
+# and recomputed, so a hand-edited export cannot smuggle in a
+# lower risk or a pre-answered confirmation.
+fn import_decision(version, routine_count, book_count, has_secret, has_refused_step, duplicate_name):
+    if version != routine_export_version():
+        return "refused_import_version_not_understood"
+    if has_secret:
+        return "refused_secret_never_stored_nothing_imported"
+    if has_refused_step:
+        return "refused_step_refused_by_gate_nothing_imported"
+    if duplicate_name:
+        return "conflict_duplicate_name_nothing_imported"
+    if book_count + routine_count > routine_cap():
+        return "conflict_book_full_never_evicts_nothing_imported"
+    return "imported_revalidated_never_auto_run"
+
 fn routine_rules():
     return [
         {"en": "Routines are saved only when you explicitly save one; planning or executing never creates one, and validate saves nothing.",
@@ -123,15 +147,17 @@ fn routine_rules():
          "mm": "လျှို့ဝှက်ချက် ပုံစံများနဲ့ gate ငြင်းတဲ့ step ပါရင် သိမ်းတာ တစ်ခုလုံး ငြင်းပါတယ်: လျှို့ဝှက်ချက်ကို ငြင်းပယ်ပြီး ဘယ်တော့မှ မသိမ်းပါ၊ ဖျက်ပြီး သိမ်းတာလည်း မလုပ်ပါ။"},
         {"en": "Risky steps (send/delete/pay/submit, screenshot) may be saved, but the routine is marked needs_confirmation and asks again on every run.",
          "mm": "အန္တရာယ်ရှိတဲ့ step (ပို့/ဖျက်/ငွေပေး/submit၊ screenshot) သိမ်းလို့ ရပေမဲ့ routine ကို needs_confirmation လို့ မှတ်ထားပြီး run တိုင်း ပြန်မေးပါတယ်။"},
-        {"en": "Saving is not consent and never schedules anything: running a routine goes through the execute path with a fresh mode and confirmation, gate first.",
-         "mm": "သိမ်းတာက ခွင့်ပြုတာ မဟုတ်ပါ၊ အချိန်သတ်မှတ်လည်း မလုပ်ပါ: run ရင် execute လမ်းကြောင်းကနေ mode နဲ့ အတည်ပြုချက်ကို အသစ် ပြန်မေးပြီး gate က အရင် စစ်ပါတယ်။"},
+        {"en": "Saving is not consent and never schedules anything: a schedule is a reminder only, never a trigger, and running a routine goes through the execute path with a fresh mode and confirmation, gate first.",
+         "mm": "သိမ်းတာက ခွင့်ပြုတာ မဟုတ်ပါ၊ အချိန်သတ်မှတ်လည်း မလုပ်ပါ: schedule က သတိပေးရုံပဲဖြစ်ပြီး အလိုအလျောက် မစပါ၊ run ရင် execute လမ်းကြောင်းကနေ mode နဲ့ အတည်ပြုချက်ကို အသစ် ပြန်မေးပြီး gate က အရင် စစ်ပါတယ်။"},
+        {"en": "Import re-validates and re-gates every routine and stores nothing if any is refused; exported risks and confirmation marks are recomputed, never trusted.",
+         "mm": "Import လုပ်ရင် routine တိုင်းကို ပြန်စစ်ပြီး တစ်ခုခု ငြင်းရင် ဘာမှ မသိမ်းပါ။ Export ထဲက risk နဲ့ အတည်ပြုချက် အမှတ်များကို မယုံဘဲ ပြန်တွက်ပါတယ်။"},
         {"en": "Export is explicit and data-only (JSON or text); it contains typed step text, so share it carefully.",
          "mm": "Export က ကိုယ်တိုင် တောင်းမှသာ ရတဲ့ data သက်သက်ပါ (JSON သို့မဟုတ် text)။ ရိုက်ထည့်စာသား ပါလို့ သတိထားပြီး မျှဝေပါ။"}
     ]
 
 fn render():
     let lines = []
-    lines = append(lines, "Mm Freefall routines (Phase 11, v1.1.0)")
+    lines = append(lines, "Mm Freefall routines (Phase 11, v1.1.0; import Phase 12, v1.2.0)")
     lines = append(lines, "cap " + str(routine_cap()) + " routines, max " + str(max_routine_steps()) + " steps, name " + str(max_routine_name_chars()) + " chars, step text " + str(max_routine_text_chars()) + " chars, wait " + str(max_routine_wait_ms()) + "/" + str(max_routine_total_wait_ms()) + "ms, export v" + str(routine_export_version()) + ", auto-run " + str(routine_auto_run()))
     lines = append(lines, "ordinary routine -> " + save_decision(13, 4, false, false, false, 0))
     lines = append(lines, "secret step -> " + save_decision(5, 1, true, false, false, 0))
@@ -144,6 +170,11 @@ fn render():
     lines = append(lines, "run risky confirmed -> " + run_decision("drive", true, true, false))
     lines = append(lines, "export json -> " + export_decision("json"))
     lines = append(lines, "export yaml -> " + export_decision("yaml"))
+    lines = append(lines, "import clean -> " + import_decision(1, 2, 0, false, false, false))
+    lines = append(lines, "import secret -> " + import_decision(1, 2, 0, true, false, false))
+    lines = append(lines, "import duplicate -> " + import_decision(1, 1, 1, false, false, true))
+    lines = append(lines, "import over cap -> " + import_decision(1, 1, 20, false, false, false))
+    lines = append(lines, "import wrong version -> " + import_decision(2, 1, 0, false, false, false))
     for rule in routine_rules():
         lines = append(lines, "  - " + rule["en"])
         lines = append(lines, "    " + rule["mm"])
@@ -178,6 +209,12 @@ assert(run_decision("yolo", true, false, false) == "refused_unknown_mode", "unkn
 assert(export_decision("json") == "export_json_data_only", "json export data only")
 assert(export_decision("text") == "export_text_data_only", "text export data only")
 assert(export_decision("yaml") == "refused_format_must_be_json_or_text", "bad format refused")
-assert(len(routine_rules()) == 6, "six routine rules")
+assert(import_decision(1, 2, 0, false, false, false) == "imported_revalidated_never_auto_run", "clean import revalidated")
+assert(import_decision(1, 2, 0, true, false, false) == "refused_secret_never_stored_nothing_imported", "secret import atomic")
+assert(import_decision(1, 1, 0, false, true, false) == "refused_step_refused_by_gate_nothing_imported", "refused import atomic")
+assert(import_decision(1, 1, 1, false, false, true) == "conflict_duplicate_name_nothing_imported", "duplicate import conflict")
+assert(import_decision(1, 1, 20, false, false, false) == "conflict_book_full_never_evicts_nothing_imported", "over-cap import conflict")
+assert(import_decision(2, 1, 0, false, false, false) == "refused_import_version_not_understood", "wrong version refused")
+assert(len(routine_rules()) == 7, "seven routine rules")
 
 say render()
