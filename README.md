@@ -80,6 +80,31 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
+## Features in v1.2.0
+
+- **Overlay + schedule policy, routine import (v1.2.0)** — the
+  overlay is **opt-in display/control only** and needs the OS
+  overlay permission: denied or unknown means no floating window
+  (in-app companion only), never a guessed grant. Showing, hiding
+  or timing out the overlay is **not consent** and never confirms
+  a risky step — no answer is never yes. A **schedule is a
+  reminder only, never a trigger**: at its time it may only prompt
+  you, a missed or ignored prompt does nothing and never catches
+  up, and creating a schedule is not consent. Running still needs
+  your explicit confirmation now, a fresh mode, and the safety
+  gate on every step, with risky steps asking again. The Go brain
+  serves the same policy read-only at
+  `GET /v1/policy/overlay-schedule` (it stores no schedule and
+  draws no overlay) and gains **`POST /v1/routines/import`**: a
+  version-1 export is re-validated and re-gated routine by
+  routine — exported ids, risks, counts and `needs_confirmation`
+  are ignored and recomputed — and one secret/refused step,
+  duplicate name or over-cap import stores **nothing** (atomic).
+  Importing runs and schedules nothing. Same decisions in Rust
+  (`overlay_schedule`, `overlay-schedule-demo`; `routine`
+  import) and Zepa (`zepa/overlay-schedule.zp` +
+  `zepa/routines.zp`, 15 packs now).
+
 ## Features in v1.1.0
 
 - **Routines (v1.1.0)** — named, saved command sequences you can
@@ -102,7 +127,7 @@ Run anyway; macOS — right-click → Open.
   run/execute path with a fresh mode and confirmation, gate first,
   every time. Export is data only and contains typed step text, so
   share it carefully. Same rules in Rust (`routine`,
-  `routine-demo`) and Zepa (`zepa/routines.zp`, 14 packs now).
+  `routine-demo`) and Zepa (`zepa/routines.zp`).
 
 - **Android voice error-5 root fix (v1.0.1)** — the recognizer
   intent now sends only the standard extras (language model,
@@ -227,7 +252,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v1.1.0)
+## Honest limits (v1.2.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows/Linux record
@@ -243,9 +268,10 @@ Run anyway; macOS — right-click → Open.
   real-device verification is still owed.
 - App routines persist in OS secure storage; the brain's routine
   book is memory-only and gone when the brain restarts (export it
-  first if you want the text). There is no schedule/trigger/
-  auto-run anywhere, and the brain API has no import endpoint yet
-  (app import re-validates every step; a brain importer must too).
+  first, then `POST /v1/routines/import` re-validates every step
+  before storing anything). A schedule is a reminder only — there
+  is no trigger/auto-run anywhere — and the overlay needs its OS
+  permission; denied/unknown means in-app companion only.
 - Bundled zepa is Windows/Linux only: zepa 2.14.0 has no macOS
   binary asset, so macOS runs the built-in gate alone by default
   (env pair opt-in still works). The bridge's substring matching
@@ -271,8 +297,10 @@ Endpoints: `GET /health`, `GET /v1/doctor`, `POST /v1/plan`
 (whisper-local, loopback only), `GET /v1/bench`, `GET /v1/packs`,
 `POST/GET/DELETE /v1/history` (opt-in, redacted, memory only),
 `POST/GET/DELETE /v1/routines` + `POST /v1/routines/validate` +
-`GET /v1/routines/export` (explicit-save, memory only, gated at
-save time, never auto-run). Keys:
+`GET /v1/routines/export` + `POST /v1/routines/import`
+(explicit-save, memory only, gated at save/import time, never
+auto-run), `GET /v1/policy/overlay-schedule` (read-only policy;
+overlay display-only, schedule reminder-only). Keys:
 `MM_FREEFALL_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY`
 (environment only, never logged or returned). Details:
 [brain/go/README.md](brain/go/README.md).
@@ -289,7 +317,8 @@ cargo run -- voice-demo    # WAV validation, synthetic (no recording)
 cargo run -- history-demo  # opt-in history ring + redaction, synthetic
 cargo run -- bundled-demo  # bundled-Zepa source + split-APK assets, synthetic
 cargo run -- diagnostics-demo  # v1.0 doctor checklist, synthetic
-cargo run -- routine-demo      # routines validate/save/export, synthetic (nothing runs)
+cargo run -- routine-demo      # routines validate/save/import/export, synthetic (nothing runs)
+cargo run -- overlay-schedule-demo  # overlay + schedule policy, synthetic (nothing runs)
 ```
 
 The core never clicks anything — it is the shared, tested rules:
@@ -307,7 +336,8 @@ zepa run zepa/history-packs.zp
 zepa run zepa/policy-decision.zp   # bridge probe pack (native zepa)
 zepa run zepa/bundled-zepa.zp      # bundled source + split-APK rules
 zepa run zepa/diagnostics.zp       # v1.0 doctor checklist rules
-zepa run zepa/routines.zp          # routine save/run/export rules
+zepa run zepa/routines.zp          # routine save/run/import/export rules
+zepa run zepa/overlay-schedule.zp  # overlay + schedule policy rules
 ```
 
 Readable, editable `.zp` rule packs mirroring the enforced rules.

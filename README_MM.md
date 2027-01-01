@@ -72,6 +72,34 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
+## v1.2.0 မှာ ပါတာ
+
+- **Overlay + schedule စည်းမျဉ်း၊ routine import (v1.2.0)** —
+  Overlay က **ကိုယ်တိုင် ဖွင့်မှသာ ပြတဲ့/ထိန်းတဲ့ မျက်နှာပြင်
+  သက်သက်**ဖြစ်ပြီး OS overlay permission လိုပါတယ်: ငြင်းထားရင်
+  သို့မဟုတ် မသိရင် floating window မပြပါ (app ထဲက အဖော်ပဲ
+  ရှိမယ်)၊ ခွင့်ပြုထားတယ်လို့ မှန်းမယူပါ။ Overlay ပြတာ၊
+  ဖျောက်တာ၊ အချိန်ကုန်တာက **ခွင့်ပြုတာ မဟုတ်ပါ**၊
+  အန္တရာယ်ရှိတဲ့ step ကို ဘယ်တော့မှ အတည်မပြုပါ၊ အဖြေမပေးတာက
+  ဟုတ်ကဲ့ မဟုတ်ပါ။ **Schedule က သတိပေးရုံပဲ ဖြစ်ပြီး
+  ဘယ်တော့မှ အလိုအလျောက် မစပါ**: အချိန်ရောက်ရင် မေးရုံပဲ
+  မေးနိုင်တယ်၊ လွတ်သွားရင်/လျစ်လျူရှုရင် ဘာမှ မလုပ်ဘဲ နောက်မှ
+  လိုက်မလုပ်ပါ၊ schedule ဖန်တီးတာကလည်း ခွင့်ပြုတာ မဟုတ်ပါ။
+  Run ရင် အခု ကိုယ်တိုင် အတည်ပြုရပြီး mode အသစ် ရွေးကာ step
+  တိုင်းကို safety gate ဖြတ်ရမယ်၊ အန္တရာယ်ရှိတဲ့ step တွေက
+  ထပ်မေးပါတယ်။ Go brain က စည်းမျဉ်း အတူတူကို
+  `GET /v1/policy/overlay-schedule` မှာ ဖတ်ရုံပဲ ပြတယ်
+  (schedule မသိမ်းပါ၊ overlay မဆွဲပါ)၊
+  **`POST /v1/routines/import`** လည်း ပါလာပါတယ်: version-1
+  export ကို routine တိုင်း ပြန်စစ်ပြီး export ထဲက id, risk,
+  အရေအတွက်နဲ့ `needs_confirmation` များကို မယုံဘဲ ပြန်တွက်တယ်၊
+  လျှို့ဝှက်ချက်/ငြင်းတဲ့ step တစ်ခု၊ နာမည်တူတာ သို့မဟုတ်
+  cap ကျော်တာ ပါရင် **ဘာမှ မသိမ်းပါ** (atomic)။ Import
+  လုပ်တာက မ� run ပါ၊ အချိန်သတ်မှတ်လည်း မလုပ်ပါ။ Rust
+  (`overlay_schedule`, `overlay-schedule-demo`; `routine` import)
+  နဲ့ Zepa (`zepa/overlay-schedule.zp` + `zepa/routines.zp`၊
+  pack စုစုပေါင်း ၁၅ ခု) မှာလည်း အတူတူပဲ ရှိပါတယ်။
+
 ## v1.1.0 မှာ ပါတာ
 
 - **Routine များ (v1.1.0)** — နာမည်နဲ့ သိမ်းထားတဲ့ command
@@ -94,7 +122,7 @@ macOS: right-click → Open။
   /v1/execute` ကနေ mode နဲ့ အတည်ပြုချက်ကို အသစ် ပြန်မေးပြီး gate
   က အရင် စစ်တယ်။ Export က data သက်သက်ဖြစ်ပြီး ရိုက်ထည့်စာသား
   ပါလို့ သတိထားပြီး မျှဝေပါ။ Rust (`routine`, `routine-demo`) နဲ့
-  Zepa (`zepa/routines.zp`၊ pack စုစုပေါင်း ၁၄ ခု) မှာလည်း
+  Zepa (`zepa/routines.zp`) မှာလည်း
   အတူတူပဲ ရှိပါတယ်။
 
 - **Android အသံ error 5 အမြစ်ပြင်ဆင်မှု (v1.0.1)** — recognizer
@@ -177,7 +205,7 @@ macOS: right-click → Open။
 - **Linux execution + Android နာမည်နဲ့နှိပ်/ရိုက် + TTS (v0.5)**
 - **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.1.0)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.2.0)
 
 - Voice က Android + macOS native recognizer (မြန်မာ ရမရက
   စက်ပေါ်မူတည်)၊ Windows/Linux က မိုက်ခရိုဖုန်းကို စက်ထဲမှာ
@@ -188,8 +216,12 @@ macOS: right-click → Open။
 - Update check က စစ်ရုံပဲ (auto download/install မရှိ)၊ build တွေ unsigned ပါ။
 - App routine များက OS secure storage ထဲ ရှိတယ်၊ brain routine
   book ကတော့ memory ထဲမှာပဲ ရှိလို့ brain restart လုပ်ရင်
-  ပျောက်တယ် (brain import endpoint မရှိသေးပါ)။
-  Schedule/trigger/auto-run ဘယ်မှာမှ မရှိသေးပါ။
+  ပျောက်တယ် (အရင် export လုပ်ထားပြီး
+  `POST /v1/routines/import` က step တိုင်းကို ပြန်စစ်ပြီးမှ
+  သိမ်းပါတယ်)။ Schedule က သတိပေးရုံပဲ ဖြစ်တယ် —
+  trigger/auto-run ဘယ်မှာမှ မရှိပါ — overlay အတွက် OS
+  permission လိုပြီး ငြင်းထားရင်/မသိရင် app ထဲက အဖော်ပဲ
+  ရှိမယ်။
 - Bundled zepa က Windows/Linux ပဲ ရတယ်၊ macOS binary မရှိသေးပါ။
   `MM_FREEFALL_ZEPA=off` နဲ့ ပိတ်နိုင်ပြီး bridge က gate ကို
   အားနည်းအောင် ဘယ်တော့မှ မလုပ်ပါ။
