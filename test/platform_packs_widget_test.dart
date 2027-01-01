@@ -155,7 +155,9 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete imported pack'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Delete imported pack'));
     await tester.pump();
     expect(find.textContaining('Pack deleted'), findsOneWidget);

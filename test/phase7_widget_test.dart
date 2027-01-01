@@ -64,7 +64,12 @@ void main() {
       await tester.pump();
 
       // Tap Talk to start recording.
-      await tester.ensureVisible(find.text('Talk · Push to talk'));
+      await tester.scrollUntilVisible(
+        find.text('Talk · Push to talk'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Talk · Push to talk'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -102,8 +107,8 @@ void main() {
         fetches++;
         return (
           200,
-          '{"tag_name":"v0.10.0","html_url":'
-              '"https://github.com/hidecard/mm-freefall/releases/tag/v0.10.0"}',
+          '{"tag_name":"v1.1.0","html_url":'
+              '"https://github.com/hidecard/mm-freefall/releases/tag/v1.1.0"}',
         );
       },
     );
@@ -145,7 +150,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(fetches, 1);
-    expect(find.text('Update available: 0.10.0'), findsOneWidget);
+    expect(find.text('Update available: 1.1.0'), findsOneWidget);
     expect(find.text('Copy link'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
