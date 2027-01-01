@@ -332,6 +332,8 @@ void main() {
       find.byType(TextField).first,
       'please open my app for me',
     );
+    await tester.ensureVisible(find.text('Run'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Run'));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 350));
@@ -367,6 +369,8 @@ void main() {
       find.byType(TextField).first,
       'please open my browser and show the news',
     );
+    await tester.ensureVisible(find.text('Run'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Run'));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 350));

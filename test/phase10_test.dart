@@ -793,7 +793,7 @@ void main() {
       await tester.pump();
       expect(copied, isNotNull);
       expect(copied, contains('Mm Freefall diagnostics'));
-      expect(copied, contains('App version: 1.0.1'));
+      expect(copied, contains('App version: 1.1.0'));
       expect(copied, contains('Platform: Linux'));
       expect(copied, contains('Desktop brain:'));
       expect(copied, isNot(contains('sk-secret-key-123')));
@@ -847,11 +847,11 @@ void main() {
     });
   });
 
-  group('v1.0.1 version', () {
-    test('app version is 1.0.1 and pubspec build is +12', () {
-      expect(UpdateChecker.currentAppVersion, '1.0.1');
+  group('v1.1.0 version', () {
+    test('app version is 1.1.0 and pubspec build is +13', () {
+      expect(UpdateChecker.currentAppVersion, '1.1.0');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.0.1+12'));
+      expect(pubspec, contains('version: 1.1.0+13'));
     });
   });
 
