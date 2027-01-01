@@ -49,14 +49,25 @@ Rules that never bend:
 - **History is opt-in and redacted (v0.8).** Nothing is saved by
   default; opted-in entries are redacted, memory-only, capped at
   20, and clearable at any time.
-- **Routines never widen permission (v1.1).** A routine is saved
-  only explicitly (20 routines × 20 steps; app routines in OS
-  secure storage as instant/Demo lines, brain routines in brain
-  memory only) and is validated + gate-classified at save time:
-  secret-shaped values and refused steps refuse the whole save,
-  risky steps mark it `needs_confirmation`. Saving is not
-  consent, nothing auto-runs or schedules, and running a routine
-  re-enters the execute path with a fresh mode and confirmation.
+- **Routines never widen permission (v1.1; import v1.2).** A
+  routine is saved only explicitly (20 routines × 20 steps; app
+  routines in OS secure storage as instant/Demo lines, brain
+  routines in brain memory only) and is validated +
+  gate-classified at save time: secret-shaped values and refused
+  steps refuse the whole save, risky steps mark it
+  `needs_confirmation`. Import re-validates/re-gates every
+  routine atomically (exported risks/marks recomputed, never
+  trusted). Saving/importing is not consent, nothing auto-runs,
+  and running a routine re-enters the execute path with a fresh
+  mode and confirmation.
+- **Overlay and schedule never consent (v1.2).** The overlay is
+  opt-in display/control only and needs the OS overlay
+  permission (denied/unknown = no floating window, in-app
+  companion only, never a guessed grant); showing, hiding or
+  timing it out confirms nothing. A schedule is a reminder only,
+  never a trigger: at its time it may only prompt, a
+  missed/ignored prompt does nothing and never catches up, and
+  creating one is not consent.
 
 ## Permissions are yours to grant
 

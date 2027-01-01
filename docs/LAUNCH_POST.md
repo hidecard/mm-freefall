@@ -57,7 +57,24 @@ cleverness, so:
   in a SHA-256-indexed registry; validators reject risky actions,
   secrets, and any wording that tries to disable confirmations.
 
-### What is in v1.1.0
+### What is in v1.2.0
+
+New in v1.2.0: **overlay + schedule policy and routine import**.
+The overlay is opt-in display/control only and needs the OS
+overlay permission (denied/unknown = no floating window, in-app
+companion only); showing, hiding or timing it out is not consent
+and never confirms a risky step. A schedule is a reminder only,
+never a trigger: at its time it may only prompt you, a missed or
+ignored prompt does nothing and never catches up, and creating
+one is not consent — running still needs your explicit
+confirmation now, a fresh mode and the safety gate on every
+step. The local brain also gains routine import
+(`POST /v1/routines/import`): every imported routine is
+re-validated and re-gated, exported risks/confirmation marks are
+recomputed, and one bad routine stores nothing. Same decisions
+in the Rust core and Zepa packs (15 packs).
+
+### What was in v1.1.0
 
 New in v1.1.0: **routines** — named command sequences you
 explicitly save to re-use (in the app: instant/Demo lines in OS
@@ -101,9 +118,11 @@ optional — mirrored in Rust and Zepa.
   only, no partials). Burmese recognition depends on your
   device/OS speech service.
 - App routines persist in OS secure storage; the brain's routine
-  book is memory-only (gone on brain restart, no import endpoint
-  yet). No schedule/trigger/auto-run anywhere, and an export
-  contains typed step text, so share it carefully.
+  book is memory-only (gone on brain restart; export + import,
+  re-validated, is the carry-over path). A schedule is a
+  reminder only — no trigger/auto-run anywhere, a missed prompt
+  never catches up — and an export contains typed step text, so
+  share it carefully.
 - Screen is one-shot attach plus change-gated frames inside
   turn-based Live, **not realtime streaming**. Vision
   coordinates are rescaled frame→display when dimensions are
@@ -157,12 +176,15 @@ Why I built it this way:
 - Screen frames go to a provider only if you attached one and turned
   the send-screen toggle on (default off).
 
-New in v1.1.0: routines — named command sequences you explicitly
-save (app: instant/Demo lines in secure storage with import/export;
-brain: a memory-only API mirror; 20 × 20 caps). Steps are
-gate-checked at save time, secrets refuse the whole save, risky
-steps still ask on every run, and saving never schedules or
-auto-runs anything.
+New in v1.2.0: overlay + schedule policy and routine import.
+The overlay is opt-in display/control only (OS permission
+required; denied/unknown = in-app only) and never confirms
+anything by being shown, hidden or timed out. A schedule is a
+reminder only, never a trigger or auto-run — it may only prompt
+you, and a missed prompt never catches up. Brain routine import
+re-validates/re-gates every routine atomically. (v1.1.0 added
+routines: named saved sequences, 20 × 20, gate-checked at save
+time, secrets refused, risky steps ask on every run.)
 
 Honest limits, so nobody is surprised: builds are unsigned (expect
 SmartScreen/Gatekeeper/unknown-source warnings; SHA256SUMS provided);

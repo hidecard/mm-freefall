@@ -24,7 +24,7 @@
   Rust core = the shared rules, pure and tested:
   protocol · grammar (EN+MM) · safety gate · decider · timing ·
   history policy · v1.0 diagnostics checklist · routine rules
-  (Phase 11). Zepa packs = the
+  (Phase 11) · overlay/schedule policy (Phase 12). Zepa packs = the
   same rules as editable .zp
   files; the brain-Zepa bridge (bundled beside the brain by
   default in Windows/Linux packages since v0.9.0, explicit env
@@ -75,9 +75,17 @@ protocol; Dart and Go mirror it and are tested against the same cases.
    instant/Demo lines in OS secure storage, in the brain as a
    memory-only book (`/v1/routines`) — validated + gate-classified
    at save time, secrets rejected, risky steps marked
-   `needs_confirmation`. Saving is not consent and nothing
-   schedules it: running one is a fresh run/execute request, so
-   steps 3–4 decide again every run.
+   `needs_confirmation`. Import (Phase 12,
+   `POST /v1/routines/import`) re-validates/re-gates every routine
+   atomically; exported risks/marks are recomputed, never trusted.
+   Saving/importing is not consent. The overlay (Phase 12) is
+   opt-in display/control only (denied/unknown OS permission =
+   in-app companion only; visibility/timeout never confirms) and
+   a schedule is a reminder only, never a trigger or auto-run —
+   at its time it may only prompt, and a missed prompt never
+   catches up. Running one is a fresh run/execute request, so
+   steps 3–4 decide again every run. The brain serves this policy
+   read-only at `GET /v1/policy/overlay-schedule`.
 6. **Log everything locally.** Each step records planned / confirmed /
    executed / refused / failed with a timestamp. The Rust timing log
    splits a run into observation, transport, inference, dispatch,

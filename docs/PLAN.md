@@ -299,6 +299,45 @@ Known limits of v0.1.0 (stated plainly, not hidden):
   export contains typed step text. Builds remain unsigned;
   real-machine verification still owed as before.
 
+### Phase 12 — Overlay + schedule policy, routine import (v1.2.0)
+
+- [x] Policy mirror (Go/Rust/Zepa): overlay is opt-in
+  display/control only and needs the OS overlay permission
+  (denied/unknown = no floating window, in-app companion only,
+  never a guessed grant); showing/hiding/timing out the overlay
+  is not consent and never confirms a risky step (no answer is
+  never yes). A schedule is a reminder only, never a trigger:
+  at its time it may only prompt, a missed/ignored prompt does
+  nothing and never catches up, creating one is not consent.
+  Running still needs explicit confirmation now, a fresh mode
+  (dry-run/guide never execute) and the gate on every step,
+  risky steps asking again. Go: `overlay_schedule.go` +
+  read-only `GET /v1/policy/overlay-schedule` (stores no
+  schedule, draws no overlay); Rust: `overlay_schedule` module
+  + `overlay-schedule-demo`; Zepa: `zepa/overlay-schedule.zp`
+  (15 packs; overlay/schedule decisions with asserts, EN+MM).
+- [x] Brain routine import: `POST /v1/routines/import` takes a
+  version-1 export (256KB cap) and re-validates/re-gates every
+  routine through `ValidateRoutine` — exported ids, risks,
+  counts and `needs_confirmation` ignored and recomputed.
+  Atomic: a secret/refused step (400), duplicate name in-file
+  or against the book (409), over-cap (409) or unknown version
+  (400) stores nothing; imported routines get fresh
+  ids/timestamps. Importing runs and schedules nothing. Rust
+  mirror: `RoutineBook::import_routines`; Zepa mirror:
+  `import_decision` in `zepa/routines.zp`. Routine policy now
+  carries `import_revalidates` + `schedule_auto_run: false`.
+- [x] Version/docs sweep: 1.2.0 in Go, Rust, README EN+MM, docs
+  site EN+MM, ROADMAP, PLAN, ARCHITECTURE, SAFETY, PRIVACY,
+  brain/core/zepa READMEs and the launch/community drafts.
+  Historical phase entries keep their shipped version numbers.
+- Honest limits: brain routines are still memory only (gone on
+  restart; export + import is the carry-over path). A schedule
+  never triggers or auto-runs and a missed prompt never catches
+  up — by design, not a missing feature. Overlay needs its OS
+  permission; denied/unknown is in-app only. Builds remain
+  unsigned; real-machine verification still owed as before.
+
 ## Repository layout
 
 ```
