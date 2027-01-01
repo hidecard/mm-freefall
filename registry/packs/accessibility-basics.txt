@@ -1,0 +1,41 @@
+# name: accessibility-basics
+# version: 1.0.0
+# kind: instant
+# author: hidecard
+#
+# Easier-reading and keyboard-navigation phrases, English and
+# Burmese. Each line is "phrase => action-line". These use common
+# browser and desktop keys; they do not change system accessibility
+# settings, which stay yours to set in the OS. Only low-risk
+# actions are allowed in an instant pack.
+
+make text bigger => press ctrl+=
+စာ ပိုကြီးအောင် လုပ် => press ctrl+=
+make text smaller => press ctrl+-
+စာ ပိုသေးအောင် လုပ် => press ctrl+-
+reset text size => press ctrl+0
+စာအရွယ်အစား မူလ ပြန်ထား => press ctrl+0
+next item => press tab
+နောက် အရာ => press tab
+previous item => press shift+tab
+ရှေ့ အရာ => press shift+tab
+choose focused item => press space
+ရွေးထားတာ နှိပ် => press space
+close this panel => press esc
+ဒီဘား ပိတ်ပါ => press esc
+top of page => press home
+စာမျက်နှာ အပေါ်ဆုံး => press home
+bottom of page => press end
+စာမျက်နှာ အောက်ဆုံး => press end
+page down => press pagedown
+စာမျက်နှာ အောက် => press pagedown
+page up => press pageup
+စာမျက်နှာ အပေါ် => press pageup
+read slowly down => scroll down
+ဖြည်းဖြည်း အောက်ဆင်း => scroll down
+read slowly up => scroll up
+ဖြည်းဖြည်း အပေါ်တက် => scroll up
+find words on page => press ctrl+f
+စာမျက်နှာမှာ စာလုံး ရှာ => press ctrl+f
+where am i => say You are on the current page. Use next item to move through controls.
+ငါ ဘယ်မှာလဲ => say လက်ရှိ စာမျက်နှာမှာ ရှိပါတယ်။ နောက် အရာ ဆိုပြီး တစ်ခုချင်း ရွှေ့နိုင်ပါတယ်။

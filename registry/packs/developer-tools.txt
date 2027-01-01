@@ -1,0 +1,51 @@
+# name: developer-tools
+# version: 1.0.0
+# kind: instant
+# author: hidecard
+#
+# Editor phrases for everyday coding, English and Burmese. Each
+# line is "phrase => action-line". Shortcuts follow VS Code-style
+# defaults and vary by editor; copy this pack and edit the keys if
+# yours differ. Only low-risk actions are allowed in an instant
+# pack: running, committing and publishing always stay manual.
+
+command palette => press ctrl+shift+p
+ကွန်မန်း စာရင်း => press ctrl+shift+p
+quick open file => press ctrl+p
+ဖိုင် အမြန်ဖွင့် => press ctrl+p
+find in files => press ctrl+shift+f
+ဖိုင်များထဲမှာ ရှာ => press ctrl+shift+f
+go to line => press ctrl+g
+စာကြောင်း နံပါတ်သို့ သွား => press ctrl+g
+toggle sidebar => press ctrl+b
+ဘေးဘား ဖွင့်ပိတ် => press ctrl+b
+toggle panel => press ctrl+j
+အောက်ဘား ဖွင့်ပိတ် => press ctrl+j
+comment line => press ctrl+/
+စာကြောင်း မှတ်ချက်ထည့် => press ctrl+/
+save file => press ctrl+s
+ဖိုင် သိမ်းပါ => press ctrl+s
+undo edit => press ctrl+z
+ပြင်ထားတာ နောက်ပြန် => press ctrl+z
+redo edit => press ctrl+shift+z
+နောက်ပြန်ထားတာ ပြန်လုပ် => press ctrl+shift+z
+copy line down => press shift+alt+down
+စာကြောင်း အောက်သို့ ကူး => press shift+alt+down
+move line up => press alt+up
+စာကြောင်း အပေါ်ရွှေ့ => press alt+up
+move line down => press alt+down
+စာကြောင်း အောက်ရွှေ့ => press alt+down
+rename symbol => press f2
+အမည် ပြောင်းပါ => press f2
+go to definition => press f12
+အဓိပ္ပာယ်ဖွင့်ဆိုရာ သွား => press f12
+find references => press shift+f12
+သုံးထားရာများ ရှာ => press shift+f12
+next problem => press f8
+နောက် ပြဿနာ => press f8
+previous problem => press shift+f8
+ရှေ့ ပြဿနာ => press shift+f8
+editor zoom in => press ctrl+=
+ကုဒ် ချဲ့ပါ => press ctrl+=
+editor zoom out => press ctrl+-
+ကုဒ် ချုံ့ပါ => press ctrl+-

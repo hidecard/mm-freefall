@@ -1,0 +1,41 @@
+# name: study-focus
+# version: 1.0.0
+# kind: instant
+# author: hidecard
+#
+# Study-session phrases, English and Burmese. Each line is
+# "phrase => action-line". App names are the common ones; edit
+# them to the apps you actually study with. Reminder phrases only
+# speak a short line — they do not start a timer or block apps.
+# Only low-risk actions are allowed in an instant pack.
+
+open flashcards => open Anki
+ကတ်များ ဖွင့် => open Anki
+open study notes => open Notes
+သင်ခန်းစာ မှတ်စု ဖွင့် => open Notes
+open calendar => open Calendar
+ပြက္ခဒိန် ဖွင့် => open Calendar
+open dictionary => open Dictionary
+အဘိဓာန် ဖွင့် => open Dictionary
+find in lesson => press ctrl+f
+သင်ခန်းစာမှာ ရှာ => press ctrl+f
+bookmark lesson => press ctrl+d
+သင်ခန်းစာ စာမှတ်ထား => press ctrl+d
+lesson zoom in => press ctrl+=
+သင်ခန်းစာ ချဲ့ပါ => press ctrl+=
+lesson zoom out => press ctrl+-
+သင်ခန်းစာ ချုံ့ပါ => press ctrl+-
+next page => press pagedown
+နောက် စာမျက်နှာ => press pagedown
+previous page => press pageup
+ရှေ့ စာမျက်နှာ => press pageup
+scroll lesson down => scroll down
+သင်ခန်းစာ အောက်ဆင်း => scroll down
+scroll lesson up => scroll up
+သင်ခန်းစာ အပေါ်တက် => scroll up
+focus reminder => say Focus on one lesson at a time.
+အာရုံစိုက် သတိပေး => say တစ်ချိန်မှာ သင်ခန်းစာ တစ်ခုပဲ အာရုံစိုက်ပါ။
+break reminder => say Time for a short break. Rest your eyes.
+အနားယူ သတိပေး => say ခဏ အနားယူချိန်ပါ။ မျက်စိ အနားပေးပါ။
+review reminder => say Review what you learned before moving on.
+ပြန်နွှေး သတိပေး => say နောက်တစ်ခု မသွားခင် သင်ထားတာ ပြန်နွှေးပါ။
