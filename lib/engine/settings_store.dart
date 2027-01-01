@@ -26,6 +26,7 @@ class PersistedSettings {
     this.autoStartBrain = false,
     this.routines = const [],
     this.autoMinimizeInBackground = false,
+    this.floatingCompanion = false,
   });
 
   final ProviderSettings provider;
@@ -104,6 +105,12 @@ class PersistedSettings {
   /// a confirmation dialog, which must stay reachable.
   final bool autoMinimizeInBackground;
 
+  /// "Floating companion" toggle (v1.2.0, Android). Default OFF.
+  /// The small parachute/status overlay is drawn only while this
+  /// is on AND Android's "draw over other apps" permission is
+  /// granted; losing the permission removes it at once.
+  final bool floatingCompanion;
+
   PersistedSettings copyWith({
     ProviderSettings? provider,
     bool? sendScreenToModel,
@@ -121,6 +128,7 @@ class PersistedSettings {
     bool? autoStartBrain,
     List<Routine>? routines,
     bool? autoMinimizeInBackground,
+    bool? floatingCompanion,
   }) => PersistedSettings(
     provider: provider ?? this.provider,
     sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
@@ -141,6 +149,7 @@ class PersistedSettings {
     routines: routines ?? this.routines,
     autoMinimizeInBackground:
         autoMinimizeInBackground ?? this.autoMinimizeInBackground,
+    floatingCompanion: floatingCompanion ?? this.floatingCompanion,
   );
 }
 
@@ -191,6 +200,7 @@ class SecureSettingsStore implements SettingsStore {
   static const _kAutoStartBrain = 'auto_start_brain';
   static const _kRoutines = 'routines';
   static const _kAutoMinimize = 'auto_minimize_in_background';
+  static const _kFloatingCompanion = 'floating_companion';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -215,6 +225,7 @@ class SecureSettingsStore implements SettingsStore {
     _kAutoStartBrain: settings.autoStartBrain.toString(),
     _kRoutines: Routines.encodeList(settings.routines),
     _kAutoMinimize: settings.autoMinimizeInBackground.toString(),
+    _kFloatingCompanion: settings.floatingCompanion.toString(),
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -251,6 +262,7 @@ class SecureSettingsStore implements SettingsStore {
       autoStartBrain: values[_kAutoStartBrain] == 'true',
       routines: Routines.decodeList(values[_kRoutines]),
       autoMinimizeInBackground: values[_kAutoMinimize] == 'true',
+      floatingCompanion: values[_kFloatingCompanion] == 'true',
     );
   }
 

@@ -297,6 +297,60 @@ class VoiceDiagnostics {
   }
 }
 
+/// One-tap voice diagnostics test outcome (v1.2.0): what was
+/// checked (locale, recognizer/dialog/mic from [VoiceDiagnostics]
+/// when the platform reports them) and what the single test
+/// listen heard. Pure formatting so EN/MM wording is unit-tested;
+/// the home screen owns the actual listen. A test never fills
+/// the ask box and never runs anything.
+class VoiceTestReport {
+  const VoiceTestReport({
+    required this.locale,
+    this.diagnostics,
+    this.transcript,
+    this.error,
+  });
+
+  final String locale;
+  final VoiceDiagnostics? diagnostics;
+
+  /// Final heard text; empty/null when nothing was heard.
+  final String? transcript;
+
+  /// Plain error line when the test could not listen/hear.
+  final String? error;
+
+  bool get heard => transcript != null && transcript!.trim().isNotEmpty;
+
+  /// Plain multi-line result for the diagnostics card.
+  String summary({required bool burmese}) {
+    final lines = <String>[
+      burmese ? 'အသံစမ်းတာ ($locale):' : 'Voice test ($locale):',
+      if (diagnostics != null)
+        burmese
+            ? 'Recognizer: ${diagnostics!.summaryLine}'
+            : 'Recognizer: ${diagnostics!.summaryLine}',
+      if (heard)
+        burmese
+            ? 'ကြားပါတယ်: "${transcript!.trim()}" — အသံ အလုပ်လုပ်ပါတယ်။ ဘာမှ မလုပ်ပါ။'
+            : 'Heard: "${transcript!.trim()}" — voice works. Nothing was run.'
+      else if (error != null && error!.trim().isNotEmpty)
+        error!.trim()
+      else
+        burmese
+            ? 'ဘာမှ မကြားပါ။ မိုက်ခရိုဖုန်း ခွင့်ပြုချက်ကို စစ်ပြီး ပြန် စမ်းပါ။'
+            : 'Heard nothing. Check the microphone permission and test again.',
+    ];
+    return lines.join('\n');
+  }
+
+  /// One line for the copyable diagnostics export (no transcript:
+  /// what the user said in a test stays out of bug reports).
+  String get exportLine =>
+      'voice test $locale: ${heard ? 'heard speech OK' : 'no speech heard'}'
+      '${diagnostics == null ? '' : '; ${diagnostics!.summaryLine}'}';
+}
+
 class VoiceInput {
   VoiceInput({
     MethodChannel? channel,

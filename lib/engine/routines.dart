@@ -5,8 +5,8 @@ import 'demo_planner.dart';
 import 'instant_commands.dart';
 import 'safety_gate.dart';
 
-/// Routines (v1.1.0): a named, saved list of command lines the user
-/// can run again with one tap.
+/// Routines (v1.1.0; daily reminder v1.2.0): a named, saved list
+/// of command lines the user can run again with one tap.
 ///
 /// Each line is an instant command (English or Burmese) or a Demo
 /// planner request — routines never call a provider and never send a
@@ -27,13 +27,19 @@ import 'safety_gate.dart';
 ///
 ///     # Mm Freefall routines v1
 ///     name: Morning / မနက်
+///     remind: 07:30
 ///     - open Chrome
 ///     - အောက်ဆင်း
 ///     ---
 ///     name: Reading
 ///     - scroll down
 class Routine {
-  const Routine({required this.name, required this.steps});
+  const Routine({
+    required this.name,
+    required this.steps,
+    this.reminderMinutes,
+    this.reminderLastShownDay,
+  });
 
   /// User-chosen name, English and/or Burmese.
   final String name;
@@ -41,15 +47,49 @@ class Routine {
   /// Command lines, in run order. One instant/Demo request per line.
   final List<String> steps;
 
-  Routine copyWith({String? name, List<String>? steps}) =>
-      Routine(name: name ?? this.name, steps: steps ?? this.steps);
+  /// Daily reminder time as minutes since local midnight
+  /// (v1.2.0), or null for no reminder. A reminder only ever
+  /// *asks*: on Android a notification (AlarmManager, inexact)
+  /// and/or an in-app due banner invite the user to tap Run.
+  /// Nothing runs by itself at the scheduled time.
+  final int? reminderMinutes;
 
-  Map<String, Object?> toJson() => {'name': name, 'steps': steps};
+  /// Local day (`yyyy-mm-dd`) the due banner was last dismissed
+  /// or run from, so it shows at most once a day. Null = never.
+  final String? reminderLastShownDay;
+
+  Routine copyWith({
+    String? name,
+    List<String>? steps,
+    int? reminderMinutes,
+    bool clearReminder = false,
+    String? reminderLastShownDay,
+    bool clearReminderLastShownDay = false,
+  }) => Routine(
+    name: name ?? this.name,
+    steps: steps ?? this.steps,
+    reminderMinutes: clearReminder
+        ? null
+        : reminderMinutes ?? this.reminderMinutes,
+    reminderLastShownDay: clearReminderLastShownDay
+        ? null
+        : reminderLastShownDay ?? this.reminderLastShownDay,
+  );
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'steps': steps,
+    if (reminderMinutes != null) 'reminderMinutes': reminderMinutes,
+    if (reminderLastShownDay != null)
+      'reminderLastShownDay': reminderLastShownDay,
+  };
 
   @override
   bool operator ==(Object other) =>
       other is Routine &&
       other.name == name &&
+      other.reminderMinutes == reminderMinutes &&
+      other.reminderLastShownDay == reminderLastShownDay &&
       other.steps.length == steps.length &&
       List.generate(
         steps.length,
@@ -57,7 +97,12 @@ class Routine {
       ).every((same) => same);
 
   @override
-  int get hashCode => Object.hash(name, Object.hashAll(steps));
+  int get hashCode => Object.hash(
+    name,
+    reminderMinutes,
+    reminderLastShownDay,
+    Object.hashAll(steps),
+  );
 
   @override
   String toString() => 'Routine("$name", ${steps.length} steps)';
@@ -100,6 +145,7 @@ class Routines {
     List<String> steps, {
     Iterable<String> existingNames = const [],
     String? replacingName,
+    int? reminderMinutes,
   }) {
     final errors = <String>[];
     final cleanName = name.trim();
@@ -118,6 +164,10 @@ class Routines {
         key != replacingKey &&
         existingNames.any((n) => InstantCommands.normalize(n) == key)) {
       errors.add('A routine named "$cleanName" already exists.');
+    }
+    if (reminderMinutes != null &&
+        (reminderMinutes < 0 || reminderMinutes > 1439)) {
+      errors.add('Reminder time must be a time of day (00:00-23:59).');
     }
     final clean = cleanSteps(steps);
     if (clean.isEmpty) {
@@ -201,6 +251,76 @@ class Routines {
     return plan.any((action) => gate.evaluate(action).needsConfirm);
   }
 
+  // ------------------------------------------------- daily reminder
+
+  /// `07:30` for a reminder time (minutes since local midnight).
+  static String formatReminderTime(int minutes) {
+    final m = minutes.clamp(0, 1439);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(m ~/ 60)}:${two(m % 60)}';
+  }
+
+  /// Parses `7:30` / `07:30` (24-hour) to minutes since midnight,
+  /// or null for anything else. No am/pm guessing.
+  static int? parseReminderTime(String text) {
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(text.trim());
+    if (match == null) return null;
+    final hour = int.parse(match.group(1)!);
+    final minute = int.parse(match.group(2)!);
+    if (hour > 23 || minute > 59) return null;
+    return hour * 60 + minute;
+  }
+
+  /// Local day key `yyyy-mm-dd` for [when].
+  static String dayKey(DateTime when) {
+    final local = when.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)}';
+  }
+
+  /// Whether [routine]'s reminder is due at [now]: today's time
+  /// has passed and the banner was not already dismissed/run
+  /// today. Due only means "ask" — never auto-run.
+  static bool isDue(Routine routine, DateTime now) {
+    final minutes = routine.reminderMinutes;
+    if (minutes == null) return false;
+    final local = now.toLocal();
+    if (local.hour * 60 + local.minute < minutes) return false;
+    return routine.reminderLastShownDay != dayKey(local);
+  }
+
+  static List<Routine> dueRoutines(List<Routine> routines, DateTime now) => [
+    for (final routine in routines)
+      if (isDue(routine, now)) routine,
+  ];
+
+  /// Next local instant [routine]'s reminder fires after [now]
+  /// (today if still ahead, else tomorrow), or null with no
+  /// reminder. Used for the in-app due timer and, mirrored
+  /// natively, the Android AlarmManager schedule.
+  static DateTime? nextReminderAt(Routine routine, DateTime now) {
+    final minutes = routine.reminderMinutes;
+    if (minutes == null) return null;
+    final local = now.toLocal();
+    var next = DateTime(
+      local.year,
+      local.month,
+      local.day,
+      minutes ~/ 60,
+      minutes % 60,
+    );
+    if (!next.isAfter(local)) {
+      next = DateTime(
+        local.year,
+        local.month,
+        local.day + 1,
+        minutes ~/ 60,
+        minutes % 60,
+      );
+    }
+    return next;
+  }
+
   // ------------------------------------------------------- persistence
 
   /// Secure-storage form: one JSON list. Re-validated on decode, so
@@ -228,14 +348,30 @@ class Routines {
         for (final step in rawSteps)
           if (step is String) step,
       ]);
+      final rawReminder = entry['reminderMinutes'];
+      final reminderMinutes = rawReminder is num ? rawReminder.toInt() : null;
+      final rawShown = entry['reminderLastShownDay'];
+      final lastShown =
+          rawShown is String &&
+              RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(rawShown)
+          ? rawShown
+          : null;
       if (validate(
         name,
         steps,
         existingNames: routines.map((r) => r.name),
+        reminderMinutes: reminderMinutes,
       ).isNotEmpty) {
         continue;
       }
-      routines.add(Routine(name: name.trim(), steps: steps));
+      routines.add(
+        Routine(
+          name: name.trim(),
+          steps: steps,
+          reminderMinutes: reminderMinutes,
+          reminderLastShownDay: reminderMinutes == null ? null : lastShown,
+        ),
+      );
       if (routines.length >= maxRoutines) break;
     }
     return routines;
@@ -248,9 +384,12 @@ class Routines {
     final buffer = StringBuffer(exportHeader);
     for (var i = 0; i < routines.length; i++) {
       if (i > 0) buffer.write('\n---');
-      buffer
-        ..write('\nname: ${routines[i].name}')
-        ..write('\n${routines[i].steps.map((s) => '- $s').join('\n')}');
+      buffer.write('\nname: ${routines[i].name}');
+      final reminder = routines[i].reminderMinutes;
+      if (reminder != null) {
+        buffer.write('\nremind: ${formatReminderTime(reminder)}');
+      }
+      buffer.write('\n${routines[i].steps.map((s) => '- $s').join('\n')}');
     }
     return buffer.toString();
   }
@@ -265,6 +404,7 @@ class Routines {
     String? name;
     var steps = <String>[];
     var nameLine = 0;
+    int? reminderMinutes;
 
     void finish() {
       final currentName = name;
@@ -279,10 +419,15 @@ class Routines {
           currentName,
           steps,
           existingNames: routines.map((r) => r.name),
+          reminderMinutes: reminderMinutes,
         );
         if (problems.isEmpty) {
           routines.add(
-            Routine(name: currentName.trim(), steps: cleanSteps(steps)),
+            Routine(
+              name: currentName.trim(),
+              steps: cleanSteps(steps),
+              reminderMinutes: reminderMinutes,
+            ),
           );
         } else {
           errors.addAll(problems.map((p) => 'Line $nameLine: $p'));
@@ -290,6 +435,7 @@ class Routines {
       }
       name = null;
       steps = <String>[];
+      reminderMinutes = null;
     }
 
     final lines = text.split('\n');
@@ -305,6 +451,26 @@ class Routines {
         finish();
         name = line.substring(line.indexOf(':') + 1).trim();
         nameLine = i + 1;
+        continue;
+      }
+      if (lower.startsWith('remind:') ||
+          lower.startsWith('reminder:') ||
+          lower.startsWith('schedule:')) {
+        final value = line.substring(line.indexOf(':') + 1).trim();
+        final parsed = parseReminderTime(value);
+        if (name == null) {
+          errors.add(
+            'Line ${i + 1}: reminder time without a "name: ..." '
+            'line before it.',
+          );
+        } else if (parsed == null) {
+          errors.add(
+            'Line ${i + 1}: reminder time "$value" is not a '
+            '24-hour time like 07:30.',
+          );
+        } else {
+          reminderMinutes = parsed;
+        }
         continue;
       }
       // A step line, with or without the "- " / "* " prefix.
