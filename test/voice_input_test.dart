@@ -179,8 +179,78 @@ void main() {
       );
       expect(
         VoiceInput.friendlyError('WHATEVER', burmese: false),
-        contains('Type instead'),
+        contains('type instead'),
       );
+    });
+
+    test('Android error 5 names causes in EN/MM, never just the code', () {
+      final en = VoiceInput.friendlyError(
+        'CLIENT_ERROR',
+        burmese: false,
+        locale: 'my-MM',
+        nativeMessage: 'Voice input stopped with an error (5).',
+      );
+      expect(en, contains('microphone permission'));
+      expect(en, contains('another app is using'));
+      expect(en, contains('no Burmese voice'));
+      expect(en, isNot('Voice input stopped with an error (5).'));
+      final mm = VoiceInput.friendlyError(
+        'CLIENT_ERROR',
+        burmese: true,
+        locale: 'my-MM',
+      );
+      expect(mm, contains('မိုက်ခရိုဖုန်း ခွင့်ပြုချက်'));
+      expect(mm, contains('မြန်မာအသံ'));
+      expect(
+        VoiceInput.friendlyError('RECOGNIZER_BUSY', burmese: false),
+        contains('busy'),
+      );
+      expect(
+        VoiceInput.friendlyError('AUDIO_ERROR', burmese: true),
+        contains('မိုက်ခရိုဖုန်း'),
+      );
+      expect(
+        VoiceInput.friendlyError(
+          'LANGUAGE_UNAVAILABLE',
+          burmese: false,
+          locale: 'my-MM',
+        ),
+        contains('No Burmese voice'),
+      );
+      expect(
+        VoiceInput.friendlyError(
+          'LANGUAGE_UNAVAILABLE',
+          burmese: true,
+          locale: 'my-MM',
+        ),
+        contains('my-MM'),
+      );
+    });
+
+    test('first-open language: Burmese locale starts Burmese', () {
+      expect(VoiceInput.initialBurmeseForLocale('my'), isTrue);
+      expect(VoiceInput.initialBurmeseForLocale('my-MM'), isTrue);
+      expect(VoiceInput.initialBurmeseForLocale('my_MM'), isTrue);
+      expect(VoiceInput.initialBurmeseForLocale('en'), isFalse);
+      expect(VoiceInput.initialBurmeseForLocale(null), isFalse);
+    });
+
+    test('native cancel discards via the cancel channel method', () async {
+      const channel = MethodChannel('mm_freefall/voice');
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final voice = VoiceInput(channel: channel, nativeSupported: true);
+      await voice.start('en-US');
+      await voice.cancel();
+      expect(calls.map((c) => c.method), ['start', 'cancel']);
     });
   });
   group('Windows voice via brain whisper (v0.7.0)', () {

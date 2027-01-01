@@ -366,6 +366,14 @@ class VoiceInput {
   static String localeFor({required bool burmese}) =>
       burmese ? 'my-MM' : 'en-US';
 
+  /// First-open UI language (v0.9.1): a Burmese device locale
+  /// (`my`, `my-MM`, `my_MM`) starts in Burmese; anything else
+  /// starts in English. The app-bar toggle still switches freely.
+  static bool initialBurmeseForLocale(String? languageCode) {
+    final code = languageCode?.trim().toLowerCase() ?? '';
+    return code == 'my' || code.startsWith('my-') || code.startsWith('my_');
+  }
+
   /// Brain `/v1/transcribe` language for a UI locale: 'my' or 'en'.
   static String languageForLocale(String locale) =>
       locale.toLowerCase().startsWith('my') ? 'my' : 'en';
@@ -612,7 +620,15 @@ class VoiceInput {
       _localEvents.add(const VoiceEvent(VoiceEventType.stopped));
       return;
     }
-    await stop();
+    if (!_nativeSupported) return;
+    try {
+      await _channel.invokeMethod<void>('cancel');
+    } on MissingPluginException {
+      // Native side has no cancel (older macOS runner): stop instead.
+      await stop();
+    } on PlatformException {
+      // Best-effort; the listening is abandoned either way.
+    }
   }
 
   Future<void> _discardLinuxRecording() async {
@@ -900,13 +916,64 @@ class VoiceInput {
   }
 
   /// Plain-language explanation of a voice error code, EN/MM.
+  /// [locale] is the recognition locale that was requested (e.g.
+  /// 'my-MM'), so a missing Burmese voice can be named as a cause.
+  /// Known codes always get the localized text here — a raw native
+  /// message (English, or just a number like Android error 5) is
+  /// never shown on its own.
   static String friendlyError(
     String? code, {
     required bool burmese,
     String? nativeMessage,
+    String? locale,
   }) {
     String pick(String en, String mm) => burmese ? mm : en;
+    final burmeseVoice = burmese || languageForLocale(locale ?? '') == 'my';
     return switch (code) {
+      // Android ERROR_CLIENT (5): the recognizer client failed —
+      // usually mic permission, a busy recognizer, or no voice
+      // pack for the requested language. It is retried once on
+      // Android before this is shown. Name the causes, not "5".
+      'CLIENT_ERROR' || 'RECOGNIZER_ERROR' => pick(
+        'Voice input could not start on this device (Android '
+            'recognizer error 5). Usual causes: microphone '
+            'permission is off for Mm Freefall, another app is '
+            'using the microphone or voice recognizer, or '
+            '${burmeseVoice ? 'no Burmese voice is installed for the speech service' : 'no voice is installed for that language'}. '
+            'Check Settings > Apps > Mm Freefall > Permissions > '
+            'Microphone, close other voice apps, then hold Talk '
+            'again — or type instead. Nothing was recorded.',
+        'ဒီစက်မှာ အသံထည့်တာ စလို့ မရပါ (Android recognizer '
+            'error 5)။ အဖြစ်များတဲ့ အကြောင်းရင်းတွေ: Mm Freefall '
+            'အတွက် မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပိတ်ထားတာ၊ တခြား '
+            'app က မိုက်ခရိုဖုန်း သို့မဟုတ် အသံမှတ်သားမှုကို '
+            'သုံးနေတာ၊ သို့မဟုတ် မြန်မာအသံ (Burmese voice) '
+            'မထည့်ထားတာ ဖြစ်နိုင်ပါတယ်။ Settings > Apps > Mm '
+            'Freefall > Permissions > Microphone စစ်ပါ၊ တခြား '
+            'အသံ app တွေ ပိတ်ပြီး Talk ကို ပြန်ဖိပါ — သို့မဟုတ် '
+            'ရိုက်ပါ။ အသံကို မှတ်တမ်းမတင်ပါ။',
+      ),
+      'BUSY' || 'RECOGNIZER_BUSY' || 'TOO_MANY_REQUESTS' => pick(
+        'The voice recognizer is busy — another app or an earlier '
+            'listening is still using the microphone. Wait a '
+            'moment, close other voice apps, then hold Talk '
+            'again. Or type instead. Nothing was recorded.',
+        'အသံမှတ်သားမှု အလုပ်ရှုပ်နေပါတယ် — တခြား app သို့မဟုတ် '
+            'အရင် နားထောင်မှုက မိုက်ခရိုဖုန်းကို သုံးနေဆဲပါ။ '
+            'ခဏ စောင့်ပါ၊ တခြား အသံ app တွေ ပိတ်ပြီး Talk ကို '
+            'ပြန်ဖိပါ။ သို့မဟုတ် ရိုက်ပါ။ အသံကို မှတ်တမ်းမတင်ပါ။',
+      ),
+      'AUDIO_ERROR' => pick(
+        'The microphone could not be read — it may be busy in '
+            'another app, muted, or microphone permission is off '
+            'for Mm Freefall. Check the permission, close other '
+            'voice apps, then hold Talk again. Or type instead.',
+        'မိုက်ခရိုဖုန်းကို ဖတ်လို့ မရပါ — တခြား app မှာ '
+            'သုံးနေတာ၊ mute ဖြစ်နေတာ၊ သို့မဟုတ် Mm Freefall '
+            'အတွက် မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပိတ်ထားတာ '
+            'ဖြစ်နိုင်ပါတယ်။ ခွင့်ပြုချက် စစ်ပါ၊ တခြား အသံ app '
+            'တွေ ပိတ်ပြီး Talk ကို ပြန်ဖိပါ။ သို့မဟုတ် ရိုက်ပါ။',
+      ),
       'PERMISSION_DENIED' || 'MIC_UNAVAILABLE' || 'NO_MIC' => pick(
         nativeMessage ??
             'Microphone permission was denied, or no microphone was '
@@ -972,14 +1039,34 @@ class VoiceInput {
         'အသံဝန်ဆောင်မှုဆီ မရောက်ပါ။ အင်တာနက် စစ်ပါ၊ သို့မဟုတ် ရိုက်ပါ။',
       ),
       'LANGUAGE_UNAVAILABLE' => pick(
-        'That language is not available for voice input on this device. '
-            'Try the other UI language, or type instead.',
-        'ဒီစက်မှာ အဲဒီဘာသာစကား အသံထည့်လို့ မရပါ။ '
-            'တခြား UI ဘာသာ စမ်းပါ၊ သို့မဟုတ် ရိုက်ပါ။',
+        burmeseVoice
+            ? 'No Burmese voice is available for voice input on '
+                  'this device — the speech service has no my-MM '
+                  'voice pack installed. Install/download the '
+                  'Burmese voice in your speech service settings, '
+                  'switch the UI to English to speak English, or '
+                  'type instead.'
+            : 'That language is not available for voice input on '
+                  'this device — no voice pack for it is '
+                  'installed. Try the other UI language, or type '
+                  'instead.',
+        'ဒီစက်မှာ မြန်မာအသံ မရပါ — အသံဝန်ဆောင်မှုမှာ my-MM '
+        'Burmese voice pack မထည့်ထားပါ။ အသံဝန်ဆောင်မှု '
+        'ဆက်တင်မှာ မြန်မာအသံ download လုပ်ပါ၊ အင်္ဂလိပ်လို '
+        'ပြောဖို့ UI ကို English ပြောင်းပါ၊ သို့မဟုတ် '
+        'ရိုက်ပါ။',
       ),
       _ => pick(
-        nativeMessage ?? 'Voice input stopped with an error. Type instead.',
-        'အသံထည့်တာ အမှားနဲ့ ရပ်သွားပါတယ်။ ရိုက်ပြီး ပြောပါ။',
+        nativeMessage ??
+            'Voice input stopped with an error. Usual causes: '
+                'microphone permission, a busy recognizer, or no '
+                'voice for that language on this device. Hold '
+                'Talk to try again, or type instead.',
+        'အသံထည့်တာ အမှားနဲ့ ရပ်သွားပါတယ်။ အဖြစ်များတဲ့ '
+        'အကြောင်းရင်းတွေ: မိုက်ခရိုဖုန်း ခွင့်ပြုချက်၊ '
+        'recognizer အလုပ်ရှုပ်နေတာ၊ သို့မဟုတ် ဒီစက်မှာ '
+        'အဲဒီဘာသာ အသံ မရှိတာ ဖြစ်နိုင်ပါတယ်။ Talk ကို '
+        'ပြန်ဖိပြီး စမ်းပါ၊ သို့မဟုတ် ရိုက်ပါ။',
       ),
     };
   }

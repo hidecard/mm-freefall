@@ -5,7 +5,7 @@ checkbox-level plan is [PLAN.md](PLAN.md); this page is the short
 version for users and contributors. No dates are promised — a phase
 ships when it is built, tested, and its limits are written down.
 
-Current version: **v0.9.0**. Builds are unsigned; real-machine
+Current version: **v0.9.1**. Builds are unsigned; real-machine
 verification of the desktop executors is still in progress.
 
 ## Principles (they do not change between phases)
@@ -34,6 +34,7 @@ verification of the desktop executors is still in progress.
 | v0.7.0 | Update check + voice hardening | Check-only update check (semver, asset named, downloads nothing), WAV validation before whisper with sample-rate reporting, doctor whisper status |
 | v0.8.0 | History, packs, Zepa bridge | Opt-in redacted history ring (memory only, last 20), three new seed packs (6 packs / 163 entries), escalate-only brain-Zepa bridge (opt-in env, built-in gate first, 2s timeout, scrubbed env, doctor status) |
 | v0.9.0 | Zepa primary + smaller Android | Pinned zepa 2.14.0 bundled beside the brain in Windows/Linux packages and auto-detected (source bundled/env/off in doctor/health/app card; `MM_FREEFALL_ZEPA=off` disables; macOS honestly no bundled zepa), Android split-per-ABI APKs replace the universal APK, phone 390px mode picker fix |
+| v0.9.1 | Demo live + Android voice fix | Demo preselected on first open (prominent See it work, no-API-key note EN/MM) and Demo live sessions fully offline (instant commands + scripted planner, typed/voice turns, screen preview-only, voice failure falls back to typing); Android SpeechRecognizer destroy/recreate per session, permission + availability checks before start, ERROR_CLIENT (5) retried once, plain EN/MM cause messages; Burmese device locale starts in Burmese |
 
 ## Next
 

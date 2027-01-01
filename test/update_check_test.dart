@@ -133,7 +133,7 @@ void main() {
       ).firstMatch(pubspec);
       expect(match, isNotNull);
       expect(match!.group(1), UpdateChecker.currentAppVersion);
-      expect(UpdateChecker.currentAppVersion, '0.9.0');
+      expect(UpdateChecker.currentAppVersion, '0.9.1');
     });
   });
 
@@ -188,7 +188,7 @@ void main() {
         ),
       );
       expect(find.text('Check for updates on start'), findsOneWidget);
-      expect(find.textContaining('This version: 0.9.0'), findsOneWidget);
+      expect(find.textContaining('This version: 0.9.1'), findsOneWidget);
       await tester.tap(find.text('Check for updates'));
       await tester.pumpAndSettle();
       expect(find.text('Update available: 0.10.0'), findsOneWidget);
@@ -208,7 +208,7 @@ void main() {
       await pumpSettings(
         tester,
         checker: UpdateChecker(
-          fetch: (_) async => (200, '{"tag_name":"v0.9.0"}'),
+          fetch: (_) async => (200, '{"tag_name":"v0.9.1"}'),
         ),
       );
       await tester.tap(find.text('Check for updates'));

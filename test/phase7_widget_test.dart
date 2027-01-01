@@ -84,7 +84,7 @@ void main() {
       expect(askField.controller!.text, 'scroll down');
       expect(find.textContaining('Check the text, then tap Run'), findsWidgets);
       // Filled only: no plan/step log entry was produced by itself.
-      expect(find.textContaining('Demo plan'), findsNothing);
+      expect(find.textContaining('Demo plan (offline'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

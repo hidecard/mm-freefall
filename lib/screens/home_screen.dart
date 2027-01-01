@@ -123,6 +123,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _storageNote;
 
   AgentMode _mode = AgentMode.dryRun;
+  // First-open default follows the device locale (v0.9.1): a
+  // Burmese phone starts in Burmese; the toggle still switches.
   bool _burmese = false;
   ProviderSettings _settings = const ProviderSettings();
   final List<StepLogEntry> _log = [];
@@ -148,6 +150,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _liveStatus;
   Completer<String?>? _liveVoiceCompleter;
   Completer<String?>? _liveTypedCompleter;
+  // A voice error mid-live-turn switches that turn to typed input
+  // instead of ending (or hanging) the session (v0.9.1).
+  bool _liveVoiceErrorFallback = false;
+  // "See it work" always plans with the offline Demo planner, even
+  // when a real provider is saved (v0.9.1).
+  bool _seeItWorkDemo = false;
   DateTime? _frameCapturedAt;
   bool _showOnboarding = true;
 
@@ -193,6 +201,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _burmese = VoiceInput.initialBurmeseForLocale(
+      WidgetsBinding.instance.platformDispatcher.locale.languageCode,
+    );
     _caps = widget.capabilities ?? PlatformCapabilities.current();
     _mode = _caps.coerceMode(_mode);
     _voice = widget.voice ?? VoiceInput(capabilities: _caps);
@@ -626,7 +637,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           event.code,
           burmese: _burmese,
           nativeMessage: event.message,
+          locale: VoiceInput.localeFor(burmese: _burmese),
         );
+        // In a live session a voice error must not hang or kill
+        // the session: this turn falls back to typed input.
+        final completer = _liveVoiceCompleter;
+        if (_live.active && completer != null && !completer.isCompleted) {
+          _liveVoiceErrorFallback = true;
+          completer.complete(null);
+        }
       }
     });
   }
@@ -641,6 +660,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         result.code,
         burmese: _burmese,
         nativeMessage: result.message,
+        locale: VoiceInput.localeFor(burmese: _burmese),
       );
       setState(() => _voiceStatus = message);
       ScaffoldMessenger.of(
@@ -695,6 +715,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_tts.stop());
     _escTracker.reset();
     _stopContinuous(logCounts: true);
+    _liveVoiceErrorFallback = false;
     _live.stop();
     final voiceCompleter = _liveVoiceCompleter;
     if (voiceCompleter != null && !voiceCompleter.isCompleted) {
@@ -720,9 +741,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_paused || (!_running && !_live.active)) return;
     // Interrupting live listening: the turn is abandoned and the
     // session listens again after Resume.
+    _liveVoiceErrorFallback = false;
     final completer = _liveVoiceCompleter;
     if (completer != null && !completer.isCompleted) {
       completer.complete(null);
+    }
+    final typedCompleter = _liveTypedCompleter;
+    if (typedCompleter != null && !typedCompleter.isCompleted) {
+      typedCompleter.complete(null);
     }
     if (_listening) _stopVoice();
     setState(() {
@@ -958,18 +984,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _runDemo() async {
+    if (_live.active || _running) return;
     setState(() {
       _mode = AgentMode.dryRun;
       _askController.text = 'open Chrome and search for weather in Yangon';
     });
-    await _run();
+    _seeItWorkDemo = true;
+    try {
+      await _run();
+    } finally {
+      _seeItWorkDemo = false;
+    }
   }
 
   Future<void> _run() async {
     // In a typed live turn, Run / Enter sends the turn instead.
     final typedCompleter = _liveTypedCompleter;
     if (_live.active && typedCompleter != null && !typedCompleter.isCompleted) {
-      typedCompleter.complete(_askController.text.trim());
+      final turn = _askController.text.trim();
+      if (turn.isEmpty) {
+        _askFocus.requestFocus();
+        return;
+      }
+      typedCompleter.complete(turn);
       return;
     }
     final request = _askController.text.trim();
@@ -1031,6 +1068,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _paused = false;
     });
     final runModeLabel = _mode.label;
+    final isDemoPlan = _settings.kind == ProviderKind.demo || _seeItWorkDemo;
+    final planSettings = _seeItWorkDemo ? const ProviderSettings() : _settings;
     final bench = BenchRecorder(clock: _clock)
       ..startRun(request: request, modeLabel: runModeLabel);
     _lastRequest = request;
@@ -1110,11 +1149,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
         plan = instant;
       } else {
-        var frameToSend = liveTurn
+        var frameToSend = isDemoPlan
+            ? null // Demo is offline: a screen is never sent.
+            : liveTurn
             ? liveFrame
-            : (_screen.willSend && _settings.kind != ProviderKind.demo
-                  ? _screen.frame
-                  : null);
+            : (_screen.willSend ? _screen.frame : null);
         // Private mode / excluded app: no planner screen, plainly
         // logged, frame dropped so it cannot ride a later turn.
         if (_privateMode) {
@@ -1149,7 +1188,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           }
         } else if (!liveTurn && _screen.hasFrame && frameToSend == null) {
           logScreenBlocked(
-            _settings.kind == ProviderKind.demo
+            isDemoPlan
                 ? 'Demo plan — the attached screen was not sent anywhere.'
                 : 'Screen attached but not sent: "Send screen to model" '
                       'is off in Provider settings.',
@@ -1177,7 +1216,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           );
           final textOnlyPlan = await (widget.plannerOverride ?? _planner.plan)(
             request,
-            _settings,
+            planSettings,
             notes: _notes,
             onNote: plannerNote,
           );
@@ -1203,7 +1242,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           } else {
             plan = await (widget.plannerOverride ?? _planner.plan)(
               request,
-              _settings,
+              planSettings,
               screen: frameToSend,
               notes: _notes,
               onNote: plannerNote,
@@ -1228,7 +1267,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else {
           plan = await (widget.plannerOverride ?? _planner.plan)(
             request,
-            _settings,
+            planSettings,
             screen: frameToSend,
             notes: _notes,
             onNote: plannerNote,
@@ -1494,37 +1533,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _startLive() async {
     if (_live.active || _running) return;
     final s = _s;
-    if (!LiveSession.canStart(_settings.kind)) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(s.liveDemoCannot)));
-      return;
-    }
-    final destination =
-        '${_settings.kind.label} at ${_settings.baseUrl} '
-        '(model ${_settings.model})';
+    // Demo live (v0.9.1): fully offline, no API key, no refusal.
+    final isDemo = LiveSession.isOfflineDemo(_settings.kind);
+    final destination = isDemo
+        ? s.pick('Demo (offline, on this device)', 'Demo (offline, ဒီစက်ထဲမှာ)')
+        : '${_settings.kind.label} at ${_settings.baseUrl} '
+              '(model ${_settings.model})';
     final voiceLine = _voice.viaBrainWhisper
         ? s.pick(
             'The microphone records again after each turn; each '
                 'recording is transcribed by a local whisper server '
-                'through the Go brain on this machine. No partials.',
+                'through the Go brain on this machine. No partials. '
+                'You can also type a turn and tap Send turn.',
             'အလှည့်တိုင်းပြီးရင် မိုက်ခရိုဖုန်းက ပြန် မှတ်တမ်းတင်ပါမယ်။ '
                 'အသံကို ဒီစက်ထဲက whisper server က Go brain ကနေ '
-                'စာသားပြောင်းပါမယ်။ ကြားစာ မပြပါ။',
+                'စာသားပြောင်းပါမယ်။ ကြားစာ မပြပါ။ '
+                'ရိုက်ပြီးလည်း Send turn နှိပ်နိုင်ပါတယ်။',
           )
         : _voice.nativeSupported
         ? s.pick(
             'The microphone listens again after each turn; the system '
-                'speech service may process the audio.',
+                'speech service may process the audio. You can also '
+                'type a turn and tap Send turn — if voice fails, '
+                'the session stays open for typing.',
             'အလှည့်တိုင်းပြီးရင် မိုက်ခရိုဖုန်းက ပြန်နားထောင်ပါမယ်။ '
-                'စနစ် အသံဝန်ဆောင်မှုက အသံကို စီမံနိုင်ပါတယ်။',
+                'စနစ် အသံဝန်ဆောင်မှုက အသံကို စီမံနိုင်ပါတယ်။ '
+                'ရိုက်ပြီးလည်း Send turn နှိပ်နိုင်ပါတယ် — အသံ '
+                'မရရင် session က ရိုက်ဖို့ ပွင့်နေပါမယ်။',
           )
         : s.pick(
             'Voice is not available on this platform, so live turns '
                 'are typed.',
             'ဒီစက်မှာ အသံ မရလို့ live အလှည့်တွေကို ရိုက်ရပါမယ်။',
           );
-    final excludedLine = _excludedApps.isEmpty
+    final excludedLine = isDemo || _excludedApps.isEmpty
         ? ''
         : s.pick(
             '\n\nNever-attach list: ${_excludedApps.join(', ')}. '
@@ -1534,7 +1576,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 'ဒီ app တစ်ခု ပါတဲ့ အလှည့် သို့မဟုတ် တစ်ခုကို '
                 'ဖွင့်တဲ့ အစီအစဉ်မှာ မျက်နှာပြင်ပုံ မပါပါ။',
           );
-    final screenLine = _privateMode
+    final screenLine = isDemo
+        ? s.liveDemoOffline
+        : _privateMode
         ? s.pick(
             'Private mode is ON: no screen frames are captured, '
                 'continuously or per turn, and none are sent in '
@@ -1622,7 +1666,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
     if (ok != true || !mounted) return;
-    if (_screen.sendEnabled && !_screen.consentGiven) {
+    if (!isDemo && _screen.sendEnabled && !_screen.consentGiven) {
       setState(() => _screen.consentGiven = true);
       await _persistSettings();
       if (!mounted) return;
@@ -1635,10 +1679,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _addLog(
       const AgentAction(kind: ActionKind.note, label: 'Live session'),
       StepStatus.planned,
-      'Live session started (${_mode.label}). Turn-based, not '
-      'realtime streaming.',
+      isDemo
+          ? 'Demo live session started (${_mode.label}, offline). '
+                'Turn-based, not realtime streaming. Instant '
+                'commands and the scripted Demo planner only; '
+                'nothing leaves this device and no screen is sent.'
+          : 'Live session started (${_mode.label}). Turn-based, not '
+                'realtime streaming.',
     );
-    if (_continuousEnabled &&
+    if (!isDemo &&
+        _continuousEnabled &&
         _screen.sendEnabled &&
         !_privateMode &&
         _caps.screenAttachAttemptable) {
@@ -1675,7 +1725,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _addLog(
         const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
         StepStatus.planned,
-        _privateMode
+        isDemo
+            ? 'Demo live is offline, so continuous screen capture '
+                  'does not run and no screen frame is sent.'
+            : _privateMode
             ? 'Continuous screen is on in settings but private '
                   'mode is ON, so nothing is captured in this '
                   'session.'
@@ -1699,26 +1752,69 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       String? request;
       if (_voice.supported) {
+        // Typed and voice turns race (v0.9.1): speak, or type and
+        // tap Send turn. A voice failure falls back to a typed
+        // turn — the session (Demo included) stays open.
         setState(() {
           _live.phase = LivePhase.listening;
-          _liveStatus = s.liveListening;
+          _liveStatus =
+              '${s.liveListening} '
+              '${s.pick('Or type your turn and tap Send turn.', 'သို့မဟုတ် ရိုက်ပြီး Send turn နှိပ်ပါ။')}';
         });
-        final completer = Completer<String?>();
-        _liveVoiceCompleter = completer;
+        final voiceCompleter = Completer<String?>();
+        final typedCompleter = Completer<String?>();
+        _liveVoiceCompleter = voiceCompleter;
+        _liveTypedCompleter = typedCompleter;
+        _liveVoiceErrorFallback = false;
         await _startVoice();
         if (!_listening && _live.active && !_paused) {
-          // Voice could not start (permission/unavailable): end the
-          // session plainly instead of looping on the error.
+          // Voice could not start (permission/unavailable/busy):
+          // plain log + typed turn, never a dead session.
           _addLog(
             const AgentAction(kind: ActionKind.note, label: 'Live session'),
             StepStatus.failed,
-            'Live session ended: voice could not start. '
-            '${_voiceStatus ?? ''}',
+            'Voice could not start, so this live turn is typed. '
+            'The session stays open. ${_voiceStatus ?? ''}',
           );
-          break;
+          setState(() {
+            _live.phase = LivePhase.waitingTyped;
+            _liveStatus = '${_voiceStatus ?? ''} ${s.liveTypeTurn}';
+          });
+          _askFocus.requestFocus();
+          request = await typedCompleter.future;
+        } else {
+          request = await Future.any([
+            voiceCompleter.future,
+            typedCompleter.future,
+          ]);
+          if (request == null &&
+              _liveVoiceErrorFallback &&
+              _live.active &&
+              !_paused) {
+            // Voice error mid-turn (e.g. Android error 5 after the
+            // one native retry): type this turn instead.
+            _addLog(
+              const AgentAction(kind: ActionKind.note, label: 'Live session'),
+              StepStatus.failed,
+              'Voice stopped with an error, so this live turn is '
+              'typed. The session stays open. ${_voiceStatus ?? ''}',
+            );
+            setState(() {
+              _live.phase = LivePhase.waitingTyped;
+              _liveStatus = '${_voiceStatus ?? ''} ${s.liveTypeTurn}';
+            });
+            _askFocus.requestFocus();
+            request = await typedCompleter.future;
+          }
         }
-        request = await completer.future;
         _liveVoiceCompleter = null;
+        _liveTypedCompleter = null;
+        _liveVoiceErrorFallback = false;
+        if (_listening) {
+          // Typed turn won (or pause/stop): discard the listening
+          // so no stale final lands in the next turn.
+          await _cancelVoice();
+        }
       } else {
         setState(() {
           _live.phase = LivePhase.waitingTyped;
@@ -1765,7 +1861,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         failed ? StepStatus.failed : StepStatus.planned,
         detail,
       );
-      if (_privateMode) {
+      if (LiveSession.isOfflineDemo(_settings.kind)) {
+        // Demo live is offline: never capture a frame for a turn,
+        // and a manually attached screen stays preview-only.
+        _continuous.discardPending();
+        if (_screen.hasFrame || _screen.sendEnabled) {
+          logTurnScreen(
+            'Demo live (offline) — the attached screen was not '
+            'sent anywhere; it stays as a preview only.',
+          );
+        }
+      } else if (_privateMode) {
         // Private mode: continuous capture is paused and any
         // pending frame is dropped; the turn is text-only.
         _continuous.discardPending();
@@ -2369,7 +2475,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SizedBox(height: 8),
           Text(
             '${_screen.frame!.sizeLabel} · '
-            '${_screen.willSend && _settings.kind != ProviderKind.demo ? s.screenAttachedWillSend : s.screenAttachedNotSent}',
+            '${_settings.kind == ProviderKind.demo
+                ? s.screenAttachedDemoNotSent
+                : _screen.willSend
+                ? s.screenAttachedWillSend
+                : s.screenAttachedNotSent}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -2550,8 +2660,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ] else
                   Text(
                     s.pick(
-                      'Offline demo plans. Instant commands always work with no model and no key.',
-                      'Offline demo အစီအစဉ်များ။ အမြန်အမိန့်တွေက model/key မလိုဘဲ အမြဲ အလုပ်လုပ်ပါတယ်။',
+                      'Demo (offline) is selected: demo plans and live sessions work with no model, no API key and no internet. Instant commands always work too.',
+                      'Demo (offline) ရွေးထားပါတယ်: demo အစီအစဉ်နဲ့ live session တွေက model/API key/အင်တာနက် မလိုဘဲ အလုပ်လုပ်ပါတယ်။ အမြန်အမိန့်တွေလည်း အမြဲ ရပါတယ်။',
                     ),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -2756,6 +2866,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ],
             ),
             const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.cloud_off_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _settings.kind == ProviderKind.demo
+                        ? s.demoPreselectedNoApi
+                        : s.pick(
+                            'Demo (offline) needs no API key and no '
+                                'internet — the button below runs it '
+                                'without touching your saved provider.',
+                            'Demo (offline) က API key မလို၊ အင်တာနက် '
+                                'မလိုပါ — အောက်က ခလုတ်က သိမ်းထားတဲ့ '
+                                'provider ကို မထိဘဲ လုပ်ပြပါမယ်။',
+                          ),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: (_running || _live.active) ? null : _runDemo,
+              icon: const Icon(Icons.play_circle_outline, size: 24),
+              label: Text(s.seeItWork, style: const TextStyle(fontSize: 16)),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(56),
+              ),
+            ),
+            const SizedBox(height: 12),
             Text(
               s.pick(
                 'Say or type what you want done. Mm Freefall plans the '
@@ -2795,7 +2937,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'Drive/Background (Settings > Accessibility), and the '
                     'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
                     'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'New in v0.9.1: Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -2831,16 +2973,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
                     'Drive/Background အတွက် accessibility service '
                     '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nအသစ်: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo မရပါ)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _running ? null : _runDemo,
-              icon: const Icon(Icons.play_circle_outline),
-              label: Text(s.seeItWork),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
+                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv0.9.1 အသစ်: Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
               ),
             ),
           ],
@@ -2887,7 +3020,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const SizedBox(height: 8),
               Text(
                 '${_screen.frame!.sizeLabel} · '
-                '${_screen.willSend && _settings.kind != ProviderKind.demo ? s.screenAttachedWillSend : s.screenAttachedNotSent}',
+                '${_settings.kind == ProviderKind.demo
+                    ? s.screenAttachedDemoNotSent
+                    : _screen.willSend
+                    ? s.screenAttachedWillSend
+                    : s.screenAttachedNotSent}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
@@ -2960,6 +3097,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               s.liveHonestLabel,
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            if (_settings.kind == ProviderKind.demo) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.cloud_off_outlined, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.liveDemoOffline,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (_continuousEnabled || _continuousForSession) ...[
               const SizedBox(height: 8),
               Row(
@@ -3029,7 +3182,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               )
             else ...[
-              if (_live.phase == LivePhase.waitingTyped) ...[
+              if (_live.phase == LivePhase.waitingTyped ||
+                  _live.phase == LivePhase.listening) ...[
                 FilledButton.icon(
                   onPressed: _run,
                   icon: const Icon(Icons.send_outlined),

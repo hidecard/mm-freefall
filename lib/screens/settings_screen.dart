@@ -653,8 +653,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       title: Text(kind.label),
                       subtitle: Text(switch (kind) {
                         ProviderKind.demo => s.pick(
-                          'Offline rules. No key, nothing leaves the device. Plans are labelled Demo. Screen is never captured or sent.',
-                          'Offline စည်းမျဉ်းများ။ key မလို၊ စက်က ဘာမှ မထွက်ပါ။ မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။',
+                          'Offline rules. No key, nothing leaves the device. Plans and live sessions are labelled Demo (offline) and work with typed or voice turns. Screen is never captured or sent.',
+                          'Offline စည်းမျဉ်းများ။ key မလို၊ စက်က ဘာမှ မထွက်ပါ။ အစီအစဉ်နဲ့ live session ကို Demo (offline) လို့ ပြပြီး ရိုက်/ပြော အလှည့်နဲ့ အလုပ်လုပ်ပါတယ်။ မျက်နှာပြင်ကို မဖမ်းပါ၊ မပို့ပါ။',
                         ),
                         ProviderKind.openAiCompatible => s.pick(
                           'Any service with a /chat/completions endpoint. Your request text is sent to it, and the screen image too only if you attach it and the toggle below is on.',

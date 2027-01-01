@@ -225,12 +225,14 @@ void main() {
     expect(attachButton.onPressed, isNull);
 
     await tester.scrollUntilVisible(
-      find.byType(TextField).first,
+      find.byType(TextField),
       -300,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.enterText(find.byType(TextField).first, 'scroll down');
-    await tester.tap(find.text('Run'));
+    // Submit from the keyboard: the Run button can sit under the
+    // app bar after scrolling back up in this tall layout.
+    await tester.testTextInput.receiveAction(TextInputAction.send);
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 350));
     }

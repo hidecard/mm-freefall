@@ -79,7 +79,22 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.9.0
+## Features in v0.9.1
+
+- **Demo live + Android voice fix (v0.9.1)** — Demo is preselected
+  on first open with a prominent **See it work** button and a plain
+  "no API key needed" note (EN/MM). Demo now runs a **live session
+  fully offline**: instant commands first, then the scripted Demo
+  planner, typed or voice turns, clearly labelled Demo (offline);
+  an attached screen is preview-only and never sent. If voice
+  fails mid-session the turn falls back to typing instead of
+  ending the session. Android voice: the SpeechRecognizer is
+  destroyed/recreated per session with a settle delay, microphone
+  permission and recognizer availability are checked before start,
+  ERROR_CLIENT (5) is retried once, and failures name the cause
+  (microphone permission / recognizer busy / no Burmese voice) in
+  EN/MM instead of showing just a code. A Burmese device locale
+  starts the UI in Burmese.
 
 - **Zepa primary by default + smaller Android (v0.9)** — Windows
   and Linux desktop packages bundle pinned **zepa 2.14.0**
@@ -136,8 +151,9 @@ Run anyway; macOS — right-click → Open.
   secure storage, clear-key button, memory fallback with a note.
 - **Screenshot command** — `screenshot` / `screenshot ရိုက်ပါ` always
   asks for confirmation first (safety gate, all surfaces).
-- **Live mode (v0.3)** — opt-in turn-based voice + screen session,
-  consent first, frame change-gate, Esc-twice stop, touch pause.
+- **Live mode (v0.3, Demo live v0.9.1)** — opt-in turn-based voice +
+  screen session, consent first, frame change-gate, Esc-twice stop,
+  touch pause. Demo live is fully offline (no API key).
 - **Decision wiring (v0.3)** — heuristic for-me/done/risky/stale
   before each acting step; optional structured model decision;
   the safety gate always wins.
@@ -156,7 +172,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v0.9.0)
+## Honest limits (v0.9.1)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows has no native

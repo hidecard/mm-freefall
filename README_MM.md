@@ -72,7 +72,20 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v0.9.0 မှာ ပါတာ
+## v0.9.1 မှာ ပါတာ
+
+- **Demo live + Android အသံ ပြင်ဆင်မှု (v0.9.1)** — ပထမဆုံး ဖွင့်ချိန်မှာ
+  Demo ကို ရွေးထားပြီး **အလုပ်လုပ်ပုံ ကြည့်ပါ** ခလုတ်နဲ့ "API key မလို"
+  မှတ်ချက် (EN/MM) ပြပါတယ်။ Demo က **live session ကို offline အပြည့်အဝ**
+  လုပ်ပါတယ်: အမြန်အမိန့်တွေ အရင်၊ ပြီးရင် Demo planner၊ ရိုက်/ပြော အလှည့်၊
+  Demo (offline) လို့ ရှင်းရှင်း ပြပါတယ်။ တွဲထားတဲ့ မျက်နှာပြင်က
+  အကြိုမြင်ဖို့ပဲ၊ မပို့ပါ။ အသံ မရရင် session မရပ်ဘဲ ရိုက်တဲ့ အလှည့်
+  ဖြစ်သွားပါတယ်။ Android အသံ: SpeechRecognizer ကို session တိုင်း
+  destroy/recreate လုပ်တယ်၊ မိုက်ခရိုဖုန်း ခွင့်ပြုချက်နဲ့ recognizer
+  ရှိမရှိ အရင် စစ်တယ်၊ ERROR_CLIENT (5) ကို တစ်ခါ ပြန်စမ်းတယ်၊
+  အမှားဖြစ်ရင် code ပဲ မပြဘဲ အကြောင်းရင်း (မိုက်ခရိုဖုန်း ခွင့်ပြုချက် /
+  recognizer အလုပ်ရှုပ် / မြန်မာအသံ မရှိ) ကို EN/MM ပြောပါတယ်။
+  မြန်မာ device locale ဆို UI က မြန်မာလို စပါတယ်။
 
 - **Zepa ပုံမှန် ဖွင့်ထားပြီး + Android ပိုသေး (v0.9)** — Windows/Linux
   desktop package တွေမှာ zepa 2.14.0 (SHA-256 စစ်ပြီး) နဲ့
@@ -101,7 +114,7 @@ macOS: right-click → Open။
 - **Screen attach (v0.2)** — consent + preview နဲ့ တစ်ပုံဖမ်းပြီး
   toggle ON မှ model ဆီ ပို့တယ် (default OFF)
 - **Secure key storage (v0.2)** — API key က OS secure storage ထဲမှာ
-- **Live mode (v0.3)** — voice + screen session, consent အရင်၊ Esc နှစ်ခါ ရပ်
+- **Live mode (v0.3, Demo live v0.9.1)** — voice + screen session, consent အရင်၊ Esc နှစ်ခါ ရပ်။ Demo live က offline အပြည့်အဝ (API key မလို)
 - **Decision + per-app notes + bench (v0.3)** — step တိုင်း စစ်တယ်၊
   app note က planner ကိုပဲ လမ်းညွှန်တယ်၊ confirm မပိတ်နိုင်
 - **MCP server (v0.3)** — တခြား agent တွေ gate ဖြတ်ပြီး သုံးလို့ရတယ်
@@ -111,7 +124,7 @@ macOS: right-click → Open။
 - **Linux execution + Android နာမည်နဲ့နှိပ်/ရိုက် + TTS (v0.5)**
 - **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.9.0)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.9.1)
 
 - Voice က Android + macOS ပဲ (မြန်မာ ရမရက စက်ပေါ်မူတည်)၊
   Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။

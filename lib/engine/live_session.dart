@@ -4,8 +4,10 @@ import '../models/action.dart';
 ///
 /// A live session is opt-in and turn-based — listen (or type) → plan
 /// → act per mode rules → log the result → listen again. It is NOT a
-/// realtime streaming API, and the UI labels it that way. Demo cannot
-/// run a live session (there is no model to talk to); on platforms
+/// realtime streaming API, and the UI labels it that way. Demo runs
+/// a live session fully offline (v0.9.1): instant commands first,
+/// then the scripted Demo planner, typed or voice turns, and an
+/// attached screen is preview-only, never sent. On platforms
 /// without voice (Linux, iOS) live turns are typed. On Windows a
 /// live turn records, then local whisper transcribes it (v0.7.0).
 enum LivePhase { idle, listening, waitingTyped, planning, acting, paused }
@@ -33,8 +35,12 @@ class LiveSession {
   int turn = 0;
   final List<LiveTurnLog> log = [];
 
-  /// Demo has no model, so it cannot hold a live session.
-  static bool canStart(ProviderKind kind) => kind != ProviderKind.demo;
+  /// Every provider can hold a live session, Demo included: Demo
+  /// turns are planned offline on this device (v0.9.1).
+  static bool canStart(ProviderKind kind) => true;
+
+  /// True when this session must stay fully offline (Demo).
+  static bool isOfflineDemo(ProviderKind kind) => kind == ProviderKind.demo;
 
   void start() {
     active = true;
