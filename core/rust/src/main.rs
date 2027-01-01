@@ -13,6 +13,7 @@
 //! mm-freefall-core update-demo        semver compare + asset pick on a synthetic release (no network)
 //! mm-freefall-core voice-demo         WAV validation on synthetic audio (no recording)
 //! mm-freefall-core history-demo       opt-in history ring + redaction on synthetic entries
+//! mm-freefall-core bundled-demo       bundled-Zepa source precedence + split-APK assets (synthetic)
 //! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
@@ -24,6 +25,10 @@ use std::io::BufRead;
 use std::process::ExitCode;
 
 use mm_freefall_core::bench::{BenchLog, RunOutcome, RunRecord};
+use mm_freefall_core::bundled::{
+    android_asset_for_abi, bundled_pair_layouts, bundled_policy_lines, resolve_zepa_source,
+    zepa_explicit_off, ANDROID_SPLIT_ASSETS,
+};
 use mm_freefall_core::coord::{
     downscale_factor, image_to_screen, scaled_size, Size, MAX_SCREEN_WIDTH,
 };
@@ -60,6 +65,7 @@ fn print_help() {
          \x20 mm-freefall-core update-demo        semver compare + asset pick, synthetic release (no network)\n\
          \x20 mm-freefall-core voice-demo         WAV validation on synthetic audio (no recording)\n\
          \x20 mm-freefall-core history-demo       opt-in history ring + redaction, synthetic entries\n\
+         \x20 mm-freefall-core bundled-demo       bundled-Zepa source precedence + split-APK assets, synthetic\n\
          \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
@@ -247,6 +253,9 @@ fn doctor() -> ExitCode {
     println!(
         "history: opt-in only (off by default), memory only, redacted before storage, last {} entries, clearable any time (history-demo)",
         HISTORY_CAP
+    );
+    println!(
+        "bundled zepa: Windows/Linux packages bundle pinned zepa 2.14.0 beside the brain (on by default, source bundled); MM_FREEFALL_ZEPA=off disables, env pair wins; macOS has no bundled zepa yet; Android split-per-ABI APKs, arm64-v8a first (bundled-demo)"
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -452,6 +461,7 @@ fn main() -> ExitCode {
         Some("update-demo") => update_demo(),
         Some("voice-demo") => voice_demo(),
         Some("history-demo") => history_demo(),
+        Some("bundled-demo") => bundled_demo(),
         Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
@@ -593,7 +603,9 @@ fn update_demo() -> ExitCode {
     println!("update-demo: synthetic release, no network, nothing is downloaded");
     let current = SemVer::parse(VERSION).expect("crate version parses");
     let assets: Vec<ReleaseAsset> = [
-        "mm-freefall-android.apk",
+        "mm-freefall-android-armeabi-v7a.apk",
+        "mm-freefall-android-arm64-v8a.apk",
+        "mm-freefall-android-x86_64.apk",
         "mm-freefall-windows.zip",
         "mm-freefall-macos.zip",
         "mm-freefall-linux.tar.gz",
@@ -602,11 +614,11 @@ fn update_demo() -> ExitCode {
     .iter()
     .map(|name| ReleaseAsset {
         name: name.to_string(),
-        url: format!("https://github.com/hidecard/mm-freefall/releases/download/v0.8.0/{name}"),
+        url: format!("https://github.com/hidecard/mm-freefall/releases/download/v0.9.0/{name}"),
         size: 0,
     })
     .collect();
-    for tag in ["v0.8.0", "v0.9.0", "v0.9.0-rc.1", "v0.7.0"] {
+    for tag in ["v0.9.0", "v0.10.0", "v0.10.0-rc.1", "v0.8.0"] {
         let latest = SemVer::parse(tag).expect("demo tag");
         let v = verdict(&current, &latest, false);
         println!(
@@ -717,5 +729,49 @@ fn history_demo() -> ExitCode {
     println!("{}", log.export_text());
     println!("json export: {}", log.export_json());
     println!("cleared {} entries; history is empty again", log.clear());
+    ExitCode::SUCCESS
+}
+
+/// Bundled-Zepa source precedence + Android split-APK assets on
+/// synthetic inputs — nothing is run, found or downloaded. The Go
+/// brain does the real filesystem discovery beside its executable.
+fn bundled_demo() -> ExitCode {
+    println!("bundled-demo: synthetic inputs, nothing is run or downloaded");
+    for (en, mm) in bundled_policy_lines() {
+        println!("  policy: {en}");
+        println!("          {mm}");
+    }
+    for (label, off, bin, pack, bundled) in [
+        ("desktop package, nothing set", false, false, false, true),
+        ("MM_FREEFALL_ZEPA=off", true, false, false, true),
+        ("env pair set", false, true, true, true),
+        ("half env pair", false, true, false, true),
+        ("macOS / nothing bundled", false, false, false, false),
+    ] {
+        let (source, status) = resolve_zepa_source(off, bin, pack, bundled);
+        println!(
+            "  {label:<32} -> source {:<8} status {:<14} {}",
+            source.as_str(),
+            status.as_str(),
+            source.reason().0
+        );
+    }
+    println!(
+        "  MM_FREEFALL_ZEPA=off means off: {}",
+        zepa_explicit_off("off")
+    );
+    for (bin, pack) in bundled_pair_layouts(false) {
+        println!("  layout beside brain: {bin} + {pack}");
+    }
+    for abi in ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"] {
+        match android_asset_for_abi(abi) {
+            Some(asset) => println!("  android {abi:<12} -> {asset}"),
+            None => println!("  android {abi:<12} -> no asset shipped for this ABI"),
+        }
+    }
+    println!(
+        "  split assets, best first: {}",
+        ANDROID_SPLIT_ASSETS.join(", ")
+    );
     ExitCode::SUCCESS
 }

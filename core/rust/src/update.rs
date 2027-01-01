@@ -226,7 +226,15 @@ pub struct ReleaseAsset {
 /// and iOS/other get no asset: there is nothing honest to offer.
 pub fn preferred_asset_names(platform: Platform) -> &'static [&'static str] {
     match platform {
-        Platform::Android => &["mm-freefall-android.apk"],
+        // Split-per-ABI APKs since v0.9.0 (arm64 first, smaller
+        // downloads); the pre-0.9 universal name stays last so
+        // old releases still resolve.
+        Platform::Android => &[
+            "mm-freefall-android-arm64-v8a.apk",
+            "mm-freefall-android-armeabi-v7a.apk",
+            "mm-freefall-android-x86_64.apk",
+            "mm-freefall-android.apk",
+        ],
         Platform::Windows => &["mm-freefall-windows.zip", "mm-freefall-brain-windows.exe"],
         Platform::MacOs => &["mm-freefall-macos.zip", "mm-freefall-brain-macos"],
         Platform::Linux => &["mm-freefall-linux.tar.gz", "mm-freefall-brain-linux"],
@@ -345,7 +353,9 @@ mod tests {
         let assets: Vec<ReleaseAsset> = [
             "SHA256SUMS",
             "mm-freefall-windows.zip",
-            "mm-freefall-android.apk",
+            "mm-freefall-android-armeabi-v7a.apk",
+            "mm-freefall-android-arm64-v8a.apk",
+            "mm-freefall-android-x86_64.apk",
             "mm-freefall-macos.zip",
             "mm-freefall-linux.tar.gz",
             "mm-freefall-brain-linux",
@@ -359,7 +369,7 @@ mod tests {
         .collect();
         assert_eq!(
             pick_asset(Platform::Android, &assets).map(|a| a.name.as_str()),
-            Some("mm-freefall-android.apk")
+            Some("mm-freefall-android-arm64-v8a.apk")
         );
         assert_eq!(
             pick_asset(Platform::Windows, &assets).map(|a| a.name.as_str()),
@@ -390,5 +400,31 @@ mod tests {
             Some("mm-freefall-brain-linux")
         );
         assert_eq!(pick_asset(Platform::Windows, &only), None);
+        // Split order: armeabi before x86_64 before universal.
+        let split: Vec<ReleaseAsset> = [
+            "mm-freefall-android.apk",
+            "mm-freefall-android-x86_64.apk",
+            "mm-freefall-android-armeabi-v7a.apk",
+        ]
+        .iter()
+        .map(|name| ReleaseAsset {
+            name: name.to_string(),
+            url: String::new(),
+            size: 0,
+        })
+        .collect();
+        assert_eq!(
+            pick_asset(Platform::Android, &split).map(|a| a.name.as_str()),
+            Some("mm-freefall-android-armeabi-v7a.apk")
+        );
+        let universal_only: Vec<ReleaseAsset> = vec![ReleaseAsset {
+            name: "mm-freefall-android.apk".to_string(),
+            url: String::new(),
+            size: 0,
+        }];
+        assert_eq!(
+            pick_asset(Platform::Android, &universal_only).map(|a| a.name.as_str()),
+            Some("mm-freefall-android.apk")
+        );
     }
 }

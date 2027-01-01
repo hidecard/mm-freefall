@@ -56,6 +56,9 @@
 //! - [`history`] — opt-in history policy + ring (Phase 8): off by
 //!   default, memory only, secret-shaped values redacted before
 //!   storage, last 20 entries, text/JSON export.
+//! - [`bundled`] — bundled-Zepa source precedence (Phase 9):
+//!   explicit off > env pair > bundled beside the brain > off,
+//!   plus Android split-per-ABI asset names. Pure; runs nothing.
 //! - [`transcript`] — partial/final transcript buffer, wake/stop
 //!   phrases EN + MM, and the start-planning-while-talking
 //!   heuristic (speculative only; execution needs the final text).
@@ -68,6 +71,7 @@
 
 pub mod action;
 pub mod bench;
+pub mod bundled;
 pub mod coord;
 pub mod decider;
 pub mod frame;
