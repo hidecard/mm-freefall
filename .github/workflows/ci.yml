@@ -56,6 +56,32 @@ jobs:
       - run: cargo test
       - run: cargo build --release
 
+  zepa-packs:
+    name: Zepa packs (native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned native zepa, SHA-256 verified against the release
+      # checksum file. `zepa run` is the gate (asserts execute);
+      # `zepa check` panics on Burmese source in v2.14.0 and must
+      # not be used here — see docs/ZEPA_RUNTIME_TEST.md.
+      - name: Download zepa 2.14.0
+        run: |
+          curl -fsSL -O https://github.com/hidecard/zepa/releases/download/v2.14.0/zepa-2.14.0-linux-x86_64.tar.gz
+          curl -fsSL -O https://github.com/hidecard/zepa/releases/download/v2.14.0/zepa-2.14.0-linux-x86_64.tar.gz.sha256
+          sha256sum -c zepa-2.14.0-linux-x86_64.tar.gz.sha256
+          tar xzf zepa-2.14.0-linux-x86_64.tar.gz
+          ./zepa/bin/zepa --version
+      - name: Run every pack
+        run: |
+          for f in zepa/*.zp; do
+            echo "== $f"
+            ./zepa/bin/zepa run "$f" > /dev/null
+          done
+          test "$(FREEFALL_WORDING='Sender name' ./zepa/bin/zepa run zepa/policy-decision.zp)" = "VERDICT=confirm"
+          test "$(FREEFALL_WORDING='Password field' ./zepa/bin/zepa run zepa/policy-decision.zp)" = "VERDICT=refuse"
+          test "$(FREEFALL_WORDING='Settings' ./zepa/bin/zepa run zepa/policy-decision.zp)" = "VERDICT=safe"
+
   build-android:
     name: Build Android APK
     needs: flutter-analyze-test

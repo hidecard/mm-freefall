@@ -51,6 +51,12 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Bundle brain beside app
+        working-directory: brain/go
+        run: go build -o "$env:GITHUB_WORKSPACE/build/windows/x64/runner/Release/mm-freefall-brain.exe" ./cmd/mm-freefall-brain
       - shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath mm-freefall-windows.zip
       - uses: actions/upload-artifact@v4
@@ -75,6 +81,13 @@ jobs:
           sudo gem uninstall cocoapods -a -x || true
           sudo gem install cocoapods --no-document
       - run: flutter build macos --release
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Bundle brain in app Resources
+        run: |
+          APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
+          cd brain/go && go build -o "$GITHUB_WORKSPACE/$APP/Contents/Resources/mm-freefall-brain" ./cmd/mm-freefall-brain
       - name: Zip the app
         run: |
           APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
@@ -99,6 +112,12 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build linux --release
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Bundle brain beside app
+        working-directory: brain/go
+        run: go build -o "$GITHUB_WORKSPACE/build/linux/x64/release/bundle/mm-freefall-brain" ./cmd/mm-freefall-brain
       - name: Tar the bundle
         run: tar -czf mm-freefall-linux.tar.gz -C build/linux/x64/release bundle
       - uses: actions/upload-artifact@v4
@@ -192,6 +211,8 @@ jobs:
           - Linux executor/screen via brain, Android named-target click + typing, optional TTS speak results
           - Continuous change-gated screen in Live, private mode + per-app exclusion, coordinate rescaling, community templates
           - Windows voice via brain whisper, update check (manual, nothing auto-installed), real app icon, docs site
+          - Brain bundled inside desktop app packages; app can start it
+          - Opt-in redacted history (memory only, last 20), three new seed packs (6 packs / 163 entries), escalate-only brain-Zepa bridge (opt-in, built-in gate first)
           - Instant commands in English + Burmese, no model and no key
           - Offline Demo planner; optional OpenAI-compatible / Ollama planner
           - Safety gate: send/delete/pay/submit need confirmation, passwords always refused
