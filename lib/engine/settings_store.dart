@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../models/action.dart';
 import 'app_notes.dart';
 import 'continuous_screen.dart';
+import 'routines.dart';
 import 'screen_privacy.dart';
 
 /// Everything the app persists between launches (v0.2.0).
@@ -23,6 +24,8 @@ class PersistedSettings {
     this.autoCheckUpdates = false,
     this.saveRunHistory = false,
     this.autoStartBrain = false,
+    this.routines = const [],
+    this.autoMinimizeInBackground = false,
   });
 
   final ProviderSettings provider;
@@ -87,6 +90,20 @@ class PersistedSettings {
   /// that same process when the app closes.
   final bool autoStartBrain;
 
+  /// Saved routines (v1.1.0): named instant/Demo command lists.
+  /// Re-validated on load (Routines.decodeList), so a stored
+  /// routine can never contain a password step even if the stored
+  /// text was tampered with. Running one still goes through the
+  /// mode rules and the safety gate on every step.
+  final List<Routine> routines;
+
+  /// "Auto-minimize in Background mode" toggle (v1.1.0, Android).
+  /// Default OFF, and turning it on asks for consent first. When
+  /// on, a Background-mode run sends Mm Freefall to the back
+  /// (moveTaskToBack) before its steps — except when a step needs
+  /// a confirmation dialog, which must stay reachable.
+  final bool autoMinimizeInBackground;
+
   PersistedSettings copyWith({
     ProviderSettings? provider,
     bool? sendScreenToModel,
@@ -102,6 +119,8 @@ class PersistedSettings {
     bool? autoCheckUpdates,
     bool? saveRunHistory,
     bool? autoStartBrain,
+    List<Routine>? routines,
+    bool? autoMinimizeInBackground,
   }) => PersistedSettings(
     provider: provider ?? this.provider,
     sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
@@ -119,6 +138,9 @@ class PersistedSettings {
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     saveRunHistory: saveRunHistory ?? this.saveRunHistory,
     autoStartBrain: autoStartBrain ?? this.autoStartBrain,
+    routines: routines ?? this.routines,
+    autoMinimizeInBackground:
+        autoMinimizeInBackground ?? this.autoMinimizeInBackground,
   );
 }
 
@@ -167,6 +189,8 @@ class SecureSettingsStore implements SettingsStore {
   static const _kAutoCheckUpdates = 'auto_check_updates';
   static const _kSaveRunHistory = 'save_run_history';
   static const _kAutoStartBrain = 'auto_start_brain';
+  static const _kRoutines = 'routines';
+  static const _kAutoMinimize = 'auto_minimize_in_background';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -189,6 +213,8 @@ class SecureSettingsStore implements SettingsStore {
     _kAutoCheckUpdates: settings.autoCheckUpdates.toString(),
     _kSaveRunHistory: settings.saveRunHistory.toString(),
     _kAutoStartBrain: settings.autoStartBrain.toString(),
+    _kRoutines: Routines.encodeList(settings.routines),
+    _kAutoMinimize: settings.autoMinimizeInBackground.toString(),
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -223,6 +249,8 @@ class SecureSettingsStore implements SettingsStore {
       autoCheckUpdates: values[_kAutoCheckUpdates] == 'true',
       saveRunHistory: values[_kSaveRunHistory] == 'true',
       autoStartBrain: values[_kAutoStartBrain] == 'true',
+      routines: Routines.decodeList(values[_kRoutines]),
+      autoMinimizeInBackground: values[_kAutoMinimize] == 'true',
     );
   }
 
