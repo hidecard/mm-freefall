@@ -9,7 +9,8 @@ import (
 	"unicode"
 )
 
-// Routines (Phase 11, v1.1.0) are named, saved step sequences a
+// Routines (Phase 11, v1.1.0; import Phase 12, v1.2.0) are named,
+// saved step sequences a
 // person can re-use instead of re-planning the same task. A routine
 // is data, never consent and never a schedule:
 //
@@ -31,8 +32,17 @@ import (
 //     screenshot) may be saved, but the routine is marked
 //     needs_confirmation and the fresh confirmation is still asked
 //     on every run.
+//   - Import re-validates everything (Phase 12). POST
+//     /v1/routines/import takes a version-1 export and judges every
+//     routine again through ValidateRoutine: exported ids, risks,
+//     counts and needs_confirmation are ignored and recomputed, a
+//     secret/refused step or a duplicate/cap conflict refuses the
+//     whole import atomically (nothing is stored), and importing
+//     runs and schedules nothing.
 //   - Saving is not running. No routine endpoint executes, schedules
-//     or triggers anything. Running a routine means sending its
+//     or triggers anything. A schedule elsewhere is a reminder
+//     only (overlay_schedule.go), never a trigger. Running a
+//     routine means sending its
 //     actions to POST /v1/execute, where mode + confirmed_risky are
 //     decided fresh and every step passes Gate (and the escalate-only
 //     Zepa bridge) again. A routine can never disable confirmations.
@@ -85,27 +95,31 @@ type Routine struct {
 // RoutinePolicy is the policy as served, so a client can show the
 // user exactly what saving a routine means before asking.
 type RoutinePolicy struct {
-	ExplicitSaveOnly bool   `json:"explicit_save_only"`
-	Storage          string `json:"storage"` // memory-only
-	AutoRun          bool   `json:"auto_run"`
-	Cap              int    `json:"cap"`
-	MaxSteps         int    `json:"max_steps"`
-	Secrets          string `json:"secrets"` // rejected-never-stored
-	PolicyEN         string `json:"policy_en"`
-	PolicyMM         string `json:"policy_mm"`
+	ExplicitSaveOnly  bool   `json:"explicit_save_only"`
+	Storage           string `json:"storage"` // memory-only
+	AutoRun           bool   `json:"auto_run"`
+	ImportRevalidates bool   `json:"import_revalidates"`
+	ScheduleAutoRun   bool   `json:"schedule_auto_run"`
+	Cap               int    `json:"cap"`
+	MaxSteps          int    `json:"max_steps"`
+	Secrets           string `json:"secrets"` // rejected-never-stored
+	PolicyEN          string `json:"policy_en"`
+	PolicyMM          string `json:"policy_mm"`
 }
 
 // CurrentRoutinePolicy returns the one policy every surface follows.
 func CurrentRoutinePolicy() RoutinePolicy {
 	return RoutinePolicy{
-		ExplicitSaveOnly: true,
-		Storage:          "memory-only",
-		AutoRun:          false,
-		Cap:              MaxRoutines,
-		MaxSteps:         MaxRoutineSteps,
-		Secrets:          "rejected-never-stored",
-		PolicyEN:         "Routines are saved only when you explicitly post one to /v1/routines. They stay in brain memory only (gone on restart, at most 20 routines of at most 20 steps), never run or schedule themselves, and saving is not consent: running one goes through /v1/execute with a fresh mode and confirmation, and risky steps still ask every time. Secret-shaped values are rejected at save time, never stored. Export contains the typed text of steps, so share an export carefully.",
-		PolicyMM:         "Routine များကို /v1/routines ကို ကိုယ်တိုင် ပို့မှသာ သိမ်းပါတယ်။ Brain memory ထဲမှာပဲ ရှိပြီး (restart လုပ်ရင် ပျောက်တယ်၊ routine အများဆုံး ၂၀ ခု၊ တစ်ခုကို step အများဆုံး ၂၀)၊ ကိုယ့်ဘာသာ ဘယ်တော့မှ မ� run ပါ၊ အချိန်သတ်မှတ် မလုပ်ပါ။ သိမ်းတာက ခွင့်ပြုတာ မဟုတ်ပါ: run ရင် /v1/execute ကနေ mode နဲ့ အတည်ပြုချက်ကို အသစ် ပြန်မေးပြီး အန္တရာယ်ရှိတဲ့ step တွေက အကြိမ်တိုင်း မေးပါတယ်။ လျှို့ဝှက်ချက် ပုံစံများကို သိမ်းချိန်မှာ ငြင်းပယ်ပြီး ဘယ်တော့မှ မသိမ်းပါ။ Export ထဲမှာ step တွေရဲ့ ရိုက်ထည့်စာသား ပါလို့ သတိထားပြီး မျှဝေပါ။",
+		ExplicitSaveOnly:  true,
+		Storage:           "memory-only",
+		AutoRun:           false,
+		ImportRevalidates: true,
+		ScheduleAutoRun:   false,
+		Cap:               MaxRoutines,
+		MaxSteps:          MaxRoutineSteps,
+		Secrets:           "rejected-never-stored",
+		PolicyEN:          "Routines are saved only when you explicitly post one to /v1/routines. They stay in brain memory only (gone on restart, at most 20 routines of at most 20 steps), never run or schedule themselves (a schedule is a reminder only, never a trigger), import re-validates and re-gates every step and stores nothing if any routine is refused, and saving is not consent: running one goes through /v1/execute with a fresh mode and confirmation, and risky steps still ask every time. Secret-shaped values are rejected at save time, never stored. Export contains the typed text of steps, so share an export carefully.",
+		PolicyMM:          "Routine များကို /v1/routines ကို ကိုယ်တိုင် ပို့မှသာ သိမ်းပါတယ်။ Brain memory ထဲမှာပဲ ရှိပြီး (restart လုပ်ရင် ပျောက်တယ်၊ routine အများဆုံး ၂၀ ခု၊ တစ်ခုကို step အများဆုံး ၂၀)၊ ကိုယ့်ဘာသာ ဘယ်တော့မှ မ� run ပါ၊ schedule က သတိပေးရုံပဲဖြစ်ပြီး အလိုအလျောက် မစပါ။ Import လုပ်ရင် step တိုင်းကို ပြန်စစ်ပြီး တစ်ခုခု ငြင်းရင် ဘာမှ မသိမ်းပါ။ သိမ်းတာက ခွင့်ပြုတာ မဟုတ်ပါ: run ရင် /v1/execute ကနေ mode နဲ့ အတည်ပြုချက်ကို အသစ် ပြန်မေးပြီး အန္တရာယ်ရှိတဲ့ step တွေက အကြိမ်တိုင်း မေးပါတယ်။ လျှို့ဝှက်ချက် ပုံစံများကို သိမ်းချိန်မှာ ငြင်းပယ်ပြီး ဘယ်တော့မှ မသိမ်းပါ။ Export ထဲမှာ step တွေရဲ့ ရိုက်ထည့်စာသား ပါလို့ သတိထားပြီး မျှဝေပါ။",
 	}
 }
 
@@ -119,11 +133,14 @@ type RoutinesResponse struct {
 	Saved *Routine `json:"saved,omitempty"`
 	// Cleared is set by DELETE only: how many routines were removed.
 	Cleared *int `json:"cleared,omitempty"`
+	// Imported is set by POST /v1/routines/import only.
+	Imported *int `json:"imported,omitempty"`
 }
 
-// RoutineExport is the body of GET /v1/routines/export: the whole
-// book as portable data. It is not an import format yet — importing
-// must re-validate and re-gate every step, which is future work.
+// RoutineExport is the body of GET /v1/routines/export and of
+// POST /v1/routines/import: the whole book as portable data.
+// Import trusts none of it — every routine is re-validated and
+// re-gated, and exported ids/risks/counts/policy are ignored.
 type RoutineExport struct {
 	Version  int           `json:"version"`
 	Routines []Routine     `json:"routines"`
@@ -384,6 +401,90 @@ func (s *Server) ExportRoutinesText() string {
 		}
 	}
 	return b.String()
+}
+
+// RoutineImportRequest is the body of POST /v1/routines/import: a
+// version-1 export. Only version + each routine's
+// name/description/actions are read; everything else an export
+// carries (ids, created_at, risks, counts, policy) is ignored and
+// recomputed, so a hand-edited export cannot smuggle in a lower
+// risk or a pre-answered confirmation.
+type RoutineImportRequest struct {
+	Version  int       `json:"version"`
+	Routines []Routine `json:"routines"`
+}
+
+// importRoutines re-validates and stores a whole import
+// atomically: either every routine lands or none does. Duplicate
+// names (within the import or against the book, case-insensitive)
+// and exceeding the cap are conflicts, never silent replacements
+// or evictions. Nothing is executed or scheduled.
+func (s *Server) importRoutines(req RoutineImportRequest) (int, error) {
+	if req.Version != RoutineExportVersion {
+		return 0, badRequest(
+			"import version must be %d; this brain refuses export shapes it does not understand",
+			RoutineExportVersion)
+	}
+	validated := make([]Routine, 0, len(req.Routines))
+	seen := map[string]bool{}
+	for i, in := range req.Routines {
+		routine, err := ValidateRoutine(RoutineRequest{
+			Name: in.Name, Description: in.Description, Actions: in.Actions,
+		})
+		if err != nil {
+			return 0, badRequest("routine %d (%q): %v — nothing was imported", i, in.Name, err)
+		}
+		key := strings.ToLower(routine.Name)
+		if seen[key] {
+			return 0, &apiError{status: http.StatusConflict,
+				msg: fmt.Sprintf("import contains duplicate routine name %q; nothing was imported", routine.Name)}
+		}
+		seen[key] = true
+		validated = append(validated, routine)
+	}
+	s.routinesMu.Lock()
+	defer s.routinesMu.Unlock()
+	for _, routine := range validated {
+		for _, existing := range s.routines {
+			if strings.EqualFold(existing.Name, routine.Name) {
+				return 0, &apiError{status: http.StatusConflict,
+					msg: fmt.Sprintf("a routine named %q already exists; delete it first or choose another name — nothing was imported", existing.Name)}
+			}
+		}
+	}
+	if len(s.routines)+len(validated) > MaxRoutines {
+		return 0, &apiError{status: http.StatusConflict,
+			msg: fmt.Sprintf("import of %d routine(s) would exceed the book cap (%d, %d saved); delete routines first — routines are never evicted silently and nothing was imported",
+				len(validated), MaxRoutines, len(s.routines))}
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, routine := range validated {
+		s.routinesSeq++
+		routine.ID = s.routinesSeq
+		routine.CreatedAt = now
+		s.routines = append(s.routines, routine)
+	}
+	return len(validated), nil
+}
+
+// handleRoutineImport serves POST /v1/routines/import. The body
+// cap is larger than the default because a full book (20x20 steps)
+// is legitimately bigger than one routine; every step is still
+// re-validated and re-gated before anything is stored.
+func (s *Server) handleRoutineImport(w http.ResponseWriter, r *http.Request) {
+	var req RoutineImportRequest
+	if !decodeJSONLimit(w, r, &req, 256<<10, "256KB") {
+		return
+	}
+	imported, err := s.importRoutines(req)
+	if err != nil {
+		writeJSON(w, errorStatus(err),
+			map[string]string{"error": err.Error()})
+		return
+	}
+	resp := s.routinesResponse()
+	resp.Imported = &imported
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 // handleRoutines serves GET (list + policy), POST (save one explicit

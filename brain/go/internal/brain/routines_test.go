@@ -292,3 +292,94 @@ func TestValidateRoutineDirect(t *testing.T) {
 		t.Error("no steps must be refused")
 	}
 }
+
+func TestRoutinesImportRevalidatesAtomically(t *testing.T) {
+	srv := testServer(t)
+	// Exported metadata lies (id/risk/counts/needs_confirmation):
+	// import must ignore and recompute all of it. The screenshot
+	// step is high risk whatever the file claims.
+	imp := `{"version":1,"count":99,"cap":99,"policy":{"auto_run":true},"routines":[` +
+		`{"id":777,"name":"Capture","step_count":1,"highest_risk":"low","needs_confirmation":false,` +
+		`"actions":[{"kind":"screenshot","risk":"low"}]},` +
+		`{"id":778,"name":"Morning setup","actions":[{"kind":"open_app","app":"Notes"}]}]}`
+	status, body := postJSON(t, srv.URL+"/v1/routines/import", imp)
+	if status != http.StatusCreated || body["imported"] != float64(2) {
+		t.Fatalf("import: %d %+v", status, body)
+	}
+	book := getRoutines(t, srv.URL)
+	if book.Count != 2 || book.Routines[0].ID == 777 ||
+		!book.Routines[0].NeedsConfirmation ||
+		book.Routines[0].HighestRisk != RiskHigh ||
+		book.Routines[0].Actions[0].Risk != RiskHigh {
+		t.Fatalf("import must re-gate and recompute: %+v", book.Routines)
+	}
+	if !book.Policy.ImportRevalidates || book.Policy.ScheduleAutoRun || book.Policy.AutoRun {
+		t.Fatalf("policy: %+v", book.Policy)
+	}
+
+	// Round-trip: the real export re-imports into a fresh brain.
+	resp, err := http.Get(srv.URL + "/v1/routines/export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	srv2 := testServer(t)
+	if status, _ := postJSON(t, srv2.URL+"/v1/routines/import", string(exported)); status != http.StatusCreated {
+		t.Fatalf("round-trip import status=%d", status)
+	}
+	if book2 := getRoutines(t, srv2.URL); book2.Count != 2 {
+		t.Fatalf("round-trip count=%d", book2.Count)
+	}
+
+	// Atomic refusals: a secret in the second routine stores
+	// neither routine; same for duplicates (in-file and vs book),
+	// wrong version, and exceeding the cap.
+	bad := []struct {
+		body string
+		want int
+	}{
+		{`{"version":1,"routines":[{"name":"Ok","actions":[{"kind":"scroll","text":"down"}]},{"name":"Bad","actions":[{"kind":"type","text":"password hunter2"}]}]}`, http.StatusBadRequest},
+		{`{"version":1,"routines":[{"name":"Twin","actions":[{"kind":"scroll","text":"down"}]},{"name":"twin","actions":[{"kind":"scroll","text":"up"}]}]}`, http.StatusConflict},
+		{`{"version":1,"routines":[{"name":"capture","actions":[{"kind":"scroll","text":"down"}]}]}`, http.StatusConflict},
+		{`{"version":2,"routines":[]}`, http.StatusBadRequest},
+		{`{"routines":[]}`, http.StatusBadRequest},
+	}
+	for _, c := range bad {
+		if status, _ := postJSON(t, srv.URL+"/v1/routines/import", c.body); status != c.want {
+			t.Errorf("import %s status=%d want %d", c.body, status, c.want)
+		}
+		if book = getRoutines(t, srv.URL); book.Count != 2 {
+			t.Fatalf("refused import must store nothing, count=%d", book.Count)
+		}
+	}
+	// Empty version-1 import is a no-op success.
+	if status, body := postJSON(t, srv.URL+"/v1/routines/import", `{"version":1,"routines":[]}`); status != http.StatusCreated || body["imported"] != float64(0) {
+		t.Errorf("empty import: %d %+v", status, body)
+	}
+	// GET on import is refused.
+	if resp, err := http.Get(srv.URL + "/v1/routines/import"); err != nil || resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("GET import status=%v err=%v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
+}
+
+func TestRoutinesImportCapConflict(t *testing.T) {
+	srv := testServer(t)
+	var b strings.Builder
+	b.WriteString(`{"version":1,"routines":[`)
+	for i := 0; i <= MaxRoutines; i++ {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"name":"R%d","actions":[{"kind":"scroll","text":"down"}]}`, i)
+	}
+	b.WriteString(`]}`)
+	if status, _ := postJSON(t, srv.URL+"/v1/routines/import", b.String()); status != http.StatusConflict {
+		t.Fatalf("over-cap import status=%d, want 409", status)
+	}
+	if book := getRoutines(t, srv.URL); book.Count != 0 {
+		t.Fatalf("over-cap import stored %d, want 0", book.Count)
+	}
+}

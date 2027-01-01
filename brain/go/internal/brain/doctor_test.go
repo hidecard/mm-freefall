@@ -34,8 +34,8 @@ func TestV1ChecklistDemoLoopbackReady(t *testing.T) {
 			t.Fatalf("checklist missing %q: %+v", id, report.Checklist)
 		}
 	}
-	if report.Version != "1.1.0" {
-		t.Fatalf("version = %q, want 1.1.0", report.Version)
+	if report.Version != "1.2.0" {
+		t.Fatalf("version = %q, want 1.2.0", report.Version)
 	}
 	if byID["planner"].Status != CheckReady || byID["listen_address"].Status != CheckReady || byID["safety_gate"].Status != CheckReady {
 		t.Fatalf("demo/loopback/gate should be ready: %+v", byID)

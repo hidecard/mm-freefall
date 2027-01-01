@@ -81,6 +81,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/routines", s.handleRoutines)
 	mux.HandleFunc("/v1/routines/validate", s.only(http.MethodPost, s.handleRoutineValidate))
 	mux.HandleFunc("/v1/routines/export", s.only(http.MethodGet, s.handleRoutineExport))
+	mux.HandleFunc("/v1/routines/import", s.only(http.MethodPost, s.handleRoutineImport))
+	mux.HandleFunc("/v1/policy/overlay-schedule", s.only(http.MethodGet, s.handleOverlaySchedulePolicy))
 	return s.logRequests(mux)
 }
 

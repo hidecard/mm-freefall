@@ -9,7 +9,7 @@ package brain
 import "fmt"
 
 // Version is the brain release version, reported by /health and `version`.
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 // ActionKind names one thing the executor can do.
 type ActionKind string
