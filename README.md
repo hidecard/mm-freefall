@@ -24,11 +24,36 @@ Smith's stack:
 | Packs | **Zepa** (`.zp`) | Editable rule packs: instant commands, safety policy, per-app notes |
 | Android | Kotlin AccessibilityService | Click / swipe / back / home / recents, only after you enable it |
 
+## Screenshots
+
+Real app UI rendered from the Flutter app itself (golden capture,
+welcome card dismissed; desktop shows the brain-not-running first-open
+state). Phone layout uses the Android capability set, desktop the
+macOS set. Regenerate with
+`flutter test tool/showcase_capture_test.dart --update-goldens`.
+
+| Desktop, light — dry-run demo step log | Desktop, dark — home |
+| --- | --- |
+| [![Desktop light](docs/assets/showcase-desktop-light.png)](docs/assets/showcase-desktop-light.png) | [![Desktop dark](docs/assets/showcase-desktop-dark.png)](docs/assets/showcase-desktop-dark.png) |
+
+<p>
+  <a href="docs/assets/showcase-phone-light.png"><img src="docs/assets/showcase-phone-light.png" width="260" alt="Phone, light, English UI"></a>
+  <a href="docs/assets/showcase-phone-dark.png"><img src="docs/assets/showcase-phone-dark.png" width="260" alt="Phone, dark, Burmese UI"></a>
+</p>
+
+Phone, light (English) and phone, dark (မြန်မာ UI). Light/dark
+follows the system.
+
 ## Quickstart
 
 1. **Download** from [Releases](https://github.com/hidecard/mm-freefall/releases):
-   `mm-freefall-android.apk`, `mm-freefall-windows.zip`, or
-   `mm-freefall-macos.zip`. Verify against `SHA256SUMS`.
+   Android split-per-ABI APKs (smaller downloads, no universal APK):
+   `mm-freefall-android-arm64-v8a.apk` for most phones — try it
+   first; `mm-freefall-android-armeabi-v7a.apk` for older 32-bit
+   ARM phones; `mm-freefall-android-x86_64.apk` for emulators /
+   Chromebooks. Or `mm-freefall-windows.zip` /
+   `mm-freefall-macos.zip` / `mm-freefall-linux.tar.gz`.
+   Verify against `SHA256SUMS`.
 2. **Open the app.** It starts in **Dry-run** — nothing is clicked,
    nothing is sent. Tap **See it work** for an offline demo plan.
 3. **Try an instant command** (no model, no key, no network):
@@ -54,7 +79,26 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.8.0
+## Features in v0.9.0
+
+- **Zepa primary by default + smaller Android (v0.9)** — Windows
+  and Linux desktop packages bundle pinned **zepa 2.14.0**
+  (SHA-256 verified in the release workflow) plus
+  `zepa/policy-decision.zp` beside the Go brain, and the brain
+  auto-detects that pair: the escalate-only policy bridge is on
+  by default (source `bundled`), explicit
+  `MM_FREEFALL_ZEPA_BIN`/`MM_FREEFALL_ZEPA_PACK` paths win
+  (source `env`), and `MM_FREEFALL_ZEPA=off` disables it
+  (source `off`). `doctor`, `GET /health` and the app's brain
+  status card all show the bridge status + source. macOS ships
+  **no bundled zepa** — zepa 2.14.0 has no macOS binary — so the
+  built-in gate runs alone there unless you set the env pair
+  yourself. Android now ships **split-per-ABI APKs**
+  (`arm64-v8a` / `armeabi-v7a` / `x86_64`) instead of one
+  universal APK, so each download is smaller. Same rules in Rust
+  (`bundled`, `bundled-demo`) and Zepa (`bundled-zepa.zp`).
+  Phone mode picker fixed at 390px: segment icons drop on narrow
+  screens so "Background" stays on one line.
 
 - **Instant commands, no model** — scroll, next tab, zoom, press keys,
   click, type, open app, again, a little more/less, back/home/recents,
@@ -101,7 +145,7 @@ Run anyway; macOS — right-click → Open.
   they can never disable confirmations.
 - **Replay + bench (v0.3)** — per-step plan/decide/execute timing
   table with copy export.
-- **History + more packs + Zepa bridge (v0.8)** — opt-in history in the Go brain (`save_history: true` on plan/execute, or `POST/GET/DELETE /v1/history`): off by default, memory only, secret-shaped values redacted before storage, last 20 entries, policy served with the list. Three new seed packs (`developer-tools`, `study-focus`, `accessibility-basics`; six packs, 163 entries, SHA-256 index). Optional brain-Zepa bridge (`MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK`): the built-in gate always runs first and a trusted `policy-decision.zp` can only escalate it (confirm/refuse), never weaken it — 2s timeout, scrubbed env, fallback to the built-in gate on any error; `doctor` reports its status. Same history rules in Rust (`history`, `history-demo`) and Zepa (`history-packs.zp`).
+- **History + more packs + Zepa bridge (v0.8)** — opt-in history in the Go brain (`save_history: true` on plan/execute, or `POST/GET/DELETE /v1/history`): off by default, memory only, secret-shaped values redacted before storage, last 20 entries, policy served with the list. Three new seed packs (`developer-tools`, `study-focus`, `accessibility-basics`; six packs, 163 entries, SHA-256 index). Brain-Zepa bridge (opt-in env in v0.8; bundled by default on Windows/Linux since v0.9, see above): the built-in gate always runs first and a trusted `policy-decision.zp` can only escalate it (confirm/refuse), never weaken it — 2s timeout, scrubbed env, fallback to the built-in gate on any error; `doctor` reports its status. Same history rules in Rust (`history`, `history-demo`) and Zepa (`history-packs.zp`).
 - **Update check + voice wav validation (v0.7)** — `mm-freefall-brain update-check` asks GitHub for the latest release, compares versions (semver, prereleases never offered) and names your platform's asset; it **downloads and installs nothing** (verify against `SHA256SUMS` yourself). `/v1/transcribe` validates the WAV header before forwarding and reports sample rate/channels/duration (16 kHz mono 16-bit PCM ideal, 8–48 kHz accepted with warnings); `doctor` says plainly whether whisper is listening, not running, or misconfigured. Same rules in Rust (`update`/`voice`, `update-demo`/`voice-demo`) and Zepa (`update-voice.zp`).
 - **Continuous screen + private mode (v0.6)** — change-gated frames in Live, per-app exclusion, coordinate rescaling.
 - **Linux execution + Android named target + TTS (v0.5)** — xdotool/scrot via brain, click by name + type on Android (password refused), speak results optional.
@@ -112,7 +156,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v0.8.0)
+## Honest limits (v0.9.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows has no native
@@ -125,6 +169,11 @@ Run anyway; macOS — right-click → Open.
   cross-compiled, real-machine verification is in progress.
 - Android named-target finding and typing shipped in v0.5.0;
   real-device verification is still owed.
+- Bundled zepa is Windows/Linux only: zepa 2.14.0 has no macOS
+  binary asset, so macOS runs the built-in gate alone by default
+  (env pair opt-in still works). The bridge's substring matching
+  can add false-positive confirmations; it can never weaken the
+  built-in gate, and `MM_FREEFALL_ZEPA=off` turns it off.
 
 Full roadmap: [docs/PLAN.md](docs/PLAN.md).
 
@@ -157,6 +206,7 @@ cargo run -- doctor
 cargo run -- update-demo   # semver + asset pick, synthetic (no network)
 cargo run -- voice-demo    # WAV validation, synthetic (no recording)
 cargo run -- history-demo  # opt-in history ring + redaction, synthetic
+cargo run -- bundled-demo  # bundled-Zepa source + split-APK assets, synthetic
 ```
 
 The core never clicks anything — it is the shared, tested rules:
@@ -172,6 +222,7 @@ zepa run zepa/app-notes.example.zp
 zepa run zepa/update-voice.zp
 zepa run zepa/history-packs.zp
 zepa run zepa/policy-decision.zp   # bridge probe pack (native zepa)
+zepa run zepa/bundled-zepa.zp      # bundled source + split-APK rules
 ```
 
 Readable, editable `.zp` rule packs mirroring the enforced rules.
@@ -185,14 +236,16 @@ Needs Flutter 3.35.7, Go 1.22, Rust stable.
 flutter pub get
 flutter analyze --no-fatal-infos
 flutter test
-flutter build apk --release        # Android
+flutter build apk --release --split-per-abi  # Android split APKs
 flutter build windows --release    # Windows (on Windows)
 flutter build macos --release      # macOS (on macOS)
 ```
 
-CI builds and tests everything on every push; the release workflow
-publishes Android + Windows + macOS + brain/core binaries +
-`SHA256SUMS` together.
+CI builds and tests everything on every push (including the
+Android split-APK build); the release workflow publishes Android
+split APKs + Windows + macOS + Linux (Windows/Linux with bundled
+zepa beside the brain) + brain/core binaries + `SHA256SUMS`
+together.
 
 ## Privacy in one line
 

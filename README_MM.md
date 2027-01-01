@@ -18,10 +18,34 @@ ref ယူပြီး **Flutter + Go + Rust + Zepa** နဲ့ အစကနေ 
 | Packs | **Zepa** (`.zp`) | ပြင်လို့ရတဲ့ rule packs — instant commands, safety policy, per-app notes |
 | Android | Kotlin AccessibilityService | နှိပ် / swipe / back / home / recents — ကိုယ်တိုင် ဖွင့်ပေးမှ အလုပ်လုပ်တယ် |
 
+## App ပုံများ
+
+App အစစ်ရဲ့ Flutter UI ကိုပဲ render လုပ်ထားတာ (golden capture,
+welcome card ပိတ်ပြီး၊ desktop က brain မစရသေးတဲ့ ပထမအကြိမ်
+အခြေအနေ)။ Phone layout က Android capability set၊ desktop က
+macOS set။ ပြန်ထုတ်ရန်
+`flutter test tool/showcase_capture_test.dart --update-goldens`။
+
+| Desktop, light — dry-run demo step log | Desktop, dark — home |
+| --- | --- |
+| [![Desktop light](docs/assets/showcase-desktop-light.png)](docs/assets/showcase-desktop-light.png) | [![Desktop dark](docs/assets/showcase-desktop-dark.png)](docs/assets/showcase-desktop-dark.png) |
+
+<p>
+  <a href="docs/assets/showcase-phone-light.png"><img src="docs/assets/showcase-phone-light.png" width="260" alt="Phone, light, English UI"></a>
+  <a href="docs/assets/showcase-phone-dark.png"><img src="docs/assets/showcase-phone-dark.png" width="260" alt="Phone, dark, မြန်မာ UI"></a>
+</p>
+
+Phone, light (English) နဲ့ phone, dark (မြန်မာ UI)။ Light/dark က
+system အတိုင်း လိုက်တယ်။
+
 ## အမြန် စသုံးရန်
 
 1. [Releases](https://github.com/hidecard/mm-freefall/releases) ကနေ
-   download လုပ်ပါ — Android APK / Windows zip / macOS zip။
+   download လုပ်ပါ — Android split-per-ABI APK (download ပိုသေးတယ်၊
+   universal APK မရှိတော့ပါ): ဖုန်းအများစုအတွက်
+   `mm-freefall-android-arm64-v8a.apk` အရင် စမ်းပါ၊ ဖုန်းအဟောင်း
+   32-bit အတွက် `armeabi-v7a`၊ emulator အတွက် `x86_64`။
+   Windows zip / macOS zip / Linux tar.gz လည်း ရတယ်။
    `SHA256SUMS` နဲ့ စစ်ပါ။
 2. App ဖွင့်ပါ။ **Dry-run** နဲ့ စတယ် — ဘာမှ မနှိပ်ဘူး၊ ဘာမှ မပို့ဘူး။
    **See it work** နှိပ်ပြီး offline demo ကြည့်ပါ။
@@ -48,7 +72,21 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v0.8.0 မှာ ပါတာ
+## v0.9.0 မှာ ပါတာ
+
+- **Zepa ပုံမှန် ဖွင့်ထားပြီး + Android ပိုသေး (v0.9)** — Windows/Linux
+  desktop package တွေမှာ zepa 2.14.0 (SHA-256 စစ်ပြီး) နဲ့
+  `zepa/policy-decision.zp` ကို Go brain ဘေး ထည့်ပေးထားလို့
+  escalate-only policy bridge က ပုံမှန် ဖွင့်ထားပါတယ် (source:
+  bundled)။ `MM_FREEFALL_ZEPA_BIN`/`PACK` ကိုယ်တိုင် သတ်မှတ်ရင်
+  အဲဒါ ဦးစားပေးတယ် (source: env)၊ `MM_FREEFALL_ZEPA=off` နဲ့
+  ပိတ်နိုင်တယ် (source: off)။ Doctor, `/health`, app brain card
+  မှာ status + source ပြတယ်။ macOS မှာ zepa ပါမလာပါ — zepa
+  2.14.0 အတွက် macOS binary မရှိလို့ built-in gate တစ်ခုတည်း
+  run ပါတယ် (env အတွဲ ကိုယ်တိုင် သတ်မှတ်လို့ ရတယ်)။ Android က
+  split-per-ABI APK (arm64-v8a / armeabi-v7a / x86_64) ဖြစ်လို့
+  download ပိုသေးတယ်။ ဖုန်း 390px မှာ mode "Background" စာလုံး
+  မကွဲတော့ပါ။
 
 - Instant commands English + မြန်မာ၊ model/key/network မလို
 - Offline Demo planner — request ကို step plan အဖြစ် မြင်ရတယ်
@@ -67,18 +105,21 @@ macOS: right-click → Open။
 - **Decision + per-app notes + bench (v0.3)** — step တိုင်း စစ်တယ်၊
   app note က planner ကိုပဲ လမ်းညွှန်တယ်၊ confirm မပိတ်နိုင်
 - **MCP server (v0.3)** — တခြား agent တွေ gate ဖြတ်ပြီး သုံးလို့ရတယ်
-- **History + pack အသစ်များ + Zepa bridge (v0.8)** — Go brain မှာ opt-in history (`save_history: true` သို့မဟုတ် `POST/GET/DELETE /v1/history`): မူလ ပိတ်ထား၊ memory ထဲမှာပဲ၊ လျှို့ဝှက်ချက် ပုံစံများ မသိမ်းခင် ဖျက်ထား၊ နောက်ဆုံး ၂၀ ခု။ Seed pack အသစ် ၃ ခု (`developer-tools`, `study-focus`, `accessibility-basics`; စုစုပေါင်း ၆ ခု၊ entry ၁၆၃ ခု)။ ရွေးချယ်နိုင်တဲ့ brain-Zepa bridge (`MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK`): built-in gate အရင် အမြဲ run ပြီး Zepa က ပိုတင်းကျပ်အောင်ပဲ လုပ်နိုင်တယ်၊ အားနည်းအောင် ဘယ်တော့မှ မလုပ်ပါ။
+- **History + pack အသစ်များ + Zepa bridge (v0.8)** — Go brain မှာ opt-in history (`save_history: true` သို့မဟုတ် `POST/GET/DELETE /v1/history`): မူလ ပိတ်ထား၊ memory ထဲမှာပဲ၊ လျှို့ဝှက်ချက် ပုံစံများ မသိမ်းခင် ဖျက်ထား၊ နောက်ဆုံး ၂၀ ခု။ Seed pack အသစ် ၃ ခု (`developer-tools`, `study-focus`, `accessibility-basics`; စုစုပေါင်း ၆ ခု၊ entry ၁၆၃ ခု)။ Brain-Zepa bridge (v0.8 မှာ env opt-in၊ v0.9 ကစပြီး Windows/Linux မှာ ပါလာပြီး ပုံမှန် ဖွင့်): built-in gate အရင် အမြဲ run ပြီး Zepa က ပိုတင်းကျပ်အောင်ပဲ လုပ်နိုင်တယ်၊ အားနည်းအောင် ဘယ်တော့မှ မလုပ်ပါ။
 - **Update check + voice wav စစ်ဆေးမှု (v0.7)** — `update-check` က GitHub latest release ကို မေးပြီး version နှိုင်းကာ asset နာမည် ပြတယ်၊ **ဘာမှ download/install မလုပ်ပါ** (SHA256SUMS နဲ့ ကိုယ်တိုင် စစ်ပါ)။ `/v1/transcribe` က wav header စစ်ပြီး sample rate/channels/ကြာချိန် ပြန်ပြတယ် (16 kHz mono အကောင်းဆုံး)၊ `doctor` က whisper အခြေအနေ ရှင်းရှင်း ပြောတယ်။
 - **Continuous screen + private mode (v0.6)**
 - **Linux execution + Android နာမည်နဲ့နှိပ်/ရိုက် + TTS (v0.5)**
 - **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.8.0)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.9.0)
 
 - Voice က Android + macOS ပဲ (မြန်မာ ရမရက စက်ပေါ်မူတည်)၊
   Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။
 - Screen က တစ်ပုံချင်း attach ပဲ၊ continuous streaming မဟုတ်သေးဘူး။
 - Update check က စစ်ရုံပဲ (auto download/install မရှိ)၊ build တွေ unsigned ပါ။
+- Bundled zepa က Windows/Linux ပဲ ရတယ်၊ macOS binary မရှိသေးပါ။
+  `MM_FREEFALL_ZEPA=off` နဲ့ ပိတ်နိုင်ပြီး bridge က gate ကို
+  အားနည်းအောင် ဘယ်တော့မှ မလုပ်ပါ။
 
 Roadmap အပြည့်အစုံ: [docs/PLAN.md](docs/PLAN.md)
 
