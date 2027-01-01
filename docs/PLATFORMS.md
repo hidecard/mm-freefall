@@ -6,14 +6,17 @@
   No bundled zepa on macOS: zepa 2.14.0 has no macOS binary, so
   the brain's built-in gate runs alone unless you set
   `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK` yourself.
-  Unsigned in v0.1.0 — first open: right-click → Open, or
+  Unsigned — first open: right-click → Open, or
   System Settings → Privacy & Security → Open Anyway.
 - Executor: Go brain drives System Events. Grant **Accessibility** to
   the app/terminal running the brain:
   System Settings → Privacy & Security → Accessibility.
   Without it, Drive steps fail with a plain message naming this page.
-- Phase 2 adds Screen Recording + Microphone (voice/screen) and a
-  global talk shortcut + menu-bar presence.
+- Voice uses the native recognizer (Microphone + Speech
+  Recognition permission); screen attach needs Screen Recording
+  for the app/terminal running the brain. A global talk shortcut
+  + menu-bar presence is still roadmap (plugin versions lag the
+  pinned Flutter).
 
 ## Windows
 
@@ -22,12 +25,15 @@
   (`zepa/zepa.exe` + `zepa/policy-decision.zp`) beside it; the
   escalate-only Zepa bridge is on by default
   (`MM_FREEFALL_ZEPA=off` disables it).
-  Unsigned in v0.1.0 — SmartScreen: More info → Run anyway.
+  Unsigned — SmartScreen: More info → Run anyway.
 - Executor: Go brain uses user32 (cursor/click) + SendKeys (type/press).
   Some elevated/admin windows refuse synthetic input — that is Windows
   protecting you; Mm Freefall reports the failure instead of retrying.
-- Phase 2 adds Graphics Capture screen frames, tray presence and a
-  global talk shortcut.
+- Voice records the microphone locally and transcribes with a
+  whisper server through the brain (final text only, no
+  partials; audio never leaves the machine). Screen attach goes
+  through the brain. Tray presence + a global talk shortcut are
+  still roadmap.
 
 ## Android
 
@@ -44,11 +50,31 @@
   Disable it in the same place at any time.
 - No Go brain needed on Android; the app plans on-device (instant +
   Demo) or calls your provider directly.
-- Phase 2 adds MediaProjection screen capture (with the system consent
-  dialog every session) and on-device speech recognition.
+- Screen attach uses MediaProjection (system consent dialog
+  every session); voice uses the on-device speech recognizer.
+  Named-target click + typing read visible labels on-device
+  only; password fields are refused.
 
-## Linux / iOS
+## Linux
 
-Not in v0.1.0. Linux is Phase 4. iOS cannot automate other apps, so
-an iOS build would be Guide-only; that limit will be stated in the app
-itself if/when it ships.
+- App: Linux bundle in the release tarball, with the Go brain +
+  bundled zepa 2.14.0 beside it (bridge on by default;
+  `MM_FREEFALL_ZEPA=off` disables).
+- Executor/screen: through the brain — `xdotool` for input,
+  first available of `scrot`/`import`/`gnome-screenshot`/`grim`
+  for capture. `doctor` reports which tools it found (PATH
+  lookup only). Limits: xdotool speaks X11, so on Wayland it
+  reaches XWayland apps only; grim works only on wlroots
+  compositors; typing depends on the active X keymap.
+- Voice: records with `arecord` (alsa-utils) or `parecord`,
+  transcribed by local whisper through the brain. Speak results
+  can use `espeak-ng`/`spd-say` if installed. Missing tools are
+  reported plainly, never pretended.
+
+## iOS
+
+Guide/Dry-run only: iOS cannot control other apps, so Background
+and Drive are disabled rather than faked. Typing, instant
+commands, the planners and Guide steps work; voice and screen
+attach are not available. That limit is stated in the app
+itself.

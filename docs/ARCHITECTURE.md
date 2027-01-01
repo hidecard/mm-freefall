@@ -2,7 +2,7 @@
 
 ```
             ┌────────────────────────────────────────────┐
-  Talk /    │  Flutter app (Android · Windows · macOS)   │
+  Talk /    │  Flutter app (Android · Windows · macOS · Linux · iOS guide) │
   type  ───▶│  modes · ask · step log · companion        │
             │  instant commands · demo planner · gate    │
             └───────┬───────────────────────┬────────────┘
@@ -23,7 +23,8 @@
 
   Rust core = the shared rules, pure and tested:
   protocol · grammar (EN+MM) · safety gate · decider · timing ·
-  history policy. Zepa packs = the same rules as editable .zp
+  history policy · v1.0 diagnostics checklist. Zepa packs = the
+  same rules as editable .zp
   files; the brain-Zepa bridge (bundled beside the brain by
   default in Windows/Linux packages since v0.9.0, explicit env
   pair wins, MM_FREEFALL_ZEPA=off disables, no bundled zepa on
@@ -88,7 +89,8 @@ to disk by the brain. The server binds `127.0.0.1` by default.
 
 ## Why four languages?
 
-- **Flutter** — one polished UI for Android, Windows and macOS.
+- **Flutter** — one polished UI for Android, Windows, macOS and
+  Linux, plus an iOS Guide/Dry-run-only build.
 - **Go** — a single static binary brain: server, CLI and OS executor
   with only the standard library.
 - **Rust** — the safety-critical rules as a pure, std-only, test-heavy

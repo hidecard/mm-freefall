@@ -8,8 +8,10 @@ Mm Freefall can click and type on your device. That power is fenced:
   clicks nothing and sends nothing.
 - **Consent before acting.** Background and Drive ask once, in plain
   words, before they can execute anything.
-- **Stop is always there.** A Stop button while running; Esc on desktop.
-  (Global Esc-twice stop is Phase 2.)
+- **Stop is always there.** A Stop button while running; Esc on
+  desktop, Esc-twice stops a Live session, and touching the
+  mouse/keyboard pauses. (A global shortcut outside the app is
+  still roadmap.)
 - **Localhost brain.** The Go brain binds `127.0.0.1` by default and
   never returns or logs API keys or request text.
 
@@ -50,10 +52,13 @@ Rules that never bend:
 
 ## Permissions are yours to grant
 
-Mm Freefall never grants itself OS permissions. macOS Accessibility,
-Android AccessibilityService and (Phase 2) screen recording/microphone
-are turned on by you, in system Settings, and can be turned off there
-at any time. See [PLATFORMS.md](PLATFORMS.md).
+Mm Freefall never grants itself OS permissions. macOS
+Accessibility + Screen Recording + Microphone, the Android
+AccessibilityService, and Linux tools (xdotool/scrot/recorder)
+are turned on or installed by you, and can be turned off or
+removed at any time. See [PLATFORMS.md](PLATFORMS.md). Run
+`mm-freefall-brain doctor` for the v1.0 checklist of what is
+ready, what needs your action, and what is optional.
 
 ## Reporting a safety issue
 

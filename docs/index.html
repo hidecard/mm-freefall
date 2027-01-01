@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mm Freefall — Talk, it clicks | ပြောလိုက်၊ သူ နှိပ်ပေးမယ်</title>
-<meta name="description" content="Mm Freefall v0.9.1: a voice + screen agent for macOS, Windows, Android and Linux that works with any model — or no model at all. English and Burmese.">
+<meta name="description" content="Mm Freefall v1.0.0: a voice + screen agent for macOS, Windows, Android and Linux that works with any model — or no model at all. English and Burmese.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b7a5c'/%3E%3Cpath d='M12 5a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0V8a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v3' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/style.css">
@@ -58,14 +58,14 @@
   <!-- ======================= ENGLISH ======================= -->
   <div data-lang="en">
     <div class="hero">
-      <span class="badge">v0.9.1 · MIT · free &amp; open source</span>
+      <span class="badge">v1.0.0 · MIT · free &amp; open source</span>
       <h1>Mm Freefall</h1>
       <p class="tag">Talk, it clicks.</p>
       <p class="lead">A voice + screen agent for <b>macOS, Windows, Android and Linux</b> that works
         with any model — or no model at all. It starts in Dry-run: nothing is clicked,
         nothing is sent, until you say so.</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download v0.9.1</a>
+        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download v1.0.0</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
       </div>
@@ -106,7 +106,7 @@
     </section>
 
     <section data-sec="features">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Features in v0.9.1</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Features in v1.0.0</h2>
       <p class="sub">One grammar, one safety gate, the same rules in Dart, Go, Rust and Zepa.</p>
       <div class="grid">
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Instant commands, no model</h3>
@@ -124,7 +124,7 @@
             refused</b>; out-of-bounds clicks are refused. Implemented and tested in Dart, Go and Rust.</p></div>
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>Voice input</h3>
           <p>Push-to-talk on Android and macOS, Burmese my-MM + English, partials live. Final text
-            fills the field for your review — it never auto-runs. Windows: typing, or whisper-local via the brain.</p></div>
+            fills the field for your review — it never auto-runs. Windows/Linux record locally and transcribe with whisper via the brain.</p></div>
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Screen attach &amp; Live</h3>
           <p>One-shot capture with consent + thumbnail preview; sent to a vision model only when you
             attached it <b>and</b> the send-screen toggle is ON (default OFF). Live mode adds an opt-in
@@ -144,6 +144,11 @@
             on by default (source bundled/env/off shown in doctor, health and the app;
             <code>MM_FREEFALL_ZEPA=off</code> disables). macOS has no bundled zepa yet (no macOS binary
             upstream). Android ships split-per-ABI APKs instead of one universal APK.</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>v1.0 diagnostics checklist</h3>
+          <p>Brain <code>doctor</code> ends with a checklist — version, planner, listen address,
+            executor, screen, whisper, Zepa bridge, gate, history, update — each
+            <code>ready</code> / <code>action_needed</code> / <code>optional</code> /
+            <code>not_available</code>. Mirrored in Rust and Zepa. No new acting power.</p></div>
       </div>
     </section>
 
@@ -155,8 +160,8 @@
         <tbody>
           <tr><td>Android</td><td>APK</td><td>In-app AccessibilityService you enable yourself: tap, swipe, scroll, back/home/recents, click by name + type (password refused)</td><td>Native recognizer, my-MM + English</td></tr>
           <tr><td>macOS</td><td>App in release zip</td><td>Go brain via System Events — grant Accessibility to the app/terminal running the brain</td><td>Native recognizer, my-MM + English</td></tr>
-          <tr><td>Windows</td><td>Zip, run the exe</td><td>Go brain via user32 + SendKeys; elevated windows may refuse synthetic input, reported plainly</td><td>Typing, or whisper-local via the brain</td></tr>
-          <tr><td>Linux</td><td>From source / brain</td><td>Executes via the Go brain with xdotool/scrot (v0.5)</td><td>Typing / whisper-local</td></tr>
+          <tr><td>Windows</td><td>Zip, run the exe</td><td>Go brain via user32 + SendKeys; elevated windows may refuse synthetic input, reported plainly</td><td>Records locally, whisper via the brain</td></tr>
+          <tr><td>Linux</td><td>Release tarball</td><td>Executes via the Go brain with xdotool/scrot (v0.5)</td><td>arecord/parecord + whisper via the brain</td></tr>
           <tr><td>iOS</td><td>Guide-only</td><td>iOS cannot control other apps, so Guide/Dry-run only — stated plainly in the app</td><td>—</td></tr>
         </tbody>
       </table></div>
@@ -200,8 +205,8 @@ cd core/rust &amp;&amp; cargo test                              # the shared rul
       <div class="grid">
         <div class="card"><h3>Zepa packs (<code>.zp</code>)</h3>
           <p>Instant commands, safety policy, voice/screen, live notes, platform/TTS, stream-privacy,
-            update/voice, history, policy-decision and bundled-zepa rules, mirroring the enforced Rust core with
-            self-checks. Native zepa runs all 12 packs.</p>
+            update/voice, history, policy-decision, bundled-zepa and diagnostics rules, mirroring the enforced Rust core with
+            self-checks. Native zepa runs all 13 packs.</p>
           <pre><code>zepa run zepa/instant-commands.zp
 zepa run zepa/safety-policy.zp</code></pre></div>
         <div class="card"><h3>Community registry</h3>
@@ -252,6 +257,7 @@ mm-freefall-brain mcp
           <tr><td>Background / Drive with a model</td><td>Your request text; actions execute locally</td><td>Your chosen provider (text only)</td></tr>
           <tr><td>Ollama (local)</td><td>Your request text</td><td>Your own machine (127.0.0.1)</td></tr>
           <tr><td>Voice (Android/macOS)</td><td>Audio to the OS speech service you enabled</td><td>Your device OS speech service</td></tr>
+          <tr><td>Voice (Windows/Linux)</td><td>Recorded audio to the local brain, then whisper on this machine only</td><td>Your own machine (127.0.0.1)</td></tr>
           <tr><td>Screen attach</td><td>One frame, only when attached and send-screen is ON</td><td>Your chosen provider</td></tr>
         </tbody>
       </table></div>
@@ -261,9 +267,9 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="limits">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Honest limits (v0.9.1)</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Honest limits (v1.0.0)</h2>
       <div class="grid">
-        <div class="card"><h3>Voice</h3><p>Android + macOS native recognizers (Burmese availability depends on the device/OS speech service); Windows has no native recognizer wired yet — typing, or whisper-local via the brain.</p></div>
+        <div class="card"><h3>Voice</h3><p>Android + macOS native recognizers (Burmese availability depends on the device/OS speech service); Windows/Linux record locally and transcribe with whisper via the brain (no partials), or type.</p></div>
         <div class="card"><h3>Screen</h3><p>Attach is one-shot; continuous change-gated frames run inside Live sessions. Vision coordinates are rescaled frame→display when dimensions are known, never guessed.</p></div>
         <div class="card"><h3>Builds</h3><p>Unsigned; macOS/Windows executors are CI-built and cross-compiled, real-machine verification is in progress. Android named-target finding and typing shipped in v0.5.0; real-device verification is still owed.</p></div>
         <div class="card"><h3>iOS</h3><p>Guide/Dry-run only — iOS cannot control other apps. That limit is stated plainly, not worked around.</p></div>
@@ -275,14 +281,14 @@ mm-freefall-brain mcp
   <!-- ======================= မြန်မာ ======================= -->
   <div data-lang="mm" hidden>
     <div class="hero">
-      <span class="badge">v0.9.1 · MIT · အခမဲ့ open source</span>
+      <span class="badge">v1.0.0 · MIT · အခမဲ့ open source</span>
       <h1>Mm Freefall</h1>
       <p class="tag">ပြောလိုက်၊ သူ နှိပ်ပေးမယ်။</p>
       <p class="lead"><b>macOS, Windows, Android, Linux</b> အတွက် voice + screen agent —
         model ကြိုက်တာနဲ့ သုံးလို့ရတယ်၊ model မရှိလည်း ရတယ်။
         Dry-run နဲ့ စတယ် — ကိုယ်မပြောမချင်း ဘာမှ မနှိပ်ဘူး၊ ဘာမှ မပို့ဘူး။</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>v0.9.1 Download</a>
+        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>v1.0.0 Download</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
       </div>
@@ -323,7 +329,7 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="features">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>v0.9.1 မှာ ပါတာ</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>v1.0.0 မှာ ပါတာ</h2>
       <p class="sub">Grammar တစ်ခု၊ safety gate တစ်ခု — Dart, Go, Rust, Zepa အားလုံးမှာ စည်းမျဉ်း အတူတူပဲ။</p>
       <div class="grid">
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Instant commands — model မလို</h3>
@@ -342,7 +348,7 @@ mm-freefall-brain mcp
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>Voice input</h3>
           <p>Android / macOS push-to-talk၊ မြန်မာ my-MM + English၊ ပြောနေတုန်း စာပေါ်တယ်။
             ပြောပြီးတာ field ထဲ ဝင်တယ်၊ ကိုယ်စစ်ပြီးမှ Run နှိပ်ရတယ် (auto မလုပ်ဘူး)။
-            Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။</p></div>
+            Windows/Linux က စက်ထဲမှာ မှတ်တမ်းတင်ပြီး brain ကနေ whisper နဲ့ စာသားပြောင်းတယ်။</p></div>
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Screen attach နဲ့ Live</h3>
           <p>Consent + preview နဲ့ တစ်ပုံဖမ်းပြီး toggle ON မှ model ဆီ ပို့တယ် (default OFF)။
             Live mode မှာ voice + screen session၊ change-gated frame၊ private mode၊
@@ -362,6 +368,11 @@ mm-freefall-brain mcp
             ပုံမှန် ဖွင့်ထားပါတယ် (source bundled/env/off ကို doctor, health, app မှာ ပြတယ်၊
             <code>MM_FREEFALL_ZEPA=off</code> နဲ့ ပိတ်နိုင်တယ်)။ macOS မှာ zepa ပါမလာသေးပါ။
             Android က universal APK အစား split-per-ABI APK တွေ ပေးလို့ download ပိုသေးတယ်။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>v1.0 diagnostics checklist</h3>
+          <p>Brain <code>doctor</code> အဆုံးမှာ checklist ပါတယ် — version, planner, listen address,
+            executor, screen, whisper, Zepa bridge, gate, history, update တစ်ခုချင်းစီကို
+            <code>ready</code> / <code>action_needed</code> / <code>optional</code> /
+            <code>not_available</code> လို့ ပြတယ်။ Rust နဲ့ Zepa မှာလည်း အတူတူပဲ။</p></div>
       </div>
     </section>
 
@@ -373,8 +384,8 @@ mm-freefall-brain mcp
         <tbody>
           <tr><td>Android</td><td>APK</td><td>ကိုယ်တိုင် ဖွင့်ပေးရတဲ့ AccessibilityService — tap, swipe, scroll, back/home/recents, နာမည်နဲ့ နှိပ် + စာရိုက် (password ငြင်း)</td><td>Native recognizer, my-MM + English</td></tr>
           <tr><td>macOS</td><td>Release zip ထဲက app</td><td>Go brain က System Events နဲ့ — brain run တဲ့ app/terminal ကို Accessibility ပေးပါ</td><td>Native recognizer, my-MM + English</td></tr>
-          <tr><td>Windows</td><td>Zip, exe run</td><td>Go brain က user32 + SendKeys နဲ့၊ admin window တွေက ငြင်းရင် ရှင်းရှင်း အစီရင်ခံတယ်</td><td>စာရိုက် ဒါမှမဟုတ် whisper-local</td></tr>
-          <tr><td>Linux</td><td>Source / brain</td><td>Go brain က xdotool/scrot နဲ့ လုပ်တယ် (v0.5)</td><td>စာရိုက် / whisper-local</td></tr>
+          <tr><td>Windows</td><td>Zip, exe run</td><td>Go brain က user32 + SendKeys နဲ့၊ admin window တွေက ငြင်းရင် ရှင်းရှင်း အစီရင်ခံတယ်</td><td>စက်ထဲ မှတ်တမ်းတင်၊ brain ကနေ whisper</td></tr>
+          <tr><td>Linux</td><td>Release tarball</td><td>Go brain က xdotool/scrot နဲ့ လုပ်တယ် (v0.5)</td><td>arecord/parecord + brain ကနေ whisper</td></tr>
           <tr><td>iOS</td><td>Guide-only</td><td>iOS က တခြား app ကို ထိန်းလို့ မရလို့ Guide/Dry-run ပဲ — app ထဲမှာ ရှင်းရှင်း ရေးထားတယ်</td><td>—</td></tr>
         </tbody>
       </table></div>
@@ -419,7 +430,8 @@ cd core/rust &amp;&amp; cargo test</code></pre>
       <div class="grid">
         <div class="card"><h3>Zepa packs (<code>.zp</code>)</h3>
           <p>Instant commands, safety policy, voice/screen, live notes, platform/TTS,
-            stream-privacy စည်းမျဉ်းတွေ — Rust core နဲ့ ကိုက်အောင် self-check ပါပြီး။</p>
+            stream-privacy, update/voice, history, policy-decision, bundled-zepa, diagnostics
+            စည်းမျဉ်းတွေ — Rust core နဲ့ ကိုက်အောင် self-check ပါပြီး။ Native zepa က pack ၁၃ ခုလုံး run တယ်။</p>
           <pre><code>zepa run zepa/instant-commands.zp
 zepa run zepa/safety-policy.zp</code></pre></div>
         <div class="card"><h3>Community registry</h3>
@@ -481,9 +493,9 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="limits">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>အမှန်အတိုင်း ကန့်သတ်ချက် (v0.9.1)</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>အမှန်အတိုင်း ကန့်သတ်ချက် (v1.0.0)</h2>
       <div class="grid">
-        <div class="card"><h3>Voice</h3><p>Android + macOS ပဲ (မြန်မာ ရမရက စက်/OS speech service ပေါ် မူတည်)၊ Windows က native recognizer မပါသေးဘူး — စာရိုက် ဒါမှမဟုတ် whisper-local။</p></div>
+        <div class="card"><h3>Voice</h3><p>Android + macOS native recognizer (မြန်မာ ရမရက စက်/OS speech service ပေါ် မူတည်)၊ Windows/Linux က စက်ထဲမှာ မှတ်တမ်းတင်ပြီး brain ကနေ whisper နဲ့ စာသားပြောင်းတယ် (partials မပါ)၊ ဒါမှမဟုတ် စာရိုက်ပါ။</p></div>
         <div class="card"><h3>Screen</h3><p>Attach က တစ်ပုံချင်းပဲ၊ continuous change-gated frame က Live session ထဲမှာ run တယ်။ Vision coordinate ကို အရွယ်အစား သိမှ frame→display ပြန်တွက်တယ်၊ ခန့်မှန်း မလုပ်ဘူး။</p></div>
         <div class="card"><h3>Builds</h3><p>Unsigned ပါ။ macOS/Windows executor က CI build + cross-compile၊ တကယ့်စက်မှာ စစ်တာ လုပ်နေတုန်း။ Android နာမည်နဲ့နှိပ်/ရိုက် v0.5.0 မှာ ပါပြီး၊ တကယ့်ဖုန်းမှာ စစ်ဖို့ ကျန်သေးတယ်။</p></div>
         <div class="card"><h3>iOS</h3><p>Guide/Dry-run ပဲ — iOS က တခြား app ကို ထိန်းလို့ မရဘူး။ အဲဒီ ကန့်သတ်ချက်ကို ရှင်းရှင်း ရေးထားတယ်။</p></div>
@@ -504,8 +516,8 @@ mm-freefall-brain mcp
       <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PRIVACY.md">Privacy</a>
       <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PLATFORMS.md">Platforms</a>
     </nav>
-    <p><span data-lang="en">Mm Freefall v0.9.1 · MIT license. An original implementation inspired by the
-      open-source Freefall project (MIT); no Freefall code is copied. Dark mode follows your system.</span><span data-lang="mm" hidden>Mm Freefall v0.9.1 · MIT license။ Freefall (MIT) ကို ref ယူပြီး
+    <p><span data-lang="en">Mm Freefall v1.0.0 · MIT license. An original implementation inspired by the
+      open-source Freefall project (MIT); no Freefall code is copied. Dark mode follows your system.</span><span data-lang="mm" hidden>Mm Freefall v1.0.0 · MIT license။ Freefall (MIT) ကို ref ယူပြီး
       အစကနေ ကိုယ်ပိုင် ပြန်ဆောက်ထားတာ၊ code copy မယူထားဘူး။ Dark mode က system အတိုင်းပဲ။</span></p>
   </div>
 </footer>

@@ -57,7 +57,7 @@ cleverness, so:
   in a SHA-256-indexed registry; validators reject risky actions,
   secrets, and any wording that tries to disable confirmations.
 
-### What is in v0.5.0
+### What is in v1.0.0
 
 Four modes (Dry-run, Guide, Background, Drive), push-to-talk voice
 that fills the field for your review and never auto-runs, one-shot
@@ -65,8 +65,13 @@ screen attach sent to a vision model only when you attached it *and*
 the send-screen toggle is on (default off), opt-in turn-based Live
 sessions, per-app notes that can never disable confirms, replay/bench
 timing, an MCP server behind the same gate, Android named-target
-click + typing, Linux execution via the brain, and optional
-speak-results.
+click + typing, Linux execution via the brain, optional
+speak-results, continuous change-gated Live frames with private
+mode, opt-in redacted history, the escalate-only Zepa policy
+bridge (bundled on Windows/Linux), split-per-ABI Android APKs,
+Demo live fully offline, and a brain `doctor` v1.0 checklist
+that names what is ready, what needs your action, and what is
+optional — mirrored in Rust and Zepa.
 
 ### Honest limits
 
@@ -76,12 +81,14 @@ speak-results.
   accounts/keystores.
 - Desktop executors are CI-built and cross-compiled; **real-machine
   verification is still in progress**, so treat Drive mode as early.
-- Voice is native on Android/macOS; **Windows has no native
-  recognizer wired yet** — typing, or whisper-local via the brain.
-  Burmese recognition depends on your device/OS speech service.
-- Screen is one-shot attach plus turn-based Live, **not continuous
-  streaming**; per-app exclusion/private mode is still roadmap.
-  Vision click coordinates are in the downscaled image's pixel space.
+- Voice is native on Android/macOS; Windows/Linux record locally
+  and transcribe with whisper through the brain (final text
+  only, no partials). Burmese recognition depends on your
+  device/OS speech service.
+- Screen is one-shot attach plus change-gated frames inside
+  turn-based Live, **not realtime streaming**. Vision
+  coordinates are rescaled frame→display when dimensions are
+  known, never guessed.
 - iOS cannot control other apps, so it is Guide/Dry-run only. Linux
   execution uses xdotool/scrot, with Wayland limits.
 - The MCP server is built and tested locally; real third-party MCP
@@ -134,8 +141,9 @@ Why I built it this way:
 Honest limits, so nobody is surprised: builds are unsigned (expect
 SmartScreen/Gatekeeper/unknown-source warnings; SHA256SUMS provided);
 desktop executors are CI-built and real-machine verification is still
-in progress; Windows voice is typing or whisper-local for now; screen
-is one-shot/turn-based, not continuous streaming; Burmese speech
+in progress; Windows/Linux voice is local recording + whisper via
+the brain (no partials); screen is one-shot attach plus
+change-gated Live frames, not realtime streaming; Burmese speech
 depends on your device's speech service.
 
 If you try it, start in Dry-run ("See it work" needs no key or

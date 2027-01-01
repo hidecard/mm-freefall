@@ -1,8 +1,8 @@
 # Privacy — what leaves your device
 
 Short version: **in Demo and Dry-run, nothing leaves your device.**
-With a hosted model, your request text (and, from Phase 2, screen
-frames you consent to) goes to the provider *you* chose — and the app
+With a hosted model, your request text (and screen frames you
+consent to attach) goes to the provider *you* chose — and the app
 tells you that before the first send.
 
 | Situation | What is sent | To whom |
@@ -13,7 +13,9 @@ tells you that before the first send.
 | Background / Drive with a model | Your request text; actions execute locally | Your chosen provider (text only) |
 | Ollama (local) | Your request text | Your own machine (`127.0.0.1`) |
 | Voice (Android/macOS) | Audio to the OS speech service you enabled | Your device OS speech service |
+| Voice (Windows/Linux) | Recorded audio to the local brain, then to a whisper server on this machine only | Your own machine (127.0.0.1) |
 | Screen attach (v0.2) | One frame, only when you attached it and send-screen is ON | Your chosen provider |
+| Live frames (v0.6) | Change-gated frames inside a consented Live session; private mode / excluded apps block capture | Your chosen provider |
 | Whisper-local transcribe | Audio to 127.0.0.1 only, redirects/proxies refused | Your own machine |
 | Update check (v0.7) | One metadata request, no key/token | GitHub releases API |
 | History (v0.8) | Nothing sent; saved only if you opt in (`save_history`), redacted, memory only, last 20 | Your own machine |
@@ -36,6 +38,9 @@ Details:
   and `DELETE /v1/history` clears them.
 - **No account, no analytics, no tracking**.
 - **Android AccessibilityService** can see screen content when you
-  enable it — that is how Android automation works. Mm Freefall uses
-  it only to perform the actions you approved, and you can disable it
-  in Android Settings at any time.
+  enable it (`canRetrieveWindowContent=true` since v0.5.0, for
+  click-by-name) — that is how Android automation works. Visible
+  labels are matched on-device only and are never sent anywhere
+  by the service. Mm Freefall uses it only to perform the actions
+  you approved, and you can disable it in Android Settings at
+  any time.

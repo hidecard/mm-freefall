@@ -1,6 +1,7 @@
 # Mm Freefall — Plan
 
-Mm Freefall is a voice + screen agent for **macOS, Windows and Android**:
+Mm Freefall is a voice + screen agent for **macOS, Windows, Android
+and Linux** (iOS Guide/Dry-run only):
 you talk or type what you want, it plans the steps, shows them, and — only
 in the modes you allow — clicks and types for you.
 
@@ -10,7 +11,7 @@ No Freefall code is copied; the stack, code and docs here are our own:
 
 | Layer | Tech | Job |
 | --- | --- | --- |
-| App | **Flutter** (Dart) | One UI for Android, Windows, macOS. Modes, ask/talk, step log, companion preview, settings, consent and confirm dialogs. |
+| App | **Flutter** (Dart) | One UI for Android, Windows, macOS, Linux (iOS guide-only). Modes, ask/talk, step log, companion preview, settings, consent and confirm dialogs. |
 | Brain | **Go** | Local server + CLI. Provider gateway (any OpenAI-compatible model, Ollama, Demo), planner, fast decider, desktop executor (macOS/Windows), `doctor`. |
 | Core | **Rust** | Safety gate, one-command-per-line protocol, instant-command grammar (English + Burmese), decider heuristics, timing log. Pure, std-only, heavily tested. Never clicks anything itself. |
 | Packs | **Zepa** (`.zp`) | Human-readable, editable rule packs: instant commands, safety policy, per-app notes. The same rules the app/brain/core enforce, in Smith's own language. |
@@ -138,6 +139,14 @@ Known limits of v0.1.0 (stated plainly, not hidden):
 - [x] TTS speak results (Android/macOS/Linux, default OFF).
 - Global shortcut/tray: skipped, plugin versions old vs pinned Flutter; revisit on Flutter bump.
 
+### Phase 6 — Screen streaming + privacy (v0.6.0, shipped)
+
+- [x] Continuous screen in Live, change-gated, never sent alone.
+- [x] Private mode + per-app exclusion (screen blocked, instant/demo work).
+- [x] Vision coordinate rescaling frame→display, no guessing.
+- [x] Community files: issue/PR templates, CONTRIBUTING EN+MM, SECURITY, roadmap, launch drafts.
+
+
 ### Phase 7 — Update check + voice hardening (v0.7.0)
 
 - [x] Check-only update check (Go `update-check`, GitHub releases API,
@@ -203,19 +212,64 @@ Known limits of v0.1.0 (stated plainly, not hidden):
   `bundled-zepa.zp` (12 packs), version 0.9.0 everywhere
   (Flutter 0.9.0+9), docs sweep EN + MM.
 
-### Phase 6 — Screen streaming + privacy (v0.6.0, shipped)
+### v0.9.1 — Demo live + Android voice fix (shipped)
 
-- [x] Continuous screen in Live, change-gated, never sent alone.
-- [x] Private mode + per-app exclusion (screen blocked, instant/demo work).
-- [x] Vision coordinate rescaling frame→display, no guessing.
-- [x] Community files: issue/PR templates, CONTRIBUTING EN+MM, SECURITY, roadmap, launch drafts.
+- [x] Demo preselected on first open; Demo live sessions fully
+  offline (instant commands + scripted planner, typed/voice
+  turns, screen preview-only, voice failure falls back to
+  typing). Android SpeechRecognizer destroy/recreate per
+  session, permission + availability checks, ERROR_CLIENT (5)
+  retried once, plain EN/MM cause messages; Burmese device
+  locale starts in Burmese.
+
+### Phase 10 — Diagnostics + consistency audit (v1.0.0)
+
+- [x] Brain `doctor` v1.0 checklist (`v1_checklist` in
+  `GET /v1/doctor`, printed by the CLI, served by the MCP
+  doctor tool): version / planner / listen_address / executor /
+  screen_capture / whisper / zepa_bridge / safety_gate /
+  history / update_check, each `ready` / `action_needed` /
+  `optional` / `not_available` with a plain detail. Derived
+  from the doctor report only — probes nothing new, runs
+  nothing, captures nothing, never carries a key value.
+  A non-loopback listen address and a half-set Zepa bridge are
+  `action_needed`; no whisper / bridge off / history off /
+  manual update check are `optional`, supported setups.
+- [x] Rust mirror: `diagnostics` module (pure, EN+MM labels,
+  same ids/statuses) + `diagnostics-demo`; `doctor` module list
+  and platform line corrected.
+- [x] Zepa mirror: `zepa/diagnostics.zp` (13 packs; CI runs
+  every `zepa/*.zp` natively, asserts included).
+- [x] Platform-matrix audit: Rust `platform.rs` and
+  `zepa/platform-tts.zp` were stale since Phase 5 (Linux
+  "cannot capture/execute yet", Windows/Linux voice "not
+  wired"). Both now match the app matrix: Linux screen via
+  brain scrot, execution via xdotool, voice via
+  arecord/parecord + brain whisper, speak via
+  espeak-ng/spd-say; Windows voice via brain whisper,
+  speak-results not wired. EN+MM limit lines copied from the
+  Dart matrix.
+- [x] Version/links/limits sweep: 1.0.0 in Go, Rust, README
+  EN+MM, docs site EN+MM, ROADMAP, PLAN, brain/core/zepa
+  READMEs and the release workflow default + notes. Stale
+  limits fixed wherever they survived (PLATFORMS Phase-2
+  wording, PRIVACY Android content labels, SAFETY Esc-twice,
+  README_MM screen limit, launch drafts, release-notes screen
+  limit). Historical phase entries keep their shipped version
+  numbers — they are history, not current claims.
+- Honest limits unchanged by v1.0: builds unsigned (signing
+  owner-gated), no signed auto-update, macOS has no bundled
+  zepa (no upstream macOS binary), desktop executors and
+  Android named-target still owe real-machine verification,
+  MCP real-client verification still owed. v1.0 adds no acting
+  power; gate, modes and consent are unchanged.
 
 ## Repository layout
 
 ```
 mm-freefall/
   lib/                  Flutter app (Dart)
-  android/ windows/ macos/   Flutter platform runners (+ Android service)
+  android/ windows/ macos/ linux/ ios/   Flutter platform runners (+ Android service)
   test/                 Dart tests
   brain/go/             Go brain (server, CLI, executor)
   core/rust/            Rust core (gate, grammar, protocol)
@@ -226,7 +280,8 @@ mm-freefall/
 
 ## Release rule
 
-Every release ships Android + Windows + macOS assets together with
-`SHA256SUMS`, built by the release workflow from the tagged source.
+Every release ships Android (split-per-ABI) + Windows + macOS +
+Linux assets, brain/core binaries and `SHA256SUMS` together,
+built by the release workflow from the tagged source.
 If a platform runner is unavailable, the release notes say so in the
 same release — never silently missing.
