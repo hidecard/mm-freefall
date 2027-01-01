@@ -10,12 +10,18 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Overlay ("draw over other apps") permission status/settings
-         (v1.1.0): declared so Android lists Mm Freefall on that
-         settings screen and Settings.canDrawOverlays can report
-         the user's choice. This version draws NO floating window;
-         the companion stays in-app. -->
+    <!-- Overlay ("draw over other apps") permission (v1.1.0
+         status/settings; v1.2.0 floating companion): the small
+         parachute/status window is drawn only while the in-app
+         toggle (default OFF) is on AND the user granted this
+         permission; revoking it removes the window. It reads no
+         screen content and cannot tap anything. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Routine daily reminders (v1.2.0): restore the inexact
+         AlarmManager reminder alarms after reboot. A reminder
+         only posts a notification that opens the app to confirm;
+         it never runs a routine by itself. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
         android:label="Mm Freefall"
         android:name="${applicationName}"
@@ -58,6 +64,20 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+        <!-- Routine reminder alarm (v1.2.0): posts the reminder
+             notification and schedules the next day. Not exported;
+             only our own alarm PendingIntent reaches it. -->
+        <receiver
+            android:name=".RoutineReminderReceiver"
+            android:exported="false" />
+        <!-- Restores routine reminder alarms after reboot. -->
+        <receiver
+            android:name=".RoutineBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <!-- Runs only during a user-initiated one-shot screen capture. -->
         <service
             android:name=".ScreenCaptureService"
