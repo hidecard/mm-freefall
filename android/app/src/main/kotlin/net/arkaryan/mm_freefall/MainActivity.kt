@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -26,6 +28,14 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.abs
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -74,14 +84,20 @@ import java.util.Locale
  *    for the live session and frames are grabbed on Dart's request
  *    only (interval/private/background/session rules live in Dart);
  *    captureSessionStop, projection stop, or destroy tears it down.
- *  - "mm_freefall/companion" (v1.1.0): moveTaskToBack for the
- *    opt-in, consented auto-minimize in Background mode (Dart
- *    decides when; never when a confirmation dialog is pending),
- *    plus overlay ("draw over other apps") permission status via
- *    Settings.canDrawOverlays and opening that system settings
- *    screen. This version draws no floating window — the
- *    companion stays in-app; the permission is only reported and
- *    user-controlled here.
+ *  - "mm_freefall/companion" (v1.1.0, floating window v1.2.0):
+ *    moveTaskToBack for the opt-in, consented auto-minimize in
+ *    Background mode (Dart decides when; never when a
+ *    confirmation dialog is pending); overlay ("draw over other
+ *    apps") permission status/settings; the floating companion
+ *    window itself (small parachute + status + Stop,
+ *    TYPE_APPLICATION_OVERLAY via WindowManager, shown only
+ *    when Dart's default-OFF toggle is on AND
+ *    Settings.canDrawOverlays is granted — re-checked here and
+ *    polled while shown, so revoking the permission removes
+ *    it); and routine-reminder sync (AlarmManager +
+ *    notification, see RoutineReminders). The floating window
+ *    reads no screen content and cannot tap anything; tap opens
+ *    this app, Stop calls back to Dart to stop the run.
  */
 class MainActivity : FlutterActivity() {
 
@@ -129,6 +145,27 @@ class MainActivity : FlutterActivity() {
     private var pendingTtsResult: MethodChannel.Result? = null
     private var pendingTtsText: String = ""
     private var pendingTtsLocale: String = "en-US"
+
+    // Floating companion overlay (v1.2.0): one WindowManager
+    // view owned by this activity (application context, so it
+    // survives auto-minimize), removed on Stop, toggle-off,
+    // permission loss, or destroy.
+    private var companionChannel: MethodChannel? = null
+    private var overlayView: View? = null
+    private var overlayStatusText: TextView? = null
+    private var overlayStopButton: Button? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private val overlayPermissionPoll = object : Runnable {
+        override fun run() {
+            if (overlayView == null) return
+            if (!Settings.canDrawOverlays(this@MainActivity)) {
+                hideFloatingOverlay()
+                companionChannel?.invokeMethod("overlayPermissionLost", null)
+                return
+            }
+            mainHandler.postDelayed(this, OVERLAY_POLL_MS)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -299,8 +336,8 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        MethodChannel(messenger, "mm_freefall/companion")
-            .setMethodCallHandler { call, result ->
+        companionChannel = MethodChannel(messenger, "mm_freefall/companion")
+        companionChannel?.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "moveTaskToBack" -> {
                         // Sends this task to the background so a
@@ -320,7 +357,12 @@ class MainActivity : FlutterActivity() {
                         } catch (e: Exception) {
                             false
                         }
-                        result.success(mapOf("canDrawOverlays" to canDraw))
+                        result.success(
+                            mapOf(
+                                "canDrawOverlays" to canDraw,
+                                "overlayShowing" to (overlayView != null),
+                            )
+                        )
                     }
                     "openOverlaySettings" -> {
                         // Opens the system "Draw over other apps"
@@ -348,6 +390,44 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(opened)
                     }
+                    "showOverlay" -> {
+                        // Dart only asks when its default-OFF
+                        // toggle is on; the grant is re-checked
+                        // natively before anything is drawn.
+                        val status = call.argument<String>("status")
+                            ?.take(80) ?: "Ready"
+                        val stopLabel = call.argument<String>("stopLabel")
+                            ?.take(24) ?: "Stop"
+                        result.success(showFloatingOverlay(status, stopLabel))
+                    }
+                    "hideOverlay" -> {
+                        hideFloatingOverlay()
+                        result.success(true)
+                    }
+                    "syncRoutineReminders" -> {
+                        val raw = call.argument<List<*>>("reminders")
+                            ?: emptyList<Any>()
+                        val reminders = raw.mapNotNull { entry ->
+                            val map = entry as? Map<*, *>
+                                ?: return@mapNotNull null
+                            val minutes = (map["minutes"] as? Number)
+                                ?.toInt() ?: return@mapNotNull null
+                            if (minutes !in 0..1439) {
+                                return@mapNotNull null
+                            }
+                            RoutineReminder(
+                                name = map["name"]?.toString() ?: "",
+                                minutes = minutes,
+                                title = map["title"]?.toString() ?: "",
+                                body = map["body"]?.toString() ?: "",
+                            )
+                        }
+                        RoutineReminders.sync(this, reminders)
+                        result.success(true)
+                    }
+                    "requestNotificationPermission" -> {
+                        result.success(requestNotificationPermission())
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -367,6 +447,203 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+
+    // ------------------------------------------------- floating companion
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    /**
+     * Shows/updates the small floating companion window
+     * (v1.2.0): parachute + status + Stop, draggable, tap opens
+     * the app. Returns false and draws nothing when the overlay
+     * permission is not granted, whatever Dart believed.
+     */
+    private fun showFloatingOverlay(status: String, stopLabel: String): Boolean {
+        if (!Settings.canDrawOverlays(this)) {
+            hideFloatingOverlay()
+            return false
+        }
+        overlayStatusText?.text = status
+        overlayStopButton?.text = stopLabel
+        if (overlayView != null) return true
+
+        val parachute = TextView(this).apply {
+            text = "\uD83E\uDE82" // parachute
+            textSize = 20f
+            contentDescription = "Mm Freefall floating companion"
+        }
+        val statusText = TextView(this).apply {
+            text = status
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            maxWidth = dp(170)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val stopButton = Button(this).apply {
+            text = stopLabel
+            textSize = 12f
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = dp(40)
+            minimumHeight = dp(40)
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener {
+                hideFloatingOverlay()
+                companionChannel?.invokeMethod("overlayStopRequested", null)
+            }
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.argb(235, 10, 60, 52))
+            }
+            addView(parachute)
+            addView(
+                statusText,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { setMargins(dp(6), 0, dp(8), 0) },
+            )
+            addView(stopButton)
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            },
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(72)
+        }
+
+        // Drag to move; a tap (barely moved) opens the app. The
+        // Stop button keeps its own click.
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        container.setOnTouchListener { view, event ->
+            val windowManager =
+                getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    // Gravity is TOP|END: moving right shrinks x.
+                    params.x = startX - (event.rawX - downRawX).toInt()
+                    params.y = startY + (event.rawY - downRawY).toInt()
+                    try {
+                        windowManager.updateViewLayout(view, params)
+                    } catch (e: Exception) {
+                        // View already removed; nothing to move.
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val moved = abs(event.rawX - downRawX) +
+                        abs(event.rawY - downRawY)
+                    if (moved < dp(10)) {
+                        view.performClick()
+                        openAppFromOverlay()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        return try {
+            val windowManager =
+                getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            windowManager.addView(container, params)
+            overlayView = container
+            overlayStatusText = statusText
+            overlayStopButton = stopButton
+            overlayParams = params
+            mainHandler.removeCallbacks(overlayPermissionPoll)
+            mainHandler.postDelayed(overlayPermissionPoll, OVERLAY_POLL_MS)
+            true
+        } catch (e: Exception) {
+            // Permission revoked between check and add, or the
+            // window was refused: draw nothing, report plainly.
+            overlayView = null
+            overlayStatusText = null
+            overlayStopButton = null
+            overlayParams = null
+            false
+        }
+    }
+
+    private fun hideFloatingOverlay() {
+        mainHandler.removeCallbacks(overlayPermissionPoll)
+        val view = overlayView ?: return
+        overlayView = null
+        overlayStatusText = null
+        overlayStopButton = null
+        overlayParams = null
+        try {
+            val windowManager =
+                getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            windowManager.removeView(view)
+        } catch (e: Exception) {
+            // Already removed by the system (permission revoked).
+        }
+    }
+
+    private fun openAppFromOverlay() {
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                )
+            )
+        } catch (e: Exception) {
+            // Nothing sensible to do; the window stays.
+        }
+    }
+
+    /** Android 13+ notification permission for routine
+     * reminders; asked only when the user sets a reminder. */
+    private fun requestNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return true
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQUEST_POST_NOTIFICATIONS,
+        )
+        // The system dialog decides; the due banner works either
+        // way, so this is not a failure to report.
+        return true
     }
 
     // ------------------------------------------------------------ tts
@@ -1686,6 +1963,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        hideFloatingOverlay()
         voiceGeneration++
         voiceDialogActive = false
         cancelVoiceRunnables()
@@ -1730,5 +2008,7 @@ class MainActivity : FlutterActivity() {
         private const val RECOGNIZER_SETTLE_MS = 300L
         private const val RECOGNIZER_RETRY_MS = 400L
         private const val STOP_FALLBACK_MS = 1800L
+        private const val REQUEST_POST_NOTIFICATIONS = 4205
+        private const val OVERLAY_POLL_MS = 4000L
     }
 }
