@@ -9,7 +9,8 @@ Android** that works with any model — or no model at all.
 
 [မြန်မာဘာသာ](README_MM.md) · [Plan](docs/PLAN.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [Safety](docs/SAFETY.md) ·
-[Privacy](docs/PRIVACY.md) · [Platforms](docs/PLATFORMS.md)
+[Privacy](docs/PRIVACY.md) · [Platforms](docs/PLATFORMS.md) ·
+[Roadmap](docs/ROADMAP.md)
 
 Mm Freefall is an original implementation inspired by the open-source
 [Freefall](https://github.com/walidboulanouar/freefall) project (MIT).
@@ -79,7 +80,23 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.9.1
+## Features in v1.0.0
+
+- **v1.0 diagnostics + consistency audit (v1.0.0)** — the Go
+  brain's `doctor` (and `GET /v1/doctor`) now ends with a
+  **v1.0 checklist**: one plain verdict per surface — version,
+  planner, listen address, executor, screen capture, whisper,
+  Zepa bridge, safety gate, history, update check — as
+  `ready` / `action_needed` / `optional` / `not_available`, so
+  "what is missing" is a list, not a guess. The same ids and
+  statuses are mirrored in Rust (`diagnostics` module,
+  `diagnostics-demo`) and Zepa (`zepa/diagnostics.zp`, 13 packs
+  now). The audit also fixed stale platform limits: the Rust
+  core and Zepa platform matrix now match the app — Linux
+  screen/execution via the brain (scrot/xdotool) and
+  Windows/Linux voice recorded locally and transcribed by
+  whisper through the brain. No new acting power in v1.0: the
+  gate, modes and consent rules are unchanged.
 
 - **Demo live + Android voice fix (v0.9.1)** — Demo is preselected
   on first open with a prominent **See it work** button and a plain
@@ -132,8 +149,10 @@ Run anyway; macOS — right-click → Open.
   Localhost only, keys from environment variables only, logs contain
   no request text and no keys.
 - **Android executor** — in-app AccessibilityService (tap, swipe,
-  scroll, back/home/recents). It does not read screen content in
-  v0.1.0 (`canRetrieveWindowContent=false`).
+  scroll, back/home/recents, click by name + type since v0.5.0;
+  password fields refused). Named-target finding reads visible
+  labels on-device only (`canRetrieveWindowContent=true` since
+  v0.5.0); screen content is never sent anywhere by the service.
 - **Step log** — every step with timestamp and status:
   planned / confirmed / executed / refused / failed.
 - **Burmese + English UI**, light/dark follows system, responsive
@@ -172,11 +191,12 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v0.9.1)
+## Honest limits (v1.0.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
-  depends on the device/OS speech service); Windows has no native
-  recognizer wired yet — typing, or whisper-local via the brain.
+  depends on the device/OS speech service); Windows/Linux record
+  the microphone locally and transcribe with whisper through the
+  brain (no partials; brain + whisper must be running), or type.
 - Screen attach is one-shot; continuous change-gated frames run
   inside Live sessions (v0.6). Vision coordinates are rescaled
   frame→display when dimensions are known, never guessed.
@@ -191,7 +211,8 @@ Run anyway; macOS — right-click → Open.
   can add false-positive confirmations; it can never weaken the
   built-in gate, and `MM_FREEFALL_ZEPA=off` turns it off.
 
-Full roadmap: [docs/PLAN.md](docs/PLAN.md).
+Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md) · detailed plan:
+[docs/PLAN.md](docs/PLAN.md).
 
 ## Go brain
 
@@ -223,6 +244,7 @@ cargo run -- update-demo   # semver + asset pick, synthetic (no network)
 cargo run -- voice-demo    # WAV validation, synthetic (no recording)
 cargo run -- history-demo  # opt-in history ring + redaction, synthetic
 cargo run -- bundled-demo  # bundled-Zepa source + split-APK assets, synthetic
+cargo run -- diagnostics-demo  # v1.0 doctor checklist, synthetic
 ```
 
 The core never clicks anything — it is the shared, tested rules:
@@ -239,6 +261,7 @@ zepa run zepa/update-voice.zp
 zepa run zepa/history-packs.zp
 zepa run zepa/policy-decision.zp   # bridge probe pack (native zepa)
 zepa run zepa/bundled-zepa.zp      # bundled source + split-APK rules
+zepa run zepa/diagnostics.zp       # v1.0 doctor checklist rules
 ```
 
 Readable, editable `.zp` rule packs mirroring the enforced rules.

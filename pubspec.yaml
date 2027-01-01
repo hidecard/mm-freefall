@@ -1,7 +1,7 @@
 name: mm_freefall
 description: "Mm Freefall - talk or type, and it plans and (with your consent) carries out on-screen actions. Dry-run and Guide modes never touch your device."
 publish_to: 'none'
-version: 0.9.1+10
+version: 1.0.0+11
 
 environment:
   sdk: ^3.9.2
@@ -20,5 +20,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    # App icon (v0.7.0, kept in v0.9.1): also the Linux window/packaging icon.
+    # App icon (v0.7.0, kept in v1.0.0): also the Linux window/packaging icon.
     - assets/icon/app_icon.png

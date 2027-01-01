@@ -72,7 +72,21 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v0.9.1 မှာ ပါတာ
+## v1.0.0 မှာ ပါတာ
+
+- **v1.0 diagnostics + consistency audit (v1.0.0)** — Go brain
+  `doctor` (နဲ့ `GET /v1/doctor`) အဆုံးမှာ **v1.0 checklist**
+  ပါလာပါတယ်: version, planner, listen address, executor,
+  screen capture, whisper, Zepa bridge, safety gate, history,
+  update check တစ်ခုချင်းစီကို `ready` / `action_needed` /
+  `optional` / `not_available` လို့ ရှင်းရှင်း ပြပါတယ်။
+  Rust (`diagnostics` module) နဲ့ Zepa (`zepa/diagnostics.zp`၊
+  pack စုစုပေါင်း ၁၃ ခု) မှာလည်း အတူတူပဲ ရှိပါတယ်။ Platform
+  limit အဟောင်းတွေကိုလည်း ပြင်ထားပါတယ်: Linux screen/
+  execution က brain ကနေ (scrot/xdotool)၊ Windows/Linux အသံက
+  စက်ထဲမှာ မှတ်တမ်းတင်ပြီး brain ကနေ whisper နဲ့ စာသားပြောင်း
+  ပါတယ်။ v1.0 မှာ လုပ်ဆောင်နိုင်စွမ်း အသစ် မပါပါ၊ gate/mode/
+  consent စည်းမျဉ်းတွေ မပြောင်းပါ။
 
 - **Demo live + Android အသံ ပြင်ဆင်မှု (v0.9.1)** — ပထမဆုံး ဖွင့်ချိန်မှာ
   Demo ကို ရွေးထားပြီး **အလုပ်လုပ်ပုံ ကြည့်ပါ** ခလုတ်နဲ့ "API key မလို"
@@ -124,17 +138,21 @@ macOS: right-click → Open။
 - **Linux execution + Android နာမည်နဲ့နှိပ်/ရိုက် + TTS (v0.5)**
 - **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.9.1)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.0.0)
 
-- Voice က Android + macOS ပဲ (မြန်မာ ရမရက စက်ပေါ်မူတည်)၊
-  Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။
-- Screen က တစ်ပုံချင်း attach ပဲ၊ continuous streaming မဟုတ်သေးဘူး။
+- Voice က Android + macOS native recognizer (မြန်မာ ရမရက
+  စက်ပေါ်မူတည်)၊ Windows/Linux က မိုက်ခရိုဖုန်းကို စက်ထဲမှာ
+  မှတ်တမ်းတင်ပြီး brain ကနေ whisper နဲ့ စာသားပြောင်းတယ်
+  (brain + whisper run ထားဖို့ လိုတယ်)၊ ဒါမှမဟုတ် စာရိုက်ပါ။
+- Screen attach က တစ်ပုံချင်းပဲ၊ continuous change-gated
+  frame က Live session ထဲမှာ run တယ်။
 - Update check က စစ်ရုံပဲ (auto download/install မရှိ)၊ build တွေ unsigned ပါ။
 - Bundled zepa က Windows/Linux ပဲ ရတယ်၊ macOS binary မရှိသေးပါ။
   `MM_FREEFALL_ZEPA=off` နဲ့ ပိတ်နိုင်ပြီး bridge က gate ကို
   အားနည်းအောင် ဘယ်တော့မှ မလုပ်ပါ။
 
-Roadmap အပြည့်အစုံ: [docs/PLAN.md](docs/PLAN.md)
+Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md) · Plan အပြည့်အစုံ:
+[docs/PLAN.md](docs/PLAN.md)
 
 ## License
 
