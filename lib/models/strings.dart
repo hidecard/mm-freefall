@@ -517,6 +517,53 @@ class AppStrings {
         '${detail == null ? '' : ': $detail'}။ အမှား အပြည့်အစုံ '
         'မြင်ဖို့ အောက်က command ကို terminal မှာ စမ်းပါ။',
   );
+  // Zepa policy bridge line in the brain card (v0.9.0): status +
+  // source from the brain's /health. Bundled is the Windows/Linux
+  // desktop default; macOS has no zepa 2.14.0 binary yet.
+  String brainZepaBridge(String? status, String? source) {
+    if (status == 'ready' && source == 'bundled') {
+      return pick(
+        'Zepa policy bridge: on (bundled beside the brain, '
+            'escalate-only — it can only make a step stricter). '
+            'Set MM_FREEFALL_ZEPA=off before starting the brain '
+            'to disable it.',
+        'Zepa policy bridge: ဖွင့်ထားပါတယ် (brain ဘေးမှာ ပါလာပြီး '
+            'escalate-only — အဆင့်ကို ပိုတင်းကျပ်အောင်ပဲ လုပ်နိုင်ပါတယ်)။ '
+            'ပိတ်ချင်ရင် brain မစခင် MM_FREEFALL_ZEPA=off ထားပါ။',
+      );
+    }
+    if (status == 'ready') {
+      return pick(
+        'Zepa policy bridge: on (your MM_FREEFALL_ZEPA_BIN / '
+            'MM_FREEFALL_ZEPA_PACK pair, escalate-only).',
+        'Zepa policy bridge: ဖွင့်ထားပါတယ် (သင့် MM_FREEFALL_ZEPA_BIN / '
+            'MM_FREEFALL_ZEPA_PACK အတွဲ၊ escalate-only)။',
+      );
+    }
+    if (status == 'misconfigured') {
+      return pick(
+        'Zepa policy bridge: misconfigured — the built-in safety '
+            'gate runs alone. Check MM_FREEFALL_ZEPA_BIN and '
+            'MM_FREEFALL_ZEPA_PACK (both must point at real files), '
+            'or unset both to use the bundled pair.',
+        'Zepa policy bridge: ဆက်တင် မမှန်ပါ — built-in safety gate '
+            'တစ်ခုတည်း run ပါတယ်။ MM_FREEFALL_ZEPA_BIN နဲ့ '
+            'MM_FREEFALL_ZEPA_PACK စစ်ပါ (နှစ်ခုလုံး file အစစ် ဖြစ်ရပါမယ်) '
+            'သို့မဟုတ် ပါလာတဲ့ အတွဲ သုံးဖို့ နှစ်ခုလုံး ဖြုတ်ပါ။',
+      );
+    }
+    return pick(
+      'Zepa policy bridge: off — the built-in safety gate runs '
+          'alone. Windows/Linux packages bundle zepa beside the '
+          'brain; macOS has no zepa 2.14.0 binary yet. '
+          'MM_FREEFALL_ZEPA=off also turns it off.',
+      'Zepa policy bridge: ပိတ်ထားပါတယ် — built-in safety gate '
+          'တစ်ခုတည်း run ပါတယ်။ Windows/Linux package တွေမှာ zepa '
+          'brain ဘေး ပါပါတယ်၊ macOS အတွက် zepa 2.14.0 binary '
+          'မရှိသေးပါ။ MM_FREEFALL_ZEPA=off ကလည်း ပိတ်ပါတယ်။',
+    );
+  }
+
   String get autoStartBrain =>
       pick('Start brain automatically', 'Brain ကို အလိုအလျောက် စပါ');
   String get autoStartBrainHint => pick(
