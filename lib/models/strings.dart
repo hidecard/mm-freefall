@@ -1,5 +1,6 @@
-/// Simple in-code English / Burmese strings. Default is English; the toggle
-/// in the app bar switches the main labels to Burmese.
+/// Simple in-code English / Burmese strings. The first-open default
+/// follows the device locale (Burmese device -> Burmese UI, v0.9.1);
+/// the toggle in the app bar switches the main labels either way.
 library;
 
 class AppStrings {
@@ -30,6 +31,18 @@ class AppStrings {
   String get provider => pick('Provider', 'Provider');
   String get seeItWork =>
       pick('See it work (dry-run demo)', 'အလုပ်လုပ်ပုံ ကြည့်ပါ (dry-run)');
+  // First-open (v0.9.1): Demo is preselected, no API key needed.
+  String get demoPreselectedNoApi => pick(
+    'Demo (offline) is already selected — no API key and no '
+        'internet needed. Tap the button below, type, talk, or start '
+        'a Demo live session right away. Add a provider later in '
+        'Provider settings only if you want a real model.',
+    'Demo (offline) ကို ရွေးထားပြီးပါပြီ — API key မလို၊ '
+        'အင်တာနက် မလိုပါ။ အောက်က ခလုတ် နှိပ်ပါ၊ '
+        'ရိုက်ပါ၊ ပြောပါ၊ သို့မဟုတ် Demo live session ကို '
+        'ချက်ချင်း စပါ။ Model အစစ် လိုချင်မှသာ နောက်မှ Provider '
+        'ဆက်တင်မှာ provider ထည့်ပါ။',
+  );
   String get examples => pick('Try an instant command', 'အမြန် အမိန့် စမ်းပါ');
 
   // Voice (v0.2.0): locale follows this UI toggle — MM UI listens my-MM.
@@ -65,6 +78,12 @@ class AppStrings {
         '"Send screen to model" is off in Provider settings.',
     'မျက်နှာပြင်က အကြိုမြင်ဖို့ပဲ တွဲထားပါတယ်။ မပို့ပါ — '
         'Provider ဆက်တင်မှာ "မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ပိတ်ထားပါတယ်။',
+  );
+  String get screenAttachedDemoNotSent => pick(
+    'Screen attached for preview only. Demo is offline, so it '
+        'will NOT be sent anywhere.',
+    'မျက်နှာပြင်က အကြိုမြင်ဖို့ပဲ တွဲထားပါတယ်။ Demo က offline '
+        'မို့ ဘယ်ကိုမှ မပို့ပါ။',
   );
 
   String get clearSavedKey =>
@@ -125,11 +144,19 @@ class AppStrings {
         'ပုံစံ စည်းမျဉ်းအတိုင်း လုပ်၊ ရလဒ် မှတ်၊ ပြီးရင် '
         'ပြန်နားထောင်ပါတယ်။',
   );
-  String get liveDemoCannot => pick(
-    'Demo cannot run a live session — choose a provider in Provider '
-        'settings first.',
-    'Demo က live session မလုပ်နိုင်ပါ — Provider ဆက်တင်မှာ '
-        'provider အရင် ရွေးပါ။',
+  // Demo live (v0.9.1): fully offline scripted planner + instant
+  // commands, typed or voice turns, screen attach preview-only.
+  String get liveDemoOffline => pick(
+    'Demo live session (offline): no API key, no internet, '
+        'nothing leaves this device. Each turn uses instant '
+        'commands first, then the scripted Demo planner. Type a '
+        'turn, or talk when voice works. An attached screen is '
+        'preview only and is never sent.',
+    'Demo live session (offline): API key မလို၊ အင်တာနက် မလို၊ '
+        'ဒီစက်က ဘာမှ မထွက်ပါ။ အလှည့်တိုင်း အမြန်အမိန့်တွေကို '
+        'အရင် သုံးပြီး၊ ပြီးရင် Demo planner က အစီအစဉ်ချပါတယ်။ '
+        'ရိုက်ပါ၊ သို့မဟုတ် အသံ ရရင် ပြောပါ။ တွဲထားတဲ့ '
+        'မျက်နှာပြင်က အကြိုမြင်ဖို့ပဲ၊ ဘယ်တော့မှ မပို့ပါ။',
   );
   String get liveListening => pick(
     'Live: listening… speak your turn.',
