@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version tag (e.g. v0.1.0)"
+        description: "Release version tag (e.g. v1.0.0)"
         required: true
-        default: "v0.9.1"
+        default: "v1.0.0"
       include_macos:
         description: "Include macOS build (uncheck only if macOS runners unavailable)"
         required: false
@@ -284,6 +284,8 @@ jobs:
           - Opt-in redacted history (memory only, last 20), three new seed packs (6 packs / 163 entries), escalate-only brain-Zepa bridge (built-in gate first)
           - Zepa primary by default in Windows/Linux desktop packages: pinned zepa 2.14.0 (SHA-256 verified) + policy-decision.zp bundled beside the brain and auto-detected; doctor/health/app card show source bundled/env/off; MM_FREEFALL_ZEPA=off disables; macOS honestly has no bundled zepa (no macOS asset upstream)
           - Android split-per-ABI APKs (arm64-v8a / armeabi-v7a / x86_64) replace the universal APK for smaller downloads
+          - Demo live fully offline (Demo preselected, See it work, no API key) + Android voice fix: recognizer destroy/recreate per session, permission/availability checks, ERROR_CLIENT retried once, plain EN/MM cause messages
+          - v1.0.0: brain doctor v1.0 checklist (version/planner/listen/executor/screen/whisper/Zepa/gate/history/update as ready/action_needed/optional/not_available), mirrored in Rust (diagnostics) and Zepa (diagnostics.zp, 13 packs); platform matrix corrected (Linux screen/execution via brain, Windows/Linux voice via brain whisper); version/links/limits swept across README EN+MM, docs site, roadmap and these notes. No new acting power — gate, modes and consent unchanged
           - Instant commands in English + Burmese, no model and no key
           - Offline Demo planner; optional OpenAI-compatible / Ollama planner
           - Safety gate: send/delete/pay/submit need confirmation, passwords always refused
@@ -292,9 +294,11 @@ jobs:
           - Zepa `.zp` rule packs: instant commands, safety policy, per-app notes
 
           ### Honest limits
-          - Voice: Android + macOS native recognizers; Windows typing or
-            whisper-local via the brain. Screen is one-shot attach with
-            consent + preview, not continuous streaming.
+          - Voice: Android + macOS native recognizers; Windows/Linux
+            record locally and transcribe with whisper via the brain
+            (no partials), or type. Screen attach is one-shot with
+            consent + preview; continuous change-gated frames run
+            inside Live sessions, not realtime streaming.
           - API key in OS secure storage (app) / environment variables (brain).
           - Builds are unsigned. See docs/PLATFORMS.md for first-open steps and permissions.
 
