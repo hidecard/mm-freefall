@@ -33,6 +33,21 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 11 (1.1.0) adds **routines**: named saved step sequences
+(`POST/GET/DELETE /v1/routines`, `POST /v1/routines/validate`,
+`GET /v1/routines/export?format=json|text`). Explicit-save only,
+memory only (gone on restart), at most 20 routines × 20 steps;
+duplicate names and a full book are `409` conflicts, never silent
+replacement/eviction. Every step is validated and gate-classified
+at save time (name/description as context, client risk ignored):
+secret-shaped values and gate-blocked steps refuse the whole save
+(rejected, never redacted-and-kept), high-risk steps mark
+`needs_confirmation`. Saving is not consent and no routine
+endpoint executes or schedules anything — running one is a fresh
+`POST /v1/execute` with mode + `confirmed_risky` decided then.
+Export is versioned data only and contains typed step text.
+Same rules in Rust (`routine`) and `zepa/routines.zp`.
+
 Phase 10 (1.0.0) adds the **doctor v1.0 checklist**: `doctor`,
 `GET /v1/doctor` and the MCP doctor tool end with `v1_checklist` —
 version / planner / listen_address / executor / screen_capture /
@@ -273,7 +288,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "1.0.0",
+{"ok": true, "service": "mm-freefall-brain", "version": "1.1.0",
  "zepa_bridge_status": "ready", "zepa_bridge_source": "bundled"}
 ```
 
@@ -574,6 +589,57 @@ DELETE /v1/history   -> same shape with "cleared": <n>, count 0
 Kinds are `plan|execute|manual`; unknown kinds, empty or
 over-long text are `400`. Bench records stay separate and
 metadata-only.
+
+### `POST/GET/DELETE /v1/routines` (+ validate, export)
+
+Routines (Phase 11): named step sequences a person explicitly
+saves to re-use. Memory only — gone when the process stops, never
+written to disk — at most 20 routines of at most 20 steps. A
+duplicate name (case-insensitive) or a full book is a `409`
+conflict; routines are never replaced or evicted silently.
+Delete one with `DELETE /v1/routines?id=<id>` (`404` when absent)
+or clear all with `DELETE /v1/routines`.
+
+Validation at save time (the same judgement at
+`POST /v1/routines/validate`, which saves nothing): name required
+≤60 chars, description ≤500, 1–20 steps, each step passes the
+action shape check plus routine caps (text/keys/app ≤200 chars,
+wait ≤10s per step and ≤60s total, coordinates the exact `-1,-1`
+sentinel or in range including the drag destination). Every step
+is classified by the safety gate with the routine name/description
+as context and the server-computed `risk` is stored (client risk
+is ignored). Secret-shaped values anywhere in the routine and
+gate-blocked steps (secret typing) refuse the whole save with
+`400` — secrets are rejected, never redacted-and-kept. High-risk
+steps (send/delete/pay/submit wording, screenshot) may be saved;
+the routine then carries `"needs_confirmation": true`.
+
+**Saving is not consent.** No routine endpoint executes, schedules
+or triggers anything, and there is no auto-run. Running a routine
+means sending its `actions` to `POST /v1/execute`, where mode and
+`confirmed_risky` are decided fresh and every step passes the
+gate (and the escalate-only Zepa bridge) again.
+
+```json
+POST /v1/routines {"name": "Morning setup",
+  "actions": [{"kind": "open_app", "app": "Notes"},
+              {"kind": "wait", "ms": 500},
+              {"kind": "scroll", "text": "down"}]}
+-> 201 {"routines": [...], "count": 1, "cap": 20,
+        "saved": {"id": 1, "name": "Morning setup", "step_count": 3,
+                  "highest_risk": "low", "needs_confirmation": false,
+                  "actions": [...]},
+        "policy": {"explicit_save_only": true,
+                   "storage": "memory-only", "auto_run": false,
+                   "secrets": "rejected-never-stored", ...}}
+POST /v1/routines/validate  -> {"valid": true, "routine": {...}, "policy": {...}}
+GET  /v1/routines/export             -> {"version": 1, "routines": [...], ...}
+GET  /v1/routines/export?format=text -> plain text, steps as protocol lines
+```
+
+Export is data only; it contains the typed text of steps (secrets
+were rejected at save time), so share it carefully. There is no
+import yet — an importer must re-validate and re-gate every step.
 
 ### `GET /v1/bench`
 
