@@ -1,0 +1,183 @@
+# Mm Freefall — routines (Phase 11, v1.1.0).
+#
+# The readable mirror of the Go brain routine book
+# (brain/go/internal/brain/routines.go: POST/GET/DELETE
+# /v1/routines, POST /v1/routines/validate,
+# GET /v1/routines/export) and the Rust core
+# (core/rust/src/routine.rs). A routine is a named, saved step
+# sequence — data, never consent and never a schedule:
+#
+#   - explicit save only; planning/executing never creates one,
+#     and validate judges without saving;
+#   - memory only in the brain (gone on restart), at most 20
+#     routines of at most 20 steps, a full book refuses instead
+#     of evicting a routine silently;
+#   - validated and gated at save time: secret-shaped values and
+#     refused steps refuse the whole save (secrets are rejected,
+#     never redacted-and-kept); risky steps may be saved but mark
+#     the routine needs_confirmation;
+#   - saving is not running: no endpoint executes or schedules a
+#     routine. Running one goes through the execute path with a
+#     fresh mode and confirmation, gate first, every time.
+#
+# Run:  zepa run routines.zp
+
+fn routine_cap():
+    return 20
+
+fn max_routine_steps():
+    return 20
+
+fn max_routine_name_chars():
+    return 60
+
+fn max_routine_text_chars():
+    return 200
+
+fn max_routine_wait_ms():
+    return 10000
+
+fn max_routine_total_wait_ms():
+    return 60000
+
+fn routine_export_version():
+    return 1
+
+fn routine_auto_run():
+    return false
+
+# The save decision every surface must agree on. Inputs are the
+# facts validation found; the order matters — a secret or refused
+# step refuses the whole routine before caps are even considered
+# for storage, and a full book or duplicate name is a conflict,
+# never a silent replacement or eviction.
+fn save_decision(name_chars, step_count, has_secret, has_refused_step, duplicate_name, book_count):
+    if has_secret:
+        return "refused_secret_never_stored"
+    if has_refused_step:
+        return "refused_step_refused_by_gate"
+    if name_chars == 0:
+        return "refused_name_required"
+    if name_chars > max_routine_name_chars():
+        return "refused_name_too_long"
+    if step_count == 0:
+        return "refused_no_steps"
+    if step_count > max_routine_steps():
+        return "refused_too_many_steps"
+    if duplicate_name:
+        return "conflict_duplicate_name"
+    if book_count >= routine_cap():
+        return "conflict_book_full_never_evicts"
+    return "saved_explicit_only"
+
+# A saved routine's confirmation mark: any confirm/high step
+# (send/delete/pay/submit wording, screenshot) means a fresh
+# confirmation is asked on every run. Saving never pre-answers it.
+fn needs_confirmation(has_confirm_step):
+    if has_confirm_step:
+        return true
+    return false
+
+# The run decision. A routine has no run path of its own: these
+# are the execute path's verdicts, decided fresh each run from
+# the mode the user chose now — never from the save.
+fn run_decision(mode, confirmed_risky, routine_needs_confirmation, has_refused_step):
+    if has_refused_step:
+        return "refused"
+    if mode == "dry-run":
+        return "dry-run"
+    if mode == "guide":
+        return "guide"
+    if mode == "background":
+        if routine_needs_confirmation:
+            if confirmed_risky:
+                return "execute_via_gate"
+            return "needs_confirmation"
+        return "execute_via_gate"
+    if mode == "drive":
+        if routine_needs_confirmation:
+            if confirmed_risky:
+                return "execute_via_gate"
+            return "needs_confirmation"
+        return "execute_via_gate"
+    return "refused_unknown_mode"
+
+# Export is explicit, local and data-only. It contains the typed
+# text of steps (secrets were rejected at save time), so it is
+# shared carefully; importing one must re-validate and re-gate
+# every step before anything is saved again.
+fn export_decision(format):
+    if format == "json":
+        return "export_json_data_only"
+    if format == "text":
+        return "export_text_data_only"
+    return "refused_format_must_be_json_or_text"
+
+fn routine_rules():
+    return [
+        {"en": "Routines are saved only when you explicitly save one; planning or executing never creates one, and validate saves nothing.",
+         "mm": "Routine များကို ကိုယ်တိုင် သိမ်းမှသာ ရှိပါတယ်။ plan/execute လုပ်ရုံနဲ့ routine မဖြစ်ပါ၊ validate က ဘာမှ မသိမ်းပါ။"},
+        {"en": "Routines stay in brain memory only (gone on restart, at most 20 routines of at most 20 steps); a full book refuses instead of evicting one silently.",
+         "mm": "Routine များက brain memory ထဲမှာပဲ ရှိပြီး (restart လုပ်ရင် ပျောက်တယ်၊ အများဆုံး ၂၀ ခု၊ တစ်ခုကို step ၂၀) book ပြည့်ရင် တစ်ခုကို တိတ်တိတ် မဖျက်ဘဲ ငြင်းပါတယ်။"},
+        {"en": "Secret-shaped values and gate-refused steps refuse the whole save: secrets are rejected, never stored or redacted-and-kept.",
+         "mm": "လျှို့ဝှက်ချက် ပုံစံများနဲ့ gate ငြင်းတဲ့ step ပါရင် သိမ်းတာ တစ်ခုလုံး ငြင်းပါတယ်: လျှို့ဝှက်ချက်ကို ငြင်းပယ်ပြီး ဘယ်တော့မှ မသိမ်းပါ၊ ဖျက်ပြီး သိမ်းတာလည်း မလုပ်ပါ။"},
+        {"en": "Risky steps (send/delete/pay/submit, screenshot) may be saved, but the routine is marked needs_confirmation and asks again on every run.",
+         "mm": "အန္တရာယ်ရှိတဲ့ step (ပို့/ဖျက်/ငွေပေး/submit၊ screenshot) သိမ်းလို့ ရပေမဲ့ routine ကို needs_confirmation လို့ မှတ်ထားပြီး run တိုင်း ပြန်မေးပါတယ်။"},
+        {"en": "Saving is not consent and never schedules anything: running a routine goes through the execute path with a fresh mode and confirmation, gate first.",
+         "mm": "သိမ်းတာက ခွင့်ပြုတာ မဟုတ်ပါ၊ အချိန်သတ်မှတ်လည်း မလုပ်ပါ: run ရင် execute လမ်းကြောင်းကနေ mode နဲ့ အတည်ပြုချက်ကို အသစ် ပြန်မေးပြီး gate က အရင် စစ်ပါတယ်။"},
+        {"en": "Export is explicit and data-only (JSON or text); it contains typed step text, so share it carefully.",
+         "mm": "Export က ကိုယ်တိုင် တောင်းမှသာ ရတဲ့ data သက်သက်ပါ (JSON သို့မဟုတ် text)။ ရိုက်ထည့်စာသား ပါလို့ သတိထားပြီး မျှဝေပါ။"}
+    ]
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall routines (Phase 11, v1.1.0)")
+    lines = append(lines, "cap " + str(routine_cap()) + " routines, max " + str(max_routine_steps()) + " steps, name " + str(max_routine_name_chars()) + " chars, step text " + str(max_routine_text_chars()) + " chars, wait " + str(max_routine_wait_ms()) + "/" + str(max_routine_total_wait_ms()) + "ms, export v" + str(routine_export_version()) + ", auto-run " + str(routine_auto_run()))
+    lines = append(lines, "ordinary routine -> " + save_decision(13, 4, false, false, false, 0))
+    lines = append(lines, "secret step -> " + save_decision(5, 1, true, false, false, 0))
+    lines = append(lines, "refused step -> " + save_decision(5, 1, false, true, false, 0))
+    lines = append(lines, "duplicate name -> " + save_decision(13, 4, false, false, true, 1))
+    lines = append(lines, "full book -> " + save_decision(8, 1, false, false, false, 20))
+    lines = append(lines, "risky routine needs confirmation -> " + str(needs_confirmation(true)))
+    lines = append(lines, "run in dry-run -> " + run_decision("dry-run", false, true, false))
+    lines = append(lines, "run risky unconfirmed -> " + run_decision("drive", false, true, false))
+    lines = append(lines, "run risky confirmed -> " + run_decision("drive", true, true, false))
+    lines = append(lines, "export json -> " + export_decision("json"))
+    lines = append(lines, "export yaml -> " + export_decision("yaml"))
+    for rule in routine_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(routine_cap() == 20, "routine cap is 20")
+assert(max_routine_steps() == 20, "max 20 steps")
+assert(max_routine_name_chars() == 60, "name cap 60")
+assert(max_routine_text_chars() == 200, "step text cap 200")
+assert(max_routine_wait_ms() == 10000, "wait cap 10s")
+assert(max_routine_total_wait_ms() == 60000, "total wait cap 60s")
+assert(routine_export_version() == 1, "export version 1")
+assert(routine_auto_run() == false, "routines never auto-run")
+assert(save_decision(13, 4, false, false, false, 0) == "saved_explicit_only", "ordinary routine saved")
+assert(save_decision(5, 1, true, false, false, 0) == "refused_secret_never_stored", "secret refused")
+assert(save_decision(5, 1, false, true, false, 0) == "refused_step_refused_by_gate", "refused step refused")
+assert(save_decision(0, 1, false, false, false, 0) == "refused_name_required", "name required")
+assert(save_decision(61, 1, false, false, false, 0) == "refused_name_too_long", "name too long")
+assert(save_decision(5, 0, false, false, false, 0) == "refused_no_steps", "no steps refused")
+assert(save_decision(5, 21, false, false, false, 0) == "refused_too_many_steps", "too many steps")
+assert(save_decision(13, 4, false, false, true, 1) == "conflict_duplicate_name", "duplicate conflict")
+assert(save_decision(8, 1, false, false, false, 20) == "conflict_book_full_never_evicts", "full book conflict")
+assert(needs_confirmation(true) == true, "confirm step marks routine")
+assert(needs_confirmation(false) == false, "safe routine unmarked")
+assert(run_decision("dry-run", false, true, false) == "dry-run", "dry-run never executes")
+assert(run_decision("guide", true, false, false) == "guide", "guide never executes")
+assert(run_decision("drive", false, true, false) == "needs_confirmation", "risky run asks fresh")
+assert(run_decision("drive", true, true, false) == "execute_via_gate", "confirmed run via gate")
+assert(run_decision("background", false, false, false) == "execute_via_gate", "safe run via gate")
+assert(run_decision("drive", true, false, true) == "refused", "refused step never runs")
+assert(run_decision("yolo", true, false, false) == "refused_unknown_mode", "unknown mode refused")
+assert(export_decision("json") == "export_json_data_only", "json export data only")
+assert(export_decision("text") == "export_text_data_only", "text export data only")
+assert(export_decision("yaml") == "refused_format_must_be_json_or_text", "bad format refused")
+assert(len(routine_rules()) == 6, "six routine rules")
+
+say render()
