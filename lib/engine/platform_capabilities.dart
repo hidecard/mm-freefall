@@ -8,7 +8,7 @@ import '../models/action.dart';
 /// ones the test host is not.
 enum AppPlatform { android, ios, macos, windows, linux, other }
 
-/// What Mm Freefall can honestly do on one platform (v0.7.0).
+/// What Mm Freefall can honestly do on one platform (v0.8.0).
 ///
 /// This is the single source of truth the UI, voice input, screen
 /// capture and the executor consult, so no surface promises something
@@ -19,7 +19,7 @@ enum AppPlatform { android, ios, macos, windows, linux, other }
 /// | Android  | native recognizer | on-device consent capture | accessibility service (incl. named-target click + typing) | system TextToSpeech |
 /// | macOS    | native recognizer | via Go brain | via Go brain | AVSpeechSynthesizer |
 /// | Windows  | records mic, transcribed by local whisper via Go brain | via Go brain | via Go brain | not wired |
-/// | Linux    | not wired | via Go brain (scrot) | via Go brain (xdotool) | espeak-ng / spd-say if installed |
+/// | Linux    | records mic (arecord/parecord), transcribed by local whisper via Go brain | via Go brain (scrot) | via Go brain (xdotool) | espeak-ng / spd-say if installed |
 /// | iOS      | not wired | unavailable | guide-only: iOS cannot control other apps | not wired |
 /// | other    | not wired | unavailable | guide-only (safe default) | not wired |
 ///
@@ -76,17 +76,20 @@ class PlatformCapabilities {
           guideOnly: false,
           ttsWired: false,
         ),
-        // Linux (v0.5.0): screen attach and execution go through the
-        // local Go brain, which now has a Linux capturer (scrot) and
-        // executor (xdotool). If those tools or the brain itself are
-        // missing, the brain / this app say so plainly per step —
-        // nothing is pretended. Voice input still has no native
-        // recognizer wired; speak-results uses espeak-ng/spd-say when
-        // installed.
+        // Linux: screen attach and execution go through the local
+        // Go brain (scrot / xdotool). Voice (v0.8.0) records the
+        // microphone with arecord (alsa-utils) or, when that is
+        // missing or cannot open the mic, parecord (PulseAudio /
+        // PipeWire) — plain Dart Process, no native code — to a
+        // temp 16 kHz mono WAV, then the same brain
+        // POST /v1/transcribe -> local whisper route as Windows.
+        // Missing recorder tool, mic, brain or whisper is reported
+        // plainly; nothing is pretended. Speak-results uses
+        // espeak-ng/spd-say when installed.
         AppPlatform.linux => const PlatformCapabilities._(
           platform: AppPlatform.linux,
           voiceNativeWired: false,
-          voiceViaBrainWhisper: false,
+          voiceViaBrainWhisper: true,
           screenAttachSupported: true,
           screenViaBrain: true,
           executionSupported: true,
@@ -139,9 +142,10 @@ class PlatformCapabilities {
   /// macOS), with partial results while speaking.
   final bool voiceNativeWired;
 
-  /// Voice is recorded natively and transcribed by a local whisper
-  /// server through the Go brain (Windows, v0.7.0). Final text only,
-  /// no partials; needs the brain + whisper running on this machine.
+  /// Voice is recorded (Windows: native waveIn; Linux: arecord /
+  /// parecord process) and transcribed by a local whisper server
+  /// through the Go brain. Final text only, no partials; needs the
+  /// brain + whisper running on this machine.
   final bool voiceViaBrainWhisper;
 
   /// Talk can really listen here, by either route.
@@ -215,12 +219,22 @@ class PlatformCapabilities {
           'စာသားပြောင်းပါတယ်။ Brain နဲ့ whisper ကို အရင် စပါ၊ '
           'သို့မဟုတ် ရိုက်ပါ။ အသံက ဒီစက်က မထွက်ပါ။',
     ),
+    // Linux voice exists (v0.8.0) but needs a recorder tool plus
+    // the local brain + whisper; this is the plain requirement note.
     AppPlatform.linux => _pick(
       burmese,
-      'Voice input is not available on Linux in this version — '
-          'type your request instead. Nothing was recorded.',
-      'ဒီဗားရှင်းမှာ Linux အတွက် အသံထည့်လို့ မရသေးပါ — '
-          'ရိုက်ပြီး ပြောပါ။ အသံကို မှတ်တမ်းမတင်ပါ။',
+      'Linux voice records the microphone with arecord (alsa-utils) '
+          'or parecord, and transcribes it with a local whisper '
+          'server through the Go brain (127.0.0.1:8765). Install '
+          'alsa-utils if neither recorder is present, start the '
+          'brain and whisper first, or type instead. '
+          'Audio never leaves this machine.',
+      'Linux အသံက arecord (alsa-utils) သို့မဟုတ် parecord နဲ့ '
+          'မိုက်ခရိုဖုန်းကို မှတ်တမ်းတင်ပြီး Go brain '
+          '(127.0.0.1:8765) ကနေ ဒီစက်ထဲက whisper server နဲ့ '
+          'စာသားပြောင်းပါတယ်။ Recorder နှစ်ခုလုံး မရှိရင် '
+          'alsa-utils ထည့်ပါ၊ brain နဲ့ whisper ကို အရင် စပါ၊ '
+          'သို့မဟုတ် ရိုက်ပါ။ အသံက ဒီစက်က မထွက်ပါ။',
     ),
     AppPlatform.ios => _pick(
       burmese,
@@ -342,6 +356,7 @@ class PlatformCapabilities {
   /// A short platform-limit note for the home screen, or null when the
   /// platform has no limit worth a standing card (Android, macOS,
   /// Windows — Windows voice explains its brain/whisper need on Talk).
+  /// Linux keeps its card: screen/exec/voice all need local tools.
   String? platformLimitNote({required bool burmese}) => switch (platform) {
     AppPlatform.linux => _pick(
       burmese,
@@ -349,13 +364,16 @@ class PlatformCapabilities {
           'Screen attach and Background/Drive execution go through '
           'the local Go brain (needs scrot and xdotool installed; '
           'missing tools are reported plainly, never pretended). '
-          'Voice input is not wired yet — type instead. Speak '
+          'Voice records with arecord (alsa-utils) or parecord and '
+          'is transcribed by local whisper through the brain. Speak '
           'results can use espeak-ng or spd-say if installed.',
       'Linux: Dry-run, Guide, အစီအစဉ်ချတာနဲ့ အမြန်အမိန့်တွေ '
           'အလုပ်လုပ်ပါတယ်။ မျက်နှာပြင် တွဲတာနဲ့ Background/Drive '
           'လုပ်ဆောင်တာက local Go brain ကနေ သွားပါတယ် (scrot နဲ့ '
           'xdotool ထည့်ထားဖို့ လိုပါတယ်၊ မရှိရင် ရှင်းရှင်း '
-          'ပြောပါမယ်)။ အသံထည့်တာ မရသေးပါ — ရိုက်ပါ။ ရလဒ် '
+          'ပြောပါမယ်)။ အသံကို arecord (alsa-utils) သို့မဟုတ် '
+          'parecord နဲ့ မှတ်တမ်းတင်ပြီး brain ကနေ local whisper '
+          'နဲ့ စာသားပြောင်းပါတယ်။ ရလဒ် '
           'ဖတ်ပြတာက espeak-ng သို့မဟုတ် spd-say ရှိရင် ရပါတယ်။',
     ),
     AppPlatform.ios => _pick(

@@ -18,16 +18,25 @@ import 'platform_capabilities.dart';
 /// - Windows (v0.7.0, via brain whisper): the runner records the
 ///   microphone with Win32 waveIn to a temp WAV (16 kHz mono 16-bit)
 ///   behind the same MethodChannel (`start` / `stop` returns
-///   `{path, ...}` / `cancel` / `isAvailable`). On stop, Dart reads
-///   the WAV, deletes the temp file, and POSTs it to the local Go
-///   brain's `/v1/transcribe`, which forwards it only to a whisper
-///   server on this same machine. There are no partials on this
-///   route: a `transcribing` event, then one final (or a plain
-///   error when the brain/whisper/mic is missing). The final text
-///   fills the ask field; nothing ever auto-runs.
+///   `{path, ...}` / `cancel` / `isAvailable`).
+/// - Linux (v0.8.0, via brain whisper): Dart records the microphone
+///   with a plain [Process] — `arecord` (alsa-utils) first, falling
+///   back to `parecord` (PulseAudio/PipeWire) when arecord is
+///   missing or cannot open the mic — to a temp WAV (16 kHz mono
+///   16-bit). No native code. A missing recorder tool or mic is a
+///   plain error, never a faked transcript.
 ///
-/// Linux and iOS have no recognizer wired, so [start] explains that
-/// plainly and the user types. No transcription is ever faked.
+/// On stop (either record route), Dart reads the WAV, deletes the
+/// temp file, and POSTs it to the local Go brain's
+/// `/v1/transcribe`, which forwards it only to a whisper server on
+/// this same machine. There are no partials on this route: a
+/// `transcribing` event, then one final (or a plain error when the
+/// brain/whisper/mic/recorder is missing). The final text fills the
+/// ask field; nothing ever auto-runs. Recordings cap at 2 minutes
+/// and say so when capped.
+///
+/// iOS has no recognizer wired, so [start] explains that plainly
+/// and the user types. No transcription is ever faked.
 enum VoiceEventType {
   started,
   partial,
@@ -35,7 +44,8 @@ enum VoiceEventType {
   error,
   stopped,
 
-  /// Windows route only: recording stopped, local whisper is working.
+  /// Record route only (Windows/Linux): recording stopped, local
+  /// whisper is working.
   transcribing,
 }
 
@@ -165,6 +175,51 @@ class TranscribeException implements Exception {
 typedef TranscribeFn =
     Future<String> Function(Uint8List wavBytes, String language);
 
+/// One running Linux recorder process (`arecord` / `parecord`).
+/// Abstracted so tests drive a fake instead of a real microphone.
+abstract class VoiceRecorderProcess {
+  Future<int> get exitCode;
+  Stream<String> get stderrText;
+
+  /// Sends [signal]; false when the process had already exited.
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]);
+}
+
+class _RealRecorderProcess implements VoiceRecorderProcess {
+  _RealRecorderProcess(this._process);
+  final Process _process;
+  @override
+  Future<int> get exitCode => _process.exitCode;
+  @override
+  Stream<String> get stderrText =>
+      _process.stderr.transform(const Utf8Decoder(allowMalformed: true));
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
+      _process.kill(signal);
+}
+
+/// Starts one recorder tool. Throws [ProcessException] when the
+/// executable is not installed. Injectable for tests.
+typedef VoiceRecorderStarter =
+    Future<VoiceRecorderProcess> Function(String executable, List<String> args);
+
+Future<VoiceRecorderProcess> _startRecorderProcess(
+  String executable,
+  List<String> args,
+) async => _RealRecorderProcess(await Process.start(executable, args));
+
+/// Whether one recorder tool is installed (Linux `isAvailable`).
+typedef VoiceToolProbe = Future<bool> Function(String executable);
+
+Future<bool> _probeTool(String executable) async {
+  try {
+    final result = await Process.run('which', [executable]);
+    return result.exitCode == 0;
+  } on ProcessException {
+    return false;
+  }
+}
+
 class VoiceInput {
   VoiceInput({
     MethodChannel? channel,
@@ -174,6 +229,11 @@ class VoiceInput {
     PlatformCapabilities? capabilities,
     this.brainBaseUrl = 'http://127.0.0.1:8765',
     TranscribeFn? transcribe,
+    VoiceRecorderStarter? recorderStarter,
+    VoiceToolProbe? toolProbe,
+    Directory? recorderTempDir,
+    this.maxRecordingDuration = const Duration(seconds: 120),
+    this.recorderStartGrace = const Duration(milliseconds: 250),
   }) : _channel = channel ?? const MethodChannel('mm_freefall/voice'),
        _eventChannel =
            eventChannel ?? const EventChannel('mm_freefall/voice_events'),
@@ -185,15 +245,31 @@ class VoiceInput {
            viaBrainWhisper ??
            (capabilities ?? PlatformCapabilities.current())
                .voiceViaBrainWhisper,
-       _transcribeOverride = transcribe;
+       _transcribeOverride = transcribe,
+       _recorderStarter = recorderStarter ?? _startRecorderProcess,
+       _toolProbe = toolProbe ?? _probeTool,
+       _recorderTempDir = recorderTempDir;
 
   final MethodChannel _channel;
   final EventChannel _eventChannel;
   final bool _nativeSupported;
   final bool _viaBrainWhisper;
   final TranscribeFn? _transcribeOverride;
+  final VoiceRecorderStarter _recorderStarter;
+  final VoiceToolProbe _toolProbe;
+  final Directory? _recorderTempDir;
 
-  /// Local Go brain base URL for the Windows whisper route.
+  /// Recording cap on the Linux route (Windows caps natively at the
+  /// same 2 minutes). Hitting it stops and transcribes what was
+  /// recorded, with a plain note — never silently.
+  final Duration maxRecordingDuration;
+
+  /// How long a Linux recorder must survive after starting before
+  /// it counts as recording. A tool that exits inside this window
+  /// (no mic, device busy) falls back to the next tool.
+  final Duration recorderStartGrace;
+
+  /// Local Go brain base URL for the record-then-whisper route.
   final String brainBaseUrl;
 
   /// The platform capability matrix this instance follows.
@@ -202,13 +278,18 @@ class VoiceInput {
   /// True with a native recognizer wired (Android, macOS).
   bool get nativeSupported => _nativeSupported;
 
-  /// True on the Windows record-then-local-whisper route.
+  /// True on the record-then-local-whisper route (Windows, Linux).
   bool get viaBrainWhisper => _viaBrainWhisper;
+
+  /// True when recording is a Dart [Process] (`arecord`/`parecord`)
+  /// rather than a native channel: the Linux route (v0.8.0).
+  bool get linuxProcessRecorder =>
+      _viaBrainWhisper && !_nativeSupported && capabilities.isLinux;
 
   /// True when Talk can really listen here, by either route.
   bool get supported => _nativeSupported || _viaBrainWhisper;
 
-  // Windows recording state (the native route keeps its own).
+  // Record-route state (the native route keeps its own).
   bool _recording = false;
   bool _transcribing = false;
   String _locale = 'en-US';
@@ -217,6 +298,15 @@ class VoiceInput {
   bool get recording => _recording;
   bool get transcribing => _transcribing;
 
+  // Linux recorder process state.
+  VoiceRecorderProcess? _linuxProcess;
+  String? _linuxWavPath;
+  String _linuxTool = '';
+  bool _linuxTruncated = false;
+  Timer? _capTimer;
+  StreamSubscription<String>? _linuxStderrSub;
+  final _linuxStderr = StringBuffer();
+
   static const windowsMessage =
       'Windows voice records the microphone and transcribes it with '
       'a local whisper server through the Go brain (127.0.0.1:8765). '
@@ -224,8 +314,44 @@ class VoiceInput {
       'Audio never leaves this machine.';
 
   static const linuxMessage =
-      'Voice input is not available on Linux in this version — '
-      'type your request instead. Nothing was recorded.';
+      'Linux voice records the microphone with arecord (alsa-utils) '
+      'or parecord, and transcribes it with a local whisper server '
+      'through the Go brain (127.0.0.1:8765). Install alsa-utils if '
+      'neither recorder is present, start the brain and whisper '
+      'first, or type instead. Audio never leaves this machine.';
+
+  /// Linux recorder tools, in fallback order.
+  static const linuxRecorderTools = ['arecord', 'parecord'];
+
+  /// Recorder arguments for one tool: 16 kHz mono 16-bit WAV, the
+  /// format whisper wants. [path] is the temp file to write.
+  static List<String> linuxRecorderArgs(
+    String tool,
+    String path, {
+    int maxSeconds = 120,
+  }) => switch (tool) {
+    'arecord' => [
+      '-q',
+      '-f',
+      'S16_LE',
+      '-r',
+      '16000',
+      '-c',
+      '1',
+      '-t',
+      'wav',
+      '-d',
+      '$maxSeconds',
+      path,
+    ],
+    _ => [
+      '--format=s16le',
+      '--rate=16000',
+      '--channels=1',
+      '--file-format=wav',
+      path,
+    ],
+  };
 
   static const iosMessage =
       'Voice input is not available on iOS in this version — '
@@ -246,8 +372,9 @@ class VoiceInput {
 
   Stream<VoiceEvent> get events {
     if (_viaBrainWhisper && !_nativeSupported) {
-      // Windows has no native event channel; started / transcribing /
-      // final / error are produced here around the recording.
+      // The record route has no native event channel; started /
+      // transcribing / final / error are produced here around the
+      // recording.
       return _localEvents.stream;
     }
     return _nativeEvents();
@@ -275,6 +402,12 @@ class VoiceInput {
 
   Future<bool> isAvailable() async {
     if (!supported) return false;
+    if (linuxProcessRecorder) {
+      for (final tool in linuxRecorderTools) {
+        if (await _toolProbe(tool)) return true;
+      }
+      return false;
+    }
     try {
       return await _channel.invokeMethod<bool>('isAvailable') ?? false;
     } on MissingPluginException {
@@ -305,6 +438,7 @@ class VoiceInput {
       );
     }
     _locale = locale;
+    if (linuxProcessRecorder) return _startLinuxRecording();
     try {
       await _channel.invokeMethod<void>('start', {
         'locale': locale,
@@ -334,10 +468,112 @@ class VoiceInput {
     }
   }
 
+  /// Linux start: try `arecord`, then `parecord`. A tool that is not
+  /// installed, or that exits at once (no mic / device busy), falls
+  /// back to the next tool. Only a recorder that survives
+  /// [recorderStartGrace] counts as recording.
+  Future<VoiceStartResult> _startLinuxRecording() async {
+    final dir = _recorderTempDir ?? Directory.systemTemp;
+    final path =
+        '${dir.path}/mm_freefall_voice_'
+        '${DateTime.now().microsecondsSinceEpoch}.wav';
+    var anyInstalled = false;
+    final failures = <String>[];
+    for (final tool in linuxRecorderTools) {
+      final VoiceRecorderProcess process;
+      try {
+        process = await _recorderStarter(
+          tool,
+          linuxRecorderArgs(
+            tool,
+            path,
+            maxSeconds: maxRecordingDuration.inSeconds,
+          ),
+        );
+      } on ProcessException {
+        failures.add('$tool is not installed');
+        continue;
+      }
+      anyInstalled = true;
+      _linuxStderr.clear();
+      final stderrSub = process.stderrText.listen(
+        _linuxStderr.write,
+        onError: (_) {},
+      );
+      final earlyExit = await Future.any<int?>([
+        process.exitCode,
+        Future<int?>.delayed(recorderStartGrace, () => null),
+      ]);
+      if (earlyExit != null) {
+        // Exited during the grace window: no mic, busy device, or a
+        // bad default source. Try the next recorder tool.
+        await stderrSub.cancel();
+        final detail = _linuxStderr.toString().trim();
+        failures.add(
+          detail.isEmpty
+              ? '$tool stopped at once (exit $earlyExit)'
+              : '$tool: ${_shorten(detail)}',
+        );
+        await _deleteQuietly(path);
+        continue;
+      }
+      _linuxProcess = process;
+      _linuxWavPath = path;
+      _linuxTool = tool;
+      _linuxTruncated = false;
+      _linuxStderrSub = stderrSub;
+      _recording = true;
+      _capTimer?.cancel();
+      _capTimer = Timer(maxRecordingDuration, () {
+        // Cap reached: stop and transcribe what was recorded, with
+        // a plain note on the final event.
+        _linuxTruncated = true;
+        unawaited(stop());
+      });
+      _localEvents.add(const VoiceEvent(VoiceEventType.started));
+      return const VoiceStartResult(ok: true);
+    }
+    await _deleteQuietly(path);
+    if (!anyInstalled) {
+      return const VoiceStartResult(
+        ok: false,
+        code: 'RECORDER_MISSING',
+        message:
+            'No microphone recorder was found on this Linux '
+            'machine: install alsa-utils (for arecord) or '
+            'pulseaudio-utils (for parecord), then hold Talk again. '
+            'Or type instead. Nothing was recorded.',
+      );
+    }
+    return VoiceStartResult(
+      ok: false,
+      code: 'MIC_UNAVAILABLE',
+      message:
+          'The microphone could not be opened on this Linux '
+          'machine (${failures.join('; ')}). Check that a '
+          'microphone is connected and not muted, or type instead. '
+          'Nothing was recorded.',
+    );
+  }
+
+  static String _shorten(String text) {
+    final oneLine = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return oneLine.length <= 160 ? oneLine : '${oneLine.substring(0, 160)}…';
+  }
+
+  Future<void> _deleteQuietly(String path) async {
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // Already gone, or never created.
+    }
+  }
+
   /// Stops listening. Native route: the recognizer still delivers its
-  /// final on [events]. Windows route: stops the recording, sends the
-  /// WAV to the brain's local whisper, and emits transcribing, then
-  /// final or a plain error. The final only fills the ask field.
+  /// final on [events]. Record route (Windows/Linux): stops the
+  /// recording, sends the WAV to the brain's local whisper, and emits
+  /// transcribing, then final or a plain error. The final only fills
+  /// the ask field.
   Future<void> stop() async {
     if (_viaBrainWhisper && !_nativeSupported) {
       await _stopAndTranscribe();
@@ -353,19 +589,25 @@ class VoiceInput {
     }
   }
 
-  /// Discards the current listening without transcribing (Windows:
-  /// the recording is dropped, nothing is sent anywhere). On the
-  /// native route this is the same best-effort stop as before.
+  /// Discards the current listening without transcribing (record
+  /// route: the recording is dropped and its temp file deleted,
+  /// nothing is sent anywhere). On the native route this is the
+  /// same best-effort stop as before.
   Future<void> cancel() async {
     if (_viaBrainWhisper && !_nativeSupported) {
       if (!_recording) return;
       _recording = false;
-      try {
-        await _channel.invokeMethod<void>('cancel');
-      } on MissingPluginException {
-        // Nothing native to cancel.
-      } on PlatformException {
-        // Best-effort; the recording is abandoned either way.
+      _capTimer?.cancel();
+      if (linuxProcessRecorder) {
+        await _discardLinuxRecording();
+      } else {
+        try {
+          await _channel.invokeMethod<void>('cancel');
+        } on MissingPluginException {
+          // Nothing native to cancel.
+        } on PlatformException {
+          // Best-effort; the recording is abandoned either way.
+        }
       }
       _localEvents.add(const VoiceEvent(VoiceEventType.stopped));
       return;
@@ -373,33 +615,115 @@ class VoiceInput {
     await stop();
   }
 
-  Future<void> _stopAndTranscribe() async {
-    if (!_recording || _transcribing) return;
-    _recording = false;
-    final Object? result;
-    try {
-      result = await _channel.invokeMethod<Object?>('stop');
-    } on MissingPluginException {
-      _emitError('NOT_WIRED', notWiredMessage);
-      return;
-    } on PlatformException catch (e) {
-      _emitError(e.code, e.message ?? 'Recording could not stop (${e.code}).');
-      return;
+  Future<void> _discardLinuxRecording() async {
+    final process = _linuxProcess;
+    final path = _linuxWavPath;
+    _linuxProcess = null;
+    _linuxWavPath = null;
+    if (process != null) {
+      // Kill first: cancelling the stderr subscription must never
+      // delay stopping the recorder.
+      process.kill(ProcessSignal.sigint);
+      try {
+        await process.exitCode.timeout(const Duration(seconds: 2));
+      } on TimeoutException {
+        process.kill(ProcessSignal.sigkill);
+      }
     }
-    final path = result is Map ? result['path']?.toString() : null;
-    final truncated = result is Map && result['truncated'] == true;
-    if (path == null || path.isEmpty) {
-      _emitError(
+    await _linuxStderrSub?.cancel();
+    _linuxStderrSub = null;
+    if (path != null) await _deleteQuietly(path);
+  }
+
+  /// Stops the Linux recorder and returns its WAV path. SIGINT lets
+  /// arecord/parecord finalize the WAV header; SIGKILL is the
+  /// fallback if a tool ignores it. Throws [TranscribeException]
+  /// with a plain message when no usable audio was produced.
+  Future<({String path, bool truncated})> _stopLinuxRecording() async {
+    final process = _linuxProcess;
+    final path = _linuxWavPath;
+    final truncated = _linuxTruncated;
+    _linuxProcess = null;
+    _linuxWavPath = null;
+    if (process == null || path == null) {
+      throw TranscribeException(
         'NO_RECORDING',
         'The microphone recording produced no audio file. '
             'Nothing was sent anywhere — type instead.',
       );
+    }
+    process.kill(ProcessSignal.sigint);
+    int exitCode;
+    try {
+      exitCode = await process.exitCode.timeout(const Duration(seconds: 3));
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+      try {
+        exitCode = await process.exitCode.timeout(const Duration(seconds: 1));
+      } on TimeoutException {
+        exitCode = -1;
+      }
+    }
+    await _linuxStderrSub?.cancel();
+    _linuxStderrSub = null;
+    final file = File(path);
+    final length = await file.exists() ? await file.length() : 0;
+    if (length <= 44) {
+      await _deleteQuietly(path);
+      final detail = _shorten(_linuxStderr.toString());
+      throw TranscribeException(
+        'MIC_UNAVAILABLE',
+        'The microphone recording produced no audio'
+            '${detail.isEmpty ? '' : ' ($_linuxTool: $detail)'}'
+            ' (exit $exitCode). Check that a microphone is '
+            'connected and not muted, or type instead. '
+            'Nothing was sent anywhere.',
+      );
+    }
+    return (path: path, truncated: truncated);
+  }
+
+  Future<({String path, bool truncated})> _stopChannelRecording() async {
+    final Object? result;
+    try {
+      result = await _channel.invokeMethod<Object?>('stop');
+    } on MissingPluginException {
+      throw TranscribeException('NOT_WIRED', notWiredMessage);
+    } on PlatformException catch (e) {
+      throw TranscribeException(
+        e.code,
+        e.message ?? 'Recording could not stop (${e.code}).',
+      );
+    }
+    final path = result is Map ? result['path']?.toString() : null;
+    final truncated = result is Map && result['truncated'] == true;
+    if (path == null || path.isEmpty) {
+      throw TranscribeException(
+        'NO_RECORDING',
+        'The microphone recording produced no audio file. '
+            'Nothing was sent anywhere — type instead.',
+      );
+    }
+    return (path: path, truncated: truncated);
+  }
+
+  Future<void> _stopAndTranscribe() async {
+    if (!_recording || _transcribing) return;
+    _recording = false;
+    _capTimer?.cancel();
+    final ({String path, bool truncated}) stopped;
+    try {
+      stopped = linuxProcessRecorder
+          ? await _stopLinuxRecording()
+          : await _stopChannelRecording();
+    } on TranscribeException catch (e) {
+      _emitError(e.code, e.message);
       return;
     }
     _transcribing = true;
     _localEvents.add(const VoiceEvent(VoiceEventType.transcribing));
     try {
-      final file = File(path);
+      final file = File(stopped.path);
       final wav = await file.readAsBytes();
       // The temp recording is deleted as soon as it is read, before
       // any network step, so audio never lingers on disk.
@@ -430,10 +754,11 @@ class VoiceInput {
           VoiceEvent(
             VoiceEventType.finalResult,
             text: text.trim(),
-            // Native recording caps at 120 s; say so, never silently.
-            message: truncated
-                ? 'The recording was capped at 2 minutes; only the '
-                      'first part was transcribed.'
+            // Recording caps at 2 minutes; say so, never silently.
+            message: stopped.truncated
+                ? 'The recording was capped at '
+                      '${maxRecordingDuration.inSeconds} seconds; only '
+                      'the first part was transcribed.'
                 : null,
           ),
         );
@@ -448,6 +773,16 @@ class VoiceInput {
       );
     } finally {
       _transcribing = false;
+    }
+  }
+
+  /// Releases the Linux recorder (if any) without transcribing.
+  /// Safe to call when nothing is recording.
+  Future<void> dispose() async {
+    _capTimer?.cancel();
+    if (linuxProcessRecorder && _linuxProcess != null) {
+      _recording = false;
+      await _discardLinuxRecording();
     }
   }
 
@@ -573,14 +908,37 @@ class VoiceInput {
     String pick(String en, String mm) => burmese ? mm : en;
     return switch (code) {
       'PERMISSION_DENIED' || 'MIC_UNAVAILABLE' || 'NO_MIC' => pick(
-        'Microphone permission was denied, or no microphone was '
-            'found, so voice input cannot run. On Windows check '
-            'Settings > Privacy & security > Microphone and allow '
-            'Mm Freefall, or type instead. Nothing was recorded.',
+        nativeMessage ??
+            'Microphone permission was denied, or no microphone was '
+                'found, so voice input cannot run. On Windows check '
+                'Settings > Privacy & security > Microphone and allow '
+                'Mm Freefall. On Linux check that a microphone is '
+                'connected, not muted, and the default input. '
+                'Or type instead. Nothing was recorded.',
         'မိုက်ခရိုဖုန်းကို ဖွင့်လို့ မရပါ — ခွင့်ပြုချက် မပေးထားတာ '
-            'သို့မဟုတ် မိုက်ခရိုဖုန်း မရှိတာ ဖြစ်နိုင်ပါတယ်။ Windows မှာ '
-            'Settings > Privacy & security > Microphone မှာ Mm Freefall '
-            'ကို ခွင့်ပြုပါ၊ သို့မဟုတ် ရိုက်ပါ။ အသံကို မှတ်တမ်းမတင်ပါ။',
+        'သို့မဟုတ် မိုက်ခရိုဖုန်း မရှိတာ ဖြစ်နိုင်ပါတယ်။ Windows မှာ '
+        'Settings > Privacy & security > Microphone မှာ Mm Freefall '
+        'ကို ခွင့်ပြုပါ။ Linux မှာ မိုက်ခရိုဖုန်း ချိတ်ထားပြီး '
+        'mute မဖြစ်ဘဲ default input ဖြစ်တာ စစ်ပါ။ '
+        'သို့မဟုတ် ရိုက်ပါ။ အသံကို မှတ်တမ်းမတင်ပါ။',
+      ),
+      'RECORDER_MISSING' => pick(
+        nativeMessage ??
+            'No microphone recorder was found on this Linux '
+                'machine: install alsa-utils (arecord) or '
+                'pulseaudio-utils (parecord), then hold Talk again. '
+                'Or type instead. Nothing was recorded.',
+        'ဒီ Linux စက်မှာ အသံမှတ်တမ်းတင်တဲ့ tool မတွေ့ပါ: '
+        'alsa-utils (arecord) သို့မဟုတ် pulseaudio-utils '
+        '(parecord) ထည့်ပြီး Talk ကို ပြန်ဖိပါ။ သို့မဟုတ် '
+        'ရိုက်ပါ။ အသံကို မှတ်တမ်းမတင်ပါ။',
+      ),
+      'NO_RECORDING' || 'BAD_RECORDING' => pick(
+        nativeMessage ??
+            'The microphone recording produced no usable audio. '
+                'Nothing was sent anywhere — type instead.',
+        'မိုက်ခရိုဖုန်း မှတ်တမ်းက သုံးလို့ရတဲ့ အသံ မထွက်ပါ။ '
+        'ဘယ်ကိုမှ မပို့ပါ — ရိုက်ပြီး ပြောပါ။',
       ),
       'BRAIN_UNREACHABLE' => pick(
         nativeMessage ??

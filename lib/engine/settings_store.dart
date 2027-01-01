@@ -21,6 +21,8 @@ class PersistedSettings {
     this.privateMode = false,
     this.excludedApps = const [],
     this.autoCheckUpdates = false,
+    this.saveRunHistory = false,
+    this.autoStartBrain = false,
   });
 
   final ProviderSettings provider;
@@ -74,6 +76,17 @@ class PersistedSettings {
   /// downloaded or installed automatically.
   final bool autoCheckUpdates;
 
+  /// "Save run history" toggle (v0.8.0). Default OFF (opt-in):
+  /// only when on are the last 20 runs kept in secure storage,
+  /// redacted, with no screen image and no API key.
+  final bool saveRunHistory;
+
+  /// "Start brain automatically" toggle (v0.8.0, desktop).
+  /// Default OFF: only when on does the app launch a bundled
+  /// `mm-freefall-brain` found beside the executable, and stop
+  /// that same process when the app closes.
+  final bool autoStartBrain;
+
   PersistedSettings copyWith({
     ProviderSettings? provider,
     bool? sendScreenToModel,
@@ -87,6 +100,8 @@ class PersistedSettings {
     bool? privateMode,
     List<String>? excludedApps,
     bool? autoCheckUpdates,
+    bool? saveRunHistory,
+    bool? autoStartBrain,
   }) => PersistedSettings(
     provider: provider ?? this.provider,
     sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
@@ -102,6 +117,8 @@ class PersistedSettings {
     privateMode: privateMode ?? this.privateMode,
     excludedApps: excludedApps ?? this.excludedApps,
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
+    saveRunHistory: saveRunHistory ?? this.saveRunHistory,
+    autoStartBrain: autoStartBrain ?? this.autoStartBrain,
   );
 }
 
@@ -148,6 +165,8 @@ class SecureSettingsStore implements SettingsStore {
   static const _kPrivateMode = 'private_mode';
   static const _kExcludedApps = 'excluded_apps';
   static const _kAutoCheckUpdates = 'auto_check_updates';
+  static const _kSaveRunHistory = 'save_run_history';
+  static const _kAutoStartBrain = 'auto_start_brain';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -168,6 +187,8 @@ class SecureSettingsStore implements SettingsStore {
     _kPrivateMode: settings.privateMode.toString(),
     _kExcludedApps: ScreenPrivacy.encodeList(settings.excludedApps),
     _kAutoCheckUpdates: settings.autoCheckUpdates.toString(),
+    _kSaveRunHistory: settings.saveRunHistory.toString(),
+    _kAutoStartBrain: settings.autoStartBrain.toString(),
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -200,6 +221,8 @@ class SecureSettingsStore implements SettingsStore {
       privateMode: values[_kPrivateMode] == 'true',
       excludedApps: ScreenPrivacy.decodeList(values[_kExcludedApps]),
       autoCheckUpdates: values[_kAutoCheckUpdates] == 'true',
+      saveRunHistory: values[_kSaveRunHistory] == 'true',
+      autoStartBrain: values[_kAutoStartBrain] == 'true',
     );
   }
 
