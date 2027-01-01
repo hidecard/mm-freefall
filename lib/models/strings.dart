@@ -813,6 +813,51 @@ class AppStrings {
   );
   String get viewDiagnostics => pick('View', 'ကြည့်ပါ');
 
+  // Voice diagnostics one-tap test (v1.2.0).
+  String get testVoice => pick('Test voice', 'အသံ စမ်းပါ');
+  String get stopVoiceTest => pick('Stop voice test', 'အသံစမ်းတာ ရပ်ပါ');
+  String get voiceTestHint => pick(
+    'One tap checks the recognizer, microphone permission and '
+        'language, then listens once — say a short phrase. What '
+        'it hears is shown here only; nothing is put in the box '
+        'and nothing runs.',
+    'တစ်ချက်နှိပ်ရုံနဲ့ recognizer၊ မိုက်ခရိုဖုန်း ခွင့်ပြုချက်နဲ့ '
+        'ဘာသာကို စစ်ပြီး တစ်ခါ နားထောင်ပါတယ် — တိုတို ပြောပါ။ '
+        'ကြားတာကို ဒီမှာပဲ ပြပါတယ်၊ ကွက်ထဲ မထည့်ပါ၊ '
+        'ဘာမှ မလုပ်ပါ။',
+  );
+  String voiceTestListening(String locale) => pick(
+    'Listening ($locale) — say a short phrase now. '
+        'Tap Stop voice test to cancel.',
+    'နားထောင်နေပါတယ် ($locale) — အခု တိုတို ပြောပါ။ '
+        'ဖျက်ဖို့ အသံစမ်းတာ ရပ်ပါ ကို နှိပ်ပါ။',
+  );
+  String voiceTestHeard(String text) => pick(
+    'Voice test heard: "$text" — voice works. Nothing was run.',
+    'အသံစမ်းမှာ ကြားပါတယ်: "$text" — အသံ အလုပ်လုပ်ပါတယ်။ '
+        'ဘာမှ မလုပ်ပါ။',
+  );
+  String get voiceTestNoSpeech => pick(
+    'Voice test heard nothing. Check the microphone permission '
+        'and speak closer, then test again — or type instead.',
+    'အသံစမ်းမှာ ဘာမှ မကြားပါ။ မိုက်ခရိုဖုန်း ခွင့်ပြုချက်ကို '
+        'စစ်ပြီး နီးနီး ပြောပြီး ပြန် စမ်းပါ — သို့မဟုတ် '
+        'ရိုက်ပါ။',
+  );
+  String get voiceTestTimedOut => pick(
+    'Voice test timed out after 15 seconds with no result. '
+        'The recognizer may be busy or missing a voice for this '
+        'language — see the diagnostics line, or type instead.',
+    'အသံစမ်းတာ ၁၅ စက္ကန့်အတွင်း ရလဒ် မရဘဲ အချိန်ကုန်သွားပါတယ်။ '
+        'Recognizer အလုပ်များနေတာ သို့မဟုတ် ဒီဘာသာအတွက် အသံ '
+        'မရှိတာ ဖြစ်နိုင်ပါတယ် — diagnostics ကြောင်းကို ကြည့်ပါ၊ '
+        'သို့မဟုတ် ရိုက်ပါ။',
+  );
+  String get voiceTestCancelled => pick(
+    'Voice test cancelled. Nothing was recorded or run.',
+    'အသံစမ်းတာ ဖျက်လိုက်ပါတယ်။ ဘာမှ မမှတ်ပါ၊ မလုပ်ပါ။',
+  );
+
   // Routines + background/companion (v1.1.0).
   String get routines => pick('Routines', 'Routine များ');
   String get routinesHint => pick(
@@ -825,7 +870,9 @@ class AppStrings {
         'passes the safety gate — send, delete, pay, submit and '
         'screenshot still ask first, every run. Password steps '
         'are rejected and never saved. Routines are kept in this '
-        "device's secure storage.",
+        "device's secure storage. A routine can have a daily "
+        'reminder time: Android shows a notification and the app '
+        'shows a due banner, but nothing runs until you tap Run.',
     'အမိန့်စာရင်းကို နာမည်ပေးပြီး သိမ်းထားပါ (အင်္ဂလိပ် သို့မဟုတ် '
         'မြန်မာ၊ တစ်ကြောင်းတစ်ခု)၊ တစ်ချက်နှိပ်ရုံနဲ့ ပြန် '
         'လုပ်နိုင်ပါတယ်။ တစ်ကြောင်းချင်းက အမြန်အမိန့် သို့မဟုတ် '
@@ -837,7 +884,10 @@ class AppStrings {
         'ဖြတ်ပါတယ် — send, delete, pay, submit, screenshot က '
         'အကြိမ်တိုင်း အရင် မေးဆဲပါ။ စကားဝှက် အဆင့်တွေကို '
         'ငြင်းပြီး ဘယ်တော့မှ မသိမ်းပါ။ Routine တွေကို ဒီစက်ရဲ့ '
-        'လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်။',
+        'လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်။ Routine တစ်ခုမှာ '
+        'နေ့တိုင်း သတိပေးချိန် ထားနိုင်ပါတယ်: Android က '
+        'notification ပြပြီး app က due banner ပြပါတယ်၊ '
+        'Run မနှိပ်မချင်း ဘာမှ မလုပ်ပါ။',
   );
   String get noRoutines => pick(
     'No routines yet. Tap "New routine" and write one command '
@@ -901,6 +951,40 @@ class AppStrings {
     'Routine စာရင်း ပြည့်နေပါတယ် (၂၀)။ နောက်တစ်ခု မထည့်ခင် တစ်ခု ဖျက်ပါ။',
   );
 
+  // Routine daily reminder (v1.2.0).
+  String get routineReminder => pick('Daily reminder', 'နေ့တိုင်း သတိပေးပါ');
+  String get routineReminderHint => pick(
+    'At this time every day Android shows a notification '
+        '(may be a few minutes late) and this app shows a due '
+        'banner. The routine never runs by itself — tap Run to '
+        'confirm, or dismiss for today.',
+    'နေ့တိုင်း ဒီအချိန်မှာ Android က notification ပြပြီး '
+        '(မိနစ်အနည်းငယ် နောက်ကျနိုင်ပါတယ်) ဒီ app က due '
+        'banner ပြပါတယ်။ Routine က အလိုအလျောက် ဘယ်တော့မှ '
+        'မလုပ်ပါ — အတည်ပြုဖို့ Run နှိပ်ပါ၊ သို့မဟုတ် ဒီနေ့အတွက် '
+        'ပိတ်ပါ။',
+  );
+  String routineReminderAt(String time) =>
+      pick('Reminds daily at $time', 'နေ့တိုင်း $time မှာ သတိပေးပါတယ်');
+  String get routineReminderTime => pick('Reminder time', 'သတိပေးချိန်');
+  String routineDueTitle(String name) =>
+      pick('Routine due: $name', 'Routine အချိန်ကျပြီ: $name');
+  String routineDueBody(String time) => pick(
+    'Its daily $time reminder is due. Nothing has run — '
+        'tap Run to confirm, or dismiss for today.',
+    'နေ့တိုင်း $time သတိပေးချိန် ကျပါပြီ။ ဘာမှ မလုပ်ရသေးပါ — '
+        'အတည်ပြုဖို့ Run နှိပ်ပါ၊ သို့မဟုတ် ဒီနေ့အတွက် ပိတ်ပါ။',
+  );
+  String get dismissForToday => pick('Dismiss for today', 'ဒီနေ့အတွက် ပိတ်ပါ');
+  String routineNotificationTitle(String name) =>
+      pick('Routine reminder: $name', 'Routine သတိပေးချက်: $name');
+  String get routineNotificationBody => pick(
+    'Tap to open Mm Freefall and confirm before it runs. '
+        'Nothing runs by itself.',
+    'Mm Freefall ဖွင့်ပြီး မလုပ်ခင် အတည်ပြုဖို့ နှိပ်ပါ။ '
+        'အလိုအလျောက် ဘာမှ မလုပ်ပါ။',
+  );
+
   String get backgroundTitle =>
       pick('Background mode on Android', 'Android မှာ Background ပုံစံ');
   String get autoMinimize => pick(
@@ -961,29 +1045,76 @@ class AppStrings {
   );
   String get overlayGranted => pick(
     'Allowed — Android says Mm Freefall may draw over other '
-        'apps. This version still does not draw a floating '
-        'window; the companion stays in this app.',
+        'apps. Turn on the floating companion below to show the '
+        'small parachute window.',
     'ခွင့်ပြုထားပါတယ် — Android က Mm Freefall ကို တခြား app '
-        'ပေါ် ဆွဲခွင့်ရှိတယ်လို့ ပြောပါတယ်။ ဒီဗားရှင်းက '
-        'floating window မဆွဲသေးပါ၊ အဖော်က ဒီ app ထဲမှာပဲ '
-        'နေပါတယ်။',
+        'ပေါ် ဆွဲခွင့်ရှိတယ်လို့ ပြောပါတယ်။ Parachute '
+        'window သေးသေးလေး ပြဖို့ အောက်က floating companion '
+        'ကို ဖွင့်ပါ။',
   );
   String get overlayDenied => pick(
-    'Not allowed — Mm Freefall cannot draw over other apps. '
-        'That changes nothing today: the companion preview '
-        'stays in this app, and Background/Drive use the '
+    'Not allowed — Mm Freefall cannot draw over other apps, '
+        'so no floating window is shown. The in-app companion '
+        'still works, and Background/Drive use the '
         'accessibility service, not an overlay.',
     'ခွင့်မပြုပါ — Mm Freefall က တခြား app ပေါ် ဆွဲလို့ '
-        'မရပါ။ ဒီနေ့ ဘာမှ မပြောင်းပါ: အဖော် အကြိုမြင်ကွင်းက '
-        'ဒီ app ထဲမှာပဲ နေပြီး Background/Drive က overlay '
+        'မရလို့ floating window မပြပါ။ App ထဲက အဖော်က '
+        'အလုပ်လုပ်ဆဲဖြစ်ပြီး Background/Drive က overlay '
         'မဟုတ်ဘဲ accessibility service ကို သုံးပါတယ်။',
   );
   String get overlayUnknown => pick(
-    'Could not check the overlay permission on this device. '
-        'The companion preview stays in this app either way.',
-    'ဒီစက်မှာ overlay ခွင့်ပြုချက် စစ်လို့ မရပါ။ အဖော် '
-        'အကြိုမြင်ကွင်းက ဒီ app ထဲမှာပဲ နေပါတယ်။',
+    'Could not check the overlay permission on this device, '
+        'so no floating window is shown.',
+    'ဒီစက်မှာ overlay ခွင့်ပြုချက် စစ်လို့ မရလို့ floating '
+        'window မပြပါ။',
   );
+  String get floatingCompanion =>
+      pick('Floating companion (parachute)', 'Floating companion (parachute)');
+  String get floatingCompanionHint => pick(
+    'Off by default, Android only. When on and the overlay '
+        'permission above is allowed, a small parachute window '
+        'with the current status floats over other apps. Tap '
+        'it to open Mm Freefall; its Stop button stops the run '
+        'and removes the window. It reads no screen content '
+        'and cannot tap anything. Turning this off, or '
+        'revoking the permission, removes it at once.',
+    'ပုံမှန် ပိတ်ထားပါတယ်၊ Android ပဲ။ ဖွင့်ထားပြီး အပေါ်က '
+        'overlay ခွင့်ပြုချက် ရထားရင် လက်ရှိအခြေအနေပြတဲ့ '
+        'parachute window သေးသေးလေးက တခြား app ပေါ်မှာ '
+        'ပေါ်နေပါမယ်။ Mm Freefall ဖွင့်ဖို့ နှိပ်ပါ၊ Stop '
+        'ခလုတ်က run ကို ရပ်ပြီး window ကို ဖယ်ပါတယ်။ '
+        'မျက်နှာပြင် အကြောင်းအရာ မဖတ်ပါ၊ ဘာမှ မနှိပ်နိုင်ပါ။ '
+        'ဒါကို ပိတ်ရင် သို့မဟုတ် ခွင့်ပြုချက် ရုပ်သိမ်းရင် '
+        'ချက်ချင်း ပျောက်ပါတယ်။',
+  );
+  String get floatingNeedsPermission => pick(
+    'Floating companion needs the overlay permission first. '
+        'Open overlay settings, allow "draw over other apps" '
+        'for Mm Freefall, come back, then turn it on.',
+    'Floating companion အတွက် overlay ခွင့်ပြုချက် အရင် '
+        'လိုပါတယ်။ Overlay settings ဖွင့်ပြီး Mm Freefall '
+        'အတွက် "တခြား app ပေါ် ဆွဲပါ" ကို ခွင့်ပြုပါ၊ '
+        'ပြန်လာပြီး ဖွင့်ပါ။',
+  );
+  String get floatingShown => pick(
+    'Floating companion is showing. Tap it to open Mm '
+        'Freefall; Stop removes it.',
+    'Floating companion ပြနေပါတယ်။ Mm Freefall ဖွင့်ဖို့ '
+        'နှိပ်ပါ၊ Stop က ဖယ်ပါတယ်။',
+  );
+  String get floatingStopped => pick(
+    'Floating companion stopped and removed.',
+    'Floating companion ရပ်ပြီး ဖယ်လိုက်ပါတယ်။',
+  );
+  String get floatingPermissionLost => pick(
+    'Overlay permission was revoked, so the floating '
+        'companion was removed.',
+    'Overlay ခွင့်ပြုချက် ရုပ်သိမ်းလိုက်လို့ floating '
+        'companion ကို ဖယ်လိုက်ပါတယ်။',
+  );
+  String get overlayReady => pick('Ready', 'အဆင်သင့်');
+  String get overlayRunning => pick('Running…', 'လုပ်နေပါတယ်…');
+  String get overlayPaused => pick('Paused', 'ခဏရပ်ထားပါတယ်');
   String get openOverlaySettings =>
       pick('Open overlay settings', 'Overlay settings ဖွင့်ပါ');
   String get overlayOpenFailed => pick(
@@ -996,10 +1127,12 @@ class AppStrings {
   );
   String get companionInAppNote => pick(
     'In-app companion: it shows the current step and where it '
-        'would act. It does not float over other apps in this '
-        'version.',
+        'would act. On Android the optional floating companion '
+        '(off by default) shows the status over other apps.',
     'App ထဲက အဖော်: လက်ရှိ အဆင့်နဲ့ ဘယ်မှာ လုပ်မလဲ '
-        'ပြပါတယ်။ ဒီဗားရှင်းမှာ တခြား app ပေါ် မပေါ်ပါ။',
+        'ပြပါတယ်။ Android မှာ ရွေးချယ်နိုင်တဲ့ floating '
+        'companion (ပုံမှန် ပိတ်) က အခြေအနေကို တခြား app '
+        'ပေါ်မှာ ပြပါတယ်။',
   );
 
   String modeExplanation(String modeName) => switch (modeName) {
