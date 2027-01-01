@@ -57,7 +57,22 @@ cleverness, so:
   in a SHA-256-indexed registry; validators reject risky actions,
   secrets, and any wording that tries to disable confirmations.
 
-### What is in v1.0.0
+### What is in v1.1.0
+
+New in v1.1.0: **routines** — named command sequences you
+explicitly save to re-use (in the app: instant/Demo lines in OS
+secure storage with plain-text import/export, never a provider and
+never a screen sent; the local brain mirrors the same rules as a
+memory-only API). At most 20 routines of at most 20 steps. Every
+step is validated and gate-classified at save time: secret-shaped
+values refuse the whole save (secrets are never stored), and a
+risky step marks the routine as needing confirmation. Saving is
+not consent and nothing auto-runs or schedules: running a routine
+goes through the same run/execute path with a fresh mode and
+confirmation, gate first, every time. The same rules are mirrored
+in the Rust core and a Zepa pack.
+
+### What was in v1.0.0
 
 Four modes (Dry-run, Guide, Background, Drive), push-to-talk voice
 that fills the field for your review and never auto-runs, one-shot
@@ -85,6 +100,10 @@ optional — mirrored in Rust and Zepa.
   and transcribe with whisper through the brain (final text
   only, no partials). Burmese recognition depends on your
   device/OS speech service.
+- App routines persist in OS secure storage; the brain's routine
+  book is memory-only (gone on brain restart, no import endpoint
+  yet). No schedule/trigger/auto-run anywhere, and an export
+  contains typed step text, so share it carefully.
 - Screen is one-shot attach plus change-gated frames inside
   turn-based Live, **not realtime streaming**. Vision
   coordinates are rescaled frame→display when dimensions are
@@ -137,6 +156,13 @@ Why I built it this way:
   local Ollama. Keys stay in secure storage / env vars, never logged.
 - Screen frames go to a provider only if you attached one and turned
   the send-screen toggle on (default off).
+
+New in v1.1.0: routines — named command sequences you explicitly
+save (app: instant/Demo lines in secure storage with import/export;
+brain: a memory-only API mirror; 20 × 20 caps). Steps are
+gate-checked at save time, secrets refuse the whole save, risky
+steps still ask on every run, and saving never schedules or
+auto-runs anything.
 
 Honest limits, so nobody is surprised: builds are unsigned (expect
 SmartScreen/Gatekeeper/unknown-source warnings; SHA256SUMS provided);

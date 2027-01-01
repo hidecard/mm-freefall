@@ -264,6 +264,41 @@ Known limits of v0.1.0 (stated plainly, not hidden):
   MCP real-client verification still owed. v1.0 adds no acting
   power; gate, modes and consent are unchanged.
 
+### Phase 11 — Routines (v1.1.0)
+
+- [x] Go brain routine book (`routines.go`): `POST/GET/DELETE
+  /v1/routines` (delete one by `?id=` or clear all), `POST
+  /v1/routines/validate` (same validation + gate classification,
+  saves nothing), `GET /v1/routines/export?format=json|text`
+  (versioned export v1, data only). Explicit-save only, memory
+  only, at most 20 routines × 20 steps; duplicate names and a
+  full book are 409 conflicts, never silent replacement/eviction.
+  Name ≤60 chars, description ≤500, step text ≤200 (name/step caps match the app), wait ≤10s per step
+  and ≤60s total, coordinates sentinel-or-in-range incl. the drag
+  destination. Every step is classified by `Classify` with the
+  routine name/description as context; client-supplied risk is
+  ignored. Secret-shaped values anywhere and gate-blocked steps
+  refuse the whole save (rejected, never redacted-and-kept);
+  high-risk steps mark `needs_confirmation`. No routine endpoint
+  executes or schedules anything: running a routine is a fresh
+  `POST /v1/execute` (mode + `confirmed_risky` decided then, gate
+  and Zepa bridge re-judge every step).
+- [x] Rust mirror: `routine` module (`validate_routine`,
+  `RoutineBook`, text/JSON export, EN+MM policy lines) +
+  `routine-demo`; doctor/help list it.
+- [x] Zepa mirror: `zepa/routines.zp` (14 packs; save/run/export
+  decisions with asserts, EN+MM rules).
+- [x] Version/docs sweep: 1.1.0 in Go, Rust, README EN+MM, docs
+  site EN+MM, ROADMAP, PLAN, ARCHITECTURE, SAFETY, PRIVACY,
+  brain/core/zepa READMEs and the launch/community drafts.
+  Historical phase entries keep their shipped version numbers.
+- Honest limits: app routines persist in OS secure storage with
+  import/export; the brain book is memory only (gone on restart)
+  with no import endpoint yet (an importer must re-validate and
+  re-gate every step). No schedule/trigger/auto-run anywhere;
+  export contains typed step text. Builds remain unsigned;
+  real-machine verification still owed as before.
+
 ## Repository layout
 
 ```

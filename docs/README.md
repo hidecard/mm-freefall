@@ -27,5 +27,5 @@ Preview locally: open `docs/index.html` in a browser, or
 `python3 -m http.server -d docs 8000` and visit `http://localhost:8000`.
 Add `?lang=mm` to force Burmese, `?lang=en` for English.
 
-Content mirrors README v1.0.1 (features, platforms, limits, install, packs,
+Content mirrors README v1.1.0 (features, platforms, limits, install, packs,
 MCP, privacy) — update this page in the same pass as a version bump.

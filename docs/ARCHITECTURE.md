@@ -23,7 +23,8 @@
 
   Rust core = the shared rules, pure and tested:
   protocol · grammar (EN+MM) · safety gate · decider · timing ·
-  history policy · v1.0 diagnostics checklist. Zepa packs = the
+  history policy · v1.0 diagnostics checklist · routine rules
+  (Phase 11). Zepa packs = the
   same rules as editable .zp
   files; the brain-Zepa bridge (bundled beside the brain by
   default in Windows/Linux packages since v0.9.0, explicit env
@@ -69,7 +70,15 @@ protocol; Dart and Go mirror it and are tested against the same cases.
 4. **Mode decides execution.** Dry-run/Guide: show only.
    Background/Drive: execute via Go brain (desktop) or the Android
    AccessibilityService, step by step, Stop always available.
-5. **Log everything locally.** Each step records planned / confirmed /
+5. **Routines re-enter at the gate.** A routine (Phase 11) is a
+   named command sequence saved explicitly — in the app as
+   instant/Demo lines in OS secure storage, in the brain as a
+   memory-only book (`/v1/routines`) — validated + gate-classified
+   at save time, secrets rejected, risky steps marked
+   `needs_confirmation`. Saving is not consent and nothing
+   schedules it: running one is a fresh run/execute request, so
+   steps 3–4 decide again every run.
+6. **Log everything locally.** Each step records planned / confirmed /
    executed / refused / failed with a timestamp. The Rust timing log
    splits a run into observation, transport, inference, dispatch,
    app-response and feedback clocks.

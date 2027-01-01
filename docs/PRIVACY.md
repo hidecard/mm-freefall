@@ -19,6 +19,7 @@ tells you that before the first send.
 | Whisper-local transcribe | Audio to 127.0.0.1 only, redirects/proxies refused | Your own machine |
 | Update check (v0.7) | One metadata request, no key/token | GitHub releases API |
 | History (v0.8) | Nothing sent; saved only if you opt in (`save_history`), redacted, memory only, last 20 | Your own machine |
+| Routines (v1.1) | Nothing sent; app routines are instant/Demo lines in OS secure storage (no provider, no screen), brain routines are explicit-save and memory only; secrets rejected at save time; export is local text you asked for and contains typed step text | Your own machine |
 | Zepa bridge (v0.8; bundled on Windows/Linux since v0.9, `MM_FREEFALL_ZEPA=off` disables) | One step's wording (label/chord only; never typed/screen text or secrets) to a local zepa process beside the brain | Your own machine |
 
 Details:
@@ -36,6 +37,12 @@ Details:
   stores an entry, secret-shaped values are redacted before
   storage, entries live in brain memory only (gone on restart),
   and `DELETE /v1/history` clears them.
+- **Routines (v1.1)** exist only when you explicitly save one.
+  App routines live in OS secure storage and run as instant/Demo
+  lines only; brain routines live in brain memory only (gone on
+  restart). Neither is scheduled or auto-run, and secret-shaped
+  values are rejected at save time rather than stored. An export
+  contains the typed text of steps, so treat it like the text.
 - **No account, no analytics, no tracking**.
 - **Android AccessibilityService** can see screen content when you
   enable it (`canRetrieveWindowContent=true` since v0.5.0, for
