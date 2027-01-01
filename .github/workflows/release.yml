@@ -6,7 +6,7 @@ on:
       version:
         description: "Release version tag (e.g. v0.1.0)"
         required: true
-        default: "v0.9.0"
+        default: "v0.9.1"
       include_macos:
         description: "Include macOS build (uncheck only if macOS runners unavailable)"
         required: false
