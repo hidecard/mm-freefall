@@ -14,6 +14,7 @@
 //! mm-freefall-core voice-demo         WAV validation on synthetic audio (no recording)
 //! mm-freefall-core history-demo       opt-in history ring + redaction on synthetic entries
 //! mm-freefall-core bundled-demo       bundled-Zepa source precedence + split-APK assets (synthetic)
+//! mm-freefall-core diagnostics-demo   v1.0 doctor checklist on synthetic inputs
 //! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
@@ -32,6 +33,7 @@ use mm_freefall_core::bundled::{
 use mm_freefall_core::coord::{
     downscale_factor, image_to_screen, scaled_size, Size, MAX_SCREEN_WIDTH,
 };
+use mm_freefall_core::diagnostics::{format_checklist, v1_checklist, DiagnosticsInput};
 use mm_freefall_core::frame::{ChangeGate, FrameSignature, MaskRect};
 use mm_freefall_core::gate::{classify, ScreenBounds};
 use mm_freefall_core::history::{history_policy_lines, HistoryKind, HistoryLog, HISTORY_CAP};
@@ -66,6 +68,7 @@ fn print_help() {
          \x20 mm-freefall-core voice-demo         WAV validation on synthetic audio (no recording)\n\
          \x20 mm-freefall-core history-demo       opt-in history ring + redaction, synthetic entries\n\
          \x20 mm-freefall-core bundled-demo       bundled-Zepa source precedence + split-APK assets, synthetic\n\
+         \x20 mm-freefall-core diagnostics-demo   v1.0 doctor checklist on synthetic inputs\n\
          \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
@@ -181,7 +184,7 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
-    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord, update, voice");
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord, update, voice, history, bundled, diagnostics");
     println!(
         "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
         mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
@@ -226,7 +229,7 @@ fn doctor() -> ExitCode {
         println!("  {mm}");
     }
     println!(
-        "platform matrix: Android/macOS voice+screen+execution, Windows screen+execution (voice not wired), Linux planning only yet, iOS/other guide-only (platform-demo prints the full matrix)"
+        "platform matrix: Android/macOS native voice+screen+execution, Windows/Linux voice via brain whisper + screen/execution via brain (Linux needs xdotool/scrot + arecord/parecord), iOS/other guide-only (platform-demo prints the full matrix)"
     );
     println!(
         "tts speak policy: result summary only, never passwords/secrets/screen text, max {} chars, locale en-US/my-MM follows the text",
@@ -256,6 +259,9 @@ fn doctor() -> ExitCode {
     );
     println!(
         "bundled zepa: Windows/Linux packages bundle pinned zepa 2.14.0 beside the brain (on by default, source bundled); MM_FREEFALL_ZEPA=off disables, env pair wins; macOS has no bundled zepa yet; Android split-per-ABI APKs, arm64-v8a first (bundled-demo)"
+    );
+    println!(
+        "diagnostics: v1.0 checklist (version/planner/listen/executor/screen/whisper/zepa/gate/history/update; ready/action_needed/optional/not_available) mirrors the Go doctor v1_checklist (diagnostics-demo)"
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -462,6 +468,7 @@ fn main() -> ExitCode {
         Some("voice-demo") => voice_demo(),
         Some("history-demo") => history_demo(),
         Some("bundled-demo") => bundled_demo(),
+        Some("diagnostics-demo") => diagnostics_demo(),
         Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
@@ -773,5 +780,50 @@ fn bundled_demo() -> ExitCode {
         "  split assets, best first: {}",
         ANDROID_SPLIT_ASSETS.join(", ")
     );
+    ExitCode::SUCCESS
+}
+
+/// v1.0 diagnostics checklist on synthetic doctor inputs — nothing
+/// is probed, run, dialled or captured. The Go brain's `doctor`
+/// derives the same rows from the real machine.
+fn diagnostics_demo() -> ExitCode {
+    println!("diagnostics-demo: synthetic inputs, nothing is probed or run");
+    for (label, input) in [
+        (
+            "desktop package, demo planner",
+            DiagnosticsInput {
+                version: VERSION,
+                provider: "demo",
+                model: "",
+                key_present: false,
+                addr: "127.0.0.1:8765",
+                executor_platform: "linux",
+                linux_executor_tool_present: true,
+                screen_capture_available: true,
+                whisper_status: "not_running",
+                zepa_bridge_status: "ready",
+                zepa_bridge_source: "bundled",
+            },
+        ),
+        (
+            "hosted planner, exposed bind, half-set bridge",
+            DiagnosticsInput {
+                version: VERSION,
+                provider: "openai-compatible",
+                model: "gpt-4o-mini",
+                key_present: false,
+                addr: "0.0.0.0:8765",
+                executor_platform: "linux",
+                linux_executor_tool_present: false,
+                screen_capture_available: false,
+                whisper_status: "invalid_url",
+                zepa_bridge_status: "misconfigured",
+                zepa_bridge_source: "env",
+            },
+        ),
+    ] {
+        println!("{label}:");
+        println!("{}", format_checklist(&v1_checklist(input)));
+    }
     ExitCode::SUCCESS
 }

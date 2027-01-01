@@ -56,6 +56,9 @@
 //! - [`history`] — opt-in history policy + ring (Phase 8): off by
 //!   default, memory only, secret-shaped values redacted before
 //!   storage, last 20 entries, text/JSON export.
+//! - [`diagnostics`] — v1.0 diagnostics checklist (Phase 10):
+//!   the pure mirror of the Go doctor's `v1_checklist` (ready /
+//!   action_needed / optional / not_available per surface).
 //! - [`bundled`] — bundled-Zepa source precedence (Phase 9):
 //!   explicit off > env pair > bundled beside the brain > off,
 //!   plus Android split-per-ABI asset names. Pure; runs nothing.
@@ -74,6 +77,7 @@ pub mod bench;
 pub mod bundled;
 pub mod coord;
 pub mod decider;
+pub mod diagnostics;
 pub mod frame;
 pub mod gate;
 pub mod grammar;
