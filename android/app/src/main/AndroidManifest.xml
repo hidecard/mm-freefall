@@ -10,6 +10,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Overlay ("draw over other apps") permission status/settings
+         (v1.1.0): declared so Android lists Mm Freefall on that
+         settings screen and Settings.canDrawOverlays can report
+         the user's choice. This version draws NO floating window;
+         the companion stays in-app. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <application
         android:label="Mm Freefall"
         android:name="${applicationName}"
