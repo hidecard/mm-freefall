@@ -15,7 +15,8 @@
 //! mm-freefall-core history-demo       opt-in history ring + redaction on synthetic entries
 //! mm-freefall-core bundled-demo       bundled-Zepa source precedence + split-APK assets (synthetic)
 //! mm-freefall-core diagnostics-demo   v1.0 doctor checklist on synthetic inputs
-//! mm-freefall-core routine-demo       routines: validate/save/export on synthetic steps (nothing runs)
+//! mm-freefall-core routine-demo       routines: validate/save/import/export on synthetic steps (nothing runs)
+//! mm-freefall-core overlay-schedule-demo  overlay + schedule policy decisions (nothing runs)
 //! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
@@ -39,6 +40,9 @@ use mm_freefall_core::frame::{ChangeGate, FrameSignature, MaskRect};
 use mm_freefall_core::gate::{classify, ScreenBounds};
 use mm_freefall_core::history::{history_policy_lines, HistoryKind, HistoryLog, HISTORY_CAP};
 use mm_freefall_core::live::{EscOutcome, LiveSession};
+use mm_freefall_core::overlay_schedule::{
+    overlay_decision, overlay_schedule_policy_lines, schedule_decision,
+};
 use mm_freefall_core::platform::Platform;
 use mm_freefall_core::routine::{routine_policy_lines, validate_routine, RoutineBook, ROUTINE_CAP};
 use mm_freefall_core::stream::{StreamPolicy, StreamSession};
@@ -71,7 +75,8 @@ fn print_help() {
          \x20 mm-freefall-core history-demo       opt-in history ring + redaction, synthetic entries\n\
          \x20 mm-freefall-core bundled-demo       bundled-Zepa source precedence + split-APK assets, synthetic\n\
          \x20 mm-freefall-core diagnostics-demo   v1.0 doctor checklist on synthetic inputs\n\
-         \x20 mm-freefall-core routine-demo       routines validate/save/export, synthetic (nothing runs)\n\
+         \x20 mm-freefall-core routine-demo       routines validate/save/import/export, synthetic (nothing runs)\n\
+         \x20 mm-freefall-core overlay-schedule-demo  overlay + schedule policy, synthetic (nothing runs)\n\
          \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
@@ -187,7 +192,7 @@ fn doctor() -> ExitCode {
         "demo bounds for verdicts: {}x{}",
         DEMO_BOUNDS.width, DEMO_BOUNDS.height
     );
-    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord, update, voice, history, bundled, diagnostics, routine");
+    println!("modules: action, grammar, gate, mode, decider, timing, frame, transcript, live, bench, notes, pack, platform, tts, stream, coord, update, voice, history, bundled, diagnostics, routine, overlay_schedule");
     println!(
         "frame change-gate defaults: threshold {:.1}% of cells, minimum interval {}ms, grid {}x{}",
         mm_freefall_core::frame::DEFAULT_THRESHOLD * 100.0,
@@ -267,8 +272,11 @@ fn doctor() -> ExitCode {
         "diagnostics: v1.0 checklist (version/planner/listen/executor/screen/whisper/zepa/gate/history/update; ready/action_needed/optional/not_available) mirrors the Go doctor v1_checklist (diagnostics-demo)"
     );
     println!(
-        "routines: explicit-save only, memory only, at most {} routines of at most 20 steps, validated + gated at save time (secrets rejected, risky steps needs_confirmation), never auto-run or scheduled, saving is not consent (routine-demo)",
+        "routines: explicit-save only, memory only, at most {} routines of at most 20 steps, validated + gated at save time (secrets rejected, risky steps needs_confirmation), import re-validates atomically, never auto-run, saving is not consent (routine-demo)",
         ROUTINE_CAP
+    );
+    println!(
+        "overlay + schedule: overlay opt-in display-only (denied/unknown permission = in-app only, timeout never confirms), schedule reminder-only, never auto-run or catch-up; running needs fresh confirmation + mode + gate (overlay-schedule-demo)"
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -477,6 +485,7 @@ fn main() -> ExitCode {
         Some("bundled-demo") => bundled_demo(),
         Some("diagnostics-demo") => diagnostics_demo(),
         Some("routine-demo") => routine_demo(),
+        Some("overlay-schedule-demo") => overlay_schedule_demo(),
         Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
@@ -895,6 +904,74 @@ fn routine_demo() -> ExitCode {
     }
     println!("{}", book.export_text());
     println!("json export: {}", book.export_json());
+    // Import re-validates atomically: a secret anywhere stores
+    // nothing; a clean import recomputes risk/confirmation.
+    let before = book.len();
+    match book.import_routines(&[
+        (
+            "Imported notes".into(),
+            "".into(),
+            vec![Action::OpenApp {
+                name: "Notes".into(),
+            }],
+        ),
+        (
+            "Imported secret".into(),
+            "".into(),
+            vec![Action::Type {
+                text: "password hunter2".into(),
+            }],
+        ),
+    ]) {
+        Ok(n) => println!("  imported {n} routines (BUG: secret imported)"),
+        Err(e) => {
+            println!("  import with a secret refused whole: {e} (book still {before} routines)")
+        }
+    }
+    match book.import_routines(&[(
+        "Imported capture".into(),
+        "".into(),
+        vec![Action::Screenshot],
+    )]) {
+        Ok(n) => println!(
+            "  imported {n} routine(s); risk recomputed, needs_confirmation asked fresh on run"
+        ),
+        Err(e) => println!("  import refused: {e}"),
+    }
     println!("cleared {} routines; book is empty again", book.clear());
+    ExitCode::SUCCESS
+}
+
+/// Overlay + schedule policy on synthetic facts — nothing is
+/// drawn, stored, scheduled or executed.
+fn overlay_schedule_demo() -> ExitCode {
+    println!("overlay-schedule-demo: synthetic facts, nothing runs or is scheduled");
+    for (en, mm) in overlay_schedule_policy_lines() {
+        println!("  policy: {en}");
+        println!("          {mm}");
+    }
+    println!(
+        "  overlay not opted in -> {}",
+        overlay_decision(false, "granted")
+    );
+    println!("  overlay granted -> {}", overlay_decision(true, "granted"));
+    println!("  overlay denied -> {}", overlay_decision(true, "denied"));
+    println!("  overlay unknown -> {}", overlay_decision(true, "unknown"));
+    println!(
+        "  schedule due, no fresh confirmation -> {}",
+        schedule_decision(true, false, Mode::Drive, false, true)
+    );
+    println!(
+        "  schedule due, confirmed, dry-run -> {}",
+        schedule_decision(true, true, Mode::DryRun, false, false)
+    );
+    println!(
+        "  schedule due, confirmed, risky unconfirmed -> {}",
+        schedule_decision(true, true, Mode::Drive, true, false)
+    );
+    println!(
+        "  schedule due, confirmed, risky confirmed -> {}",
+        schedule_decision(true, true, Mode::Drive, true, true)
+    );
     ExitCode::SUCCESS
 }

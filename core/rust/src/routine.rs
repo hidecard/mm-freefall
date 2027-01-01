@@ -1,4 +1,5 @@
-//! Routines (Phase 11, v1.1.0): named, saved step sequences.
+//! Routines (Phase 11, v1.1.0; import Phase 12, v1.2.0): named,
+//! saved step sequences.
 //!
 //! A routine is data, never consent and never a schedule. The
 //! policy is the feature, so it is stated plainly and enforced in
@@ -24,12 +25,21 @@
 //!    (send/delete/pay/submit, screenshot) may be saved, but the
 //!    routine is marked `needs_confirmation` and the fresh
 //!    confirmation is still asked on every run.
-//! 4. **Saving is not running.** Nothing here executes, schedules
-//!    or triggers a routine. Running one means sending its actions
+//! 4. **Import re-validates everything (Phase 12).**
+//!    [`RoutineBook::import_routines`] judges every imported
+//!    routine again through [`validate_routine`]; exported ids,
+//!    risks and confirmation marks are not even inputs, so they
+//!    cannot be smuggled in. One refused routine, a duplicate
+//!    name or exceeding the cap refuses the whole import
+//!    atomically — nothing is stored — and importing runs and
+//!    schedules nothing.
+//! 5. **Saving is not running.** Nothing here executes, schedules
+//!    or triggers a routine. A schedule elsewhere is a reminder
+//!    only ([`crate::overlay_schedule`]), never a trigger. Running one means sending its actions
 //!    through the executor path, where mode + confirmation are
 //!    decided fresh and every step passes the gate again. A routine
 //!    can never disable confirmations.
-//! 5. **Capped, never evicted.** At most [`ROUTINE_CAP`] routines
+//! 6. **Capped, never evicted.** At most [`ROUTINE_CAP`] routines
 //!    of at most [`MAX_ROUTINE_STEPS`] steps. Unlike history, a
 //!    full book refuses a new routine instead of evicting one:
 //!    routines are named things a person made on purpose.
@@ -64,8 +74,8 @@ pub const MAX_ROUTINE_WAIT_MS: u64 = 10_000;
 /// a routine cannot park the agent unattended for minutes.
 pub const MAX_ROUTINE_TOTAL_WAIT_MS: u64 = 60_000;
 
-/// Version of the export shape, so a future importer can refuse
-/// what it does not understand.
+/// Version of the export/import shape; an importer refuses what
+/// it does not understand (the brain checks this on the wire).
 pub const ROUTINE_EXPORT_VERSION: u32 = 1;
 
 /// Routines never run or schedule themselves. A constant, so every
@@ -301,6 +311,53 @@ impl RoutineBook {
         Ok(routine)
     }
 
+    /// Import routines atomically, re-validating and re-gating
+    /// every one (Phase 12, mirroring the brain's
+    /// `POST /v1/routines/import`). Inputs are only
+    /// name/description/actions — exported ids, risks and
+    /// confirmation marks are recomputed, never trusted. A
+    /// refused routine, a duplicate name (within the import or
+    /// against the book) or exceeding the cap stores nothing.
+    /// Returns how many routines were imported.
+    pub fn import_routines(
+        &mut self,
+        inputs: &[(String, String, Vec<Action>)],
+    ) -> Result<usize, String> {
+        let mut validated = Vec::with_capacity(inputs.len());
+        for (name, description, actions) in inputs {
+            let routine = validate_routine(name, description, actions)
+                .map_err(|e| format!("routine {name:?}: {e} — nothing was imported"))?;
+            if validated
+                .iter()
+                .any(|r: &Routine| r.name.eq_ignore_ascii_case(&routine.name))
+                || self
+                    .routines
+                    .iter()
+                    .any(|r| r.name.eq_ignore_ascii_case(&routine.name))
+            {
+                return Err(format!(
+                    "a routine named {:?} already exists; delete it first or choose another name — nothing was imported",
+                    routine.name
+                ));
+            }
+            validated.push(routine);
+        }
+        if self.routines.len() + validated.len() > ROUTINE_CAP {
+            return Err(format!(
+                "import of {} routine(s) would exceed the book cap ({ROUTINE_CAP}, {} saved); routines are never evicted silently and nothing was imported",
+                validated.len(),
+                self.routines.len()
+            ));
+        }
+        let n = validated.len();
+        for mut routine in validated {
+            routine.id = self.next_id;
+            self.next_id += 1;
+            self.routines.push(routine);
+        }
+        Ok(n)
+    }
+
     pub fn len(&self) -> usize {
         self.routines.len()
     }
@@ -403,7 +460,7 @@ impl RoutineBook {
             out.push_str("]}");
         }
         out.push_str(&format!(
-            "],\"count\":{},\"cap\":{ROUTINE_CAP},\"policy\":{{\"explicit_save_only\":true,\"storage\":\"memory-only\",\"auto_run\":false,\"secrets\":\"rejected-never-stored\"}}}}",
+            "],\"count\":{},\"cap\":{ROUTINE_CAP},\"policy\":{{\"explicit_save_only\":true,\"storage\":\"memory-only\",\"auto_run\":false,\"import_revalidates\":true,\"schedule_auto_run\":false,\"secrets\":\"rejected-never-stored\"}}}}",
             self.routines.len()
         ));
         out
@@ -411,19 +468,23 @@ impl RoutineBook {
 }
 
 /// The policy in plain words, English and Burmese, for UI/CLI use.
-pub fn routine_policy_lines() -> [(&'static str, &'static str); 4] {
+pub fn routine_policy_lines() -> [(&'static str, &'static str); 5] {
     [
         (
             "Routines are saved only when you explicitly save one; planning or executing never creates one.",
             "Routine များကို ကိုယ်တိုင် သိမ်းမှသာ ရှိပါတယ်။ plan/execute လုပ်ရုံနဲ့ routine မဖြစ်ပါ။",
         ),
         (
-            "Routines stay in memory only (gone on restart, at most 20 routines of at most 20 steps) and never run or schedule themselves.",
-            "Routine များက memory ထဲမှာပဲ ရှိပြီး (restart လုပ်ရင် ပျောက်တယ်၊ အများဆုံး ၂၀ ခု၊ တစ်ခုကို step ၂၀) ကိုယ့်ဘာသာ မ� run ပါ၊ အချိန်သတ်မှတ် မလုပ်ပါ။",
+            "Routines stay in memory only (gone on restart, at most 20 routines of at most 20 steps) and never run themselves; a schedule is a reminder only, never a trigger.",
+            "Routine များက memory ထဲမှာပဲ ရှိပြီး (restart လုပ်ရင် ပျောက်တယ်၊ အများဆုံး ၂၀ ခု၊ တစ်ခုကို step ၂၀) ကိုယ့်ဘာသာ မ� run ပါ၊ schedule က သတိပေးရုံပဲဖြစ်ပြီး အလိုအလျောက် မစပါ။",
         ),
         (
             "Saving is not consent: running a routine asks for a fresh mode and confirmation, and risky steps still ask every time.",
             "သိမ်းတာက ခွင့်ပြုတာ မဟုတ်ပါ: run ရင် mode နဲ့ အတည်ပြုချက်ကို အသစ် ပြန်မေးပြီး အန္တရာယ်ရှိတဲ့ step တွေက အကြိမ်တိုင်း မေးပါတယ်။",
+        ),
+        (
+            "Import re-validates and re-gates every routine and stores nothing if any is refused; exported risks and confirmation marks are recomputed, never trusted.",
+            "Import လုပ်ရင် routine တိုင်းကို ပြန်စစ်ပြီး တစ်ခုခု ငြင်းရင် ဘာမှ မသိမ်းပါ။ Export ထဲက risk နဲ့ အတည်ပြုချက် အမှတ်များကို မယုံဘဲ ပြန်တွက်ပါတယ်။",
         ),
         (
             "Secret-shaped values are rejected at save time, never stored; export contains typed step text, so share it carefully.",
@@ -616,11 +677,89 @@ mod tests {
         assert!(json.contains("\"version\":1"));
         assert!(json.contains("\"count\":20"));
         assert!(json.contains("\"auto_run\":false"));
+        assert!(json.contains("\"import_revalidates\":true"));
+        assert!(json.contains("\"schedule_auto_run\":false"));
         assert!(json.contains("\"line\":\"scroll down\""));
 
         assert_eq!(book.clear(), ROUTINE_CAP);
         assert!(book.is_empty());
         assert!(book.export_text().contains("no routines saved"));
+    }
+
+    #[test]
+    fn import_revalidates_atomically() {
+        let mut book = RoutineBook::new();
+        // Risk is recomputed: screenshot marks needs_confirmation
+        // whatever an export claimed (claims are not even inputs).
+        let n = book
+            .import_routines(&[
+                ("Capture".into(), "".into(), vec![Action::Screenshot]),
+                (
+                    "Morning setup".into(),
+                    "".into(),
+                    vec![Action::OpenApp {
+                        name: "Notes".into(),
+                    }],
+                ),
+            ])
+            .expect("import");
+        assert_eq!(n, 2);
+        let first = book.routines().next().expect("first");
+        assert!(first.needs_confirmation);
+        assert_eq!(first.highest_risk(), Risk::Confirm);
+        assert_eq!(first.id, 1);
+
+        // Atomic: secret second routine, duplicate (in-file and
+        // vs book) — nothing new is stored.
+        for inputs in [
+            vec![
+                (
+                    "Ok".to_string(),
+                    "".to_string(),
+                    vec![Action::Scroll { dx: 0, dy: 5 }],
+                ),
+                (
+                    "Bad".to_string(),
+                    "".to_string(),
+                    vec![Action::Type {
+                        text: "password hunter2".into(),
+                    }],
+                ),
+            ],
+            vec![
+                (
+                    "Twin".to_string(),
+                    "".to_string(),
+                    vec![Action::Scroll { dx: 0, dy: 5 }],
+                ),
+                (
+                    "twin".to_string(),
+                    "".to_string(),
+                    vec![Action::Scroll { dx: 0, dy: -5 }],
+                ),
+            ],
+            vec![(
+                "capture".to_string(),
+                "".to_string(),
+                vec![Action::Scroll { dx: 0, dy: 5 }],
+            )],
+        ] {
+            assert!(book.import_routines(&inputs).is_err());
+            assert_eq!(book.len(), 2, "refused import stores nothing");
+        }
+        // Empty import is a no-op; over-cap import stores nothing.
+        assert_eq!(book.import_routines(&[]).expect("empty"), 0);
+        let many: Vec<(String, String, Vec<Action>)> = (0..ROUTINE_CAP)
+            .map(|i| {
+                (
+                    format!("R{i}"),
+                    "".to_string(),
+                    vec![Action::Scroll { dx: 0, dy: 5 }],
+                )
+            })
+            .collect();
+        assert!(book.import_routines(&many).is_err());
+        assert_eq!(book.len(), 2);
     }
 
     #[test]

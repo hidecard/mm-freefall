@@ -59,12 +59,18 @@
 //! - [`diagnostics`] — v1.0 diagnostics checklist (Phase 10):
 //!   the pure mirror of the Go doctor's `v1_checklist` (ready /
 //!   action_needed / optional / not_available per surface).
-//! - [`routine`] — routines (Phase 11): named saved step sequences,
-//!   explicit-save only, memory only, validated + gated at save
-//!   time (secrets rejected, risky steps marked
-//!   needs_confirmation), capped book that refuses instead of
-//!   evicting, text/JSON export. Saving is not consent; nothing
-//!   here runs or schedules a routine.
+//! - [`routine`] — routines (Phase 11, import Phase 12): named
+//!   saved step sequences, explicit-save only, memory only,
+//!   validated + gated at save time (secrets rejected, risky
+//!   steps marked needs_confirmation), capped book that refuses
+//!   instead of evicting, text/JSON export, atomic import that
+//!   re-validates/re-gates every routine. Saving is not consent;
+//!   nothing here runs or schedules a routine.
+//! - [`overlay_schedule`] — overlay + schedule policy (Phase 12):
+//!   overlay is opt-in display/control only (denied/unknown
+//!   permission = in-app only, visibility/timeout never confirms),
+//!   a schedule is a reminder only and never auto-runs or catches
+//!   up; running needs fresh confirmation + mode + gate.
 //! - [`bundled`] — bundled-Zepa source precedence (Phase 9):
 //!   explicit off > env pair > bundled beside the brain > off,
 //!   plus Android split-per-ABI asset names. Pure; runs nothing.
@@ -91,6 +97,7 @@ pub mod history;
 pub mod live;
 pub mod mode;
 pub mod notes;
+pub mod overlay_schedule;
 pub mod pack;
 pub mod platform;
 pub mod routine;
