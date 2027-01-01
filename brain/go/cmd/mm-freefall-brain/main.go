@@ -191,6 +191,11 @@ func printDoctor(report brain.DoctorReport) {
 	fmt.Println("Zepa bridge:    ", report.ZepaBridgeStatus, "(source:", report.ZepaBridgeSource+")")
 	fmt.Println(" ", report.ZepaBridgeHint)
 	fmt.Println()
+	fmt.Println("v1.0 checklist:")
+	for _, check := range report.Checklist {
+		fmt.Printf(" [%s] %s — %s\n", check.Status, check.Label, check.Detail)
+	}
+	fmt.Println()
 	fmt.Println("Good to know:")
 	for _, hint := range report.Hints {
 		fmt.Println(" -", hint)
