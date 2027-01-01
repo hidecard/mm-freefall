@@ -54,7 +54,7 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v0.7.0
+## Features in v0.8.0
 
 - **Instant commands, no model** — scroll, next tab, zoom, press keys,
   click, type, open app, again, a little more/less, back/home/recents,
@@ -101,6 +101,7 @@ Run anyway; macOS — right-click → Open.
   they can never disable confirmations.
 - **Replay + bench (v0.3)** — per-step plan/decide/execute timing
   table with copy export.
+- **History + more packs + Zepa bridge (v0.8)** — opt-in history in the Go brain (`save_history: true` on plan/execute, or `POST/GET/DELETE /v1/history`): off by default, memory only, secret-shaped values redacted before storage, last 20 entries, policy served with the list. Three new seed packs (`developer-tools`, `study-focus`, `accessibility-basics`; six packs, 163 entries, SHA-256 index). Optional brain-Zepa bridge (`MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK`): the built-in gate always runs first and a trusted `policy-decision.zp` can only escalate it (confirm/refuse), never weaken it — 2s timeout, scrubbed env, fallback to the built-in gate on any error; `doctor` reports its status. Same history rules in Rust (`history`, `history-demo`) and Zepa (`history-packs.zp`).
 - **Update check + voice wav validation (v0.7)** — `mm-freefall-brain update-check` asks GitHub for the latest release, compares versions (semver, prereleases never offered) and names your platform's asset; it **downloads and installs nothing** (verify against `SHA256SUMS` yourself). `/v1/transcribe` validates the WAV header before forwarding and reports sample rate/channels/duration (16 kHz mono 16-bit PCM ideal, 8–48 kHz accepted with warnings); `doctor` says plainly whether whisper is listening, not running, or misconfigured. Same rules in Rust (`update`/`voice`, `update-demo`/`voice-demo`) and Zepa (`update-voice.zp`).
 - **Continuous screen + private mode (v0.6)** — change-gated frames in Live, per-app exclusion, coordinate rescaling.
 - **Linux execution + Android named target + TTS (v0.5)** — xdotool/scrot via brain, click by name + type on Android (password refused), speak results optional.
@@ -111,7 +112,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v0.7.0)
+## Honest limits (v0.8.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows has no native
@@ -140,7 +141,8 @@ go run ./cmd/mm-freefall-brain serve      # 127.0.0.1:8765
 Endpoints: `GET /health`, `GET /v1/doctor`, `POST /v1/plan`
 (optional vision image), `POST /v1/decide`, `POST /v1/execute`,
 `POST /v1/screen` (consent required), `POST /v1/transcribe`
-(whisper-local, loopback only). Keys:
+(whisper-local, loopback only), `GET /v1/bench`, `GET /v1/packs`,
+`POST/GET/DELETE /v1/history` (opt-in, redacted, memory only). Keys:
 `MM_FREEFALL_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY`
 (environment only, never logged or returned). Details:
 [brain/go/README.md](brain/go/README.md).
@@ -154,6 +156,7 @@ cargo run -- demo "scroll down"
 cargo run -- doctor
 cargo run -- update-demo   # semver + asset pick, synthetic (no network)
 cargo run -- voice-demo    # WAV validation, synthetic (no recording)
+cargo run -- history-demo  # opt-in history ring + redaction, synthetic
 ```
 
 The core never clicks anything — it is the shared, tested rules:
@@ -167,6 +170,8 @@ zepa run zepa/instant-commands.zp
 zepa run zepa/safety-policy.zp
 zepa run zepa/app-notes.example.zp
 zepa run zepa/update-voice.zp
+zepa run zepa/history-packs.zp
+zepa run zepa/policy-decision.zp   # bridge probe pack (native zepa)
 ```
 
 Readable, editable `.zp` rule packs mirroring the enforced rules.

@@ -48,7 +48,7 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v0.7.0 မှာ ပါတာ
+## v0.8.0 မှာ ပါတာ
 
 - Instant commands English + မြန်မာ၊ model/key/network မလို
 - Offline Demo planner — request ကို step plan အဖြစ် မြင်ရတယ်
@@ -67,12 +67,13 @@ macOS: right-click → Open။
 - **Decision + per-app notes + bench (v0.3)** — step တိုင်း စစ်တယ်၊
   app note က planner ကိုပဲ လမ်းညွှန်တယ်၊ confirm မပိတ်နိုင်
 - **MCP server (v0.3)** — တခြား agent တွေ gate ဖြတ်ပြီး သုံးလို့ရတယ်
+- **History + pack အသစ်များ + Zepa bridge (v0.8)** — Go brain မှာ opt-in history (`save_history: true` သို့မဟုတ် `POST/GET/DELETE /v1/history`): မူလ ပိတ်ထား၊ memory ထဲမှာပဲ၊ လျှို့ဝှက်ချက် ပုံစံများ မသိမ်းခင် ဖျက်ထား၊ နောက်ဆုံး ၂၀ ခု။ Seed pack အသစ် ၃ ခု (`developer-tools`, `study-focus`, `accessibility-basics`; စုစုပေါင်း ၆ ခု၊ entry ၁၆၃ ခု)။ ရွေးချယ်နိုင်တဲ့ brain-Zepa bridge (`MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK`): built-in gate အရင် အမြဲ run ပြီး Zepa က ပိုတင်းကျပ်အောင်ပဲ လုပ်နိုင်တယ်၊ အားနည်းအောင် ဘယ်တော့မှ မလုပ်ပါ။
 - **Update check + voice wav စစ်ဆေးမှု (v0.7)** — `update-check` က GitHub latest release ကို မေးပြီး version နှိုင်းကာ asset နာမည် ပြတယ်၊ **ဘာမှ download/install မလုပ်ပါ** (SHA256SUMS နဲ့ ကိုယ်တိုင် စစ်ပါ)။ `/v1/transcribe` က wav header စစ်ပြီး sample rate/channels/ကြာချိန် ပြန်ပြတယ် (16 kHz mono အကောင်းဆုံး)၊ `doctor` က whisper အခြေအနေ ရှင်းရှင်း ပြောတယ်။
 - **Continuous screen + private mode (v0.6)**
 - **Linux execution + Android နာမည်နဲ့နှိပ်/ရိုက် + TTS (v0.5)**
 - **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.7.0)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v0.8.0)
 
 - Voice က Android + macOS ပဲ (မြန်မာ ရမရက စက်ပေါ်မူတည်)၊
   Windows က စာရိုက် ဒါမှမဟုတ် whisper-local။
