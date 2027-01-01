@@ -72,7 +72,23 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v1.0.0 မှာ ပါတာ
+## v1.0.1 မှာ ပါတာ
+
+- **Android အသံ error 5 အမြစ်ပြင်ဆင်မှု (v1.0.1)** — recognizer
+  intent မှာ standard extras ပဲ ပို့တော့တယ် (language model၊
+  language၊ partials၊ max results)။ အရင် calling-package /
+  language-preference extras တွေကို Xiaomi/Google speech
+  service တချို့က အင်္ဂလိပ်/မြန်မာ နှစ်မျိုးလုံးမှာ
+  ERROR_CLIENT (5) နဲ့ ငြင်းပါတယ်။ တစ်ခါ ပြန်စမ်းပြီးလို့မှ
+  error 5 / recognizer busy ထပ်လာရင် — သို့မဟုတ် recognition
+  service မရှိရင် — **system voice dialog**
+  (`ACTION_RECOGNIZE_SPEECH`) က အဲဒီ locale နဲ့ပဲ အလိုအလျောက်
+  ပွင့်ပြီး စာသားက ask field ထဲ ဝင်ပါတယ် (ပိတ်လိုက်တာ /
+  dialog app မရှိတာ တွေကို EN/MM ရှင်းရှင်း ပြတယ်၊ code
+  သက်သက် မပြပါ)။ ကူးနိုင်တဲ့ diagnostics မှာ recognizer
+  component၊ system dialog component နဲ့ မိုက်ခရိုဖုန်း
+  ခွင့်ပြုချက် အခြေအနေပါ ပါလာပါတယ်။
+
 
 - **v1.0 diagnostics + consistency audit (v1.0.0)** — Go brain
   `doctor` (နဲ့ `GET /v1/doctor`) အဆုံးမှာ **v1.0 checklist**
@@ -138,7 +154,7 @@ macOS: right-click → Open။
 - **Linux execution + Android နာမည်နဲ့နှိပ်/ရိုက် + TTS (v0.5)**
 - **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.0.0)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.0.1)
 
 - Voice က Android + macOS native recognizer (မြန်မာ ရမရက
   စက်ပေါ်မူတည်)၊ Windows/Linux က မိုက်ခရိုဖုန်းကို စက်ထဲမှာ

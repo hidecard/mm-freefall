@@ -80,7 +80,22 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v1.0.0
+## Features in v1.0.1
+
+- **Android voice error-5 root fix (v1.0.1)** — the recognizer
+  intent now sends only the standard extras (language model,
+  language, partials, max results); the old calling-package /
+  language-preference extras are rejected with ERROR_CLIENT (5)
+  by some Xiaomi/Google speech services in English and Burmese
+  alike. If error 5 / recognizer-busy still returns after one
+  fresh-recognizer retry — or no recognition service exists —
+  the **system voice dialog** (`ACTION_RECOGNIZE_SPEECH`) opens
+  automatically with the same locale and its transcript fills
+  the ask field through the same channel (cancel / no dialog
+  app are plain EN/MM messages, never a bare code). Copyable
+  diagnostics now include the recognizer component, the system
+  dialog component, and the microphone permission state.
+
 
 - **v1.0 diagnostics + consistency audit (v1.0.0)** — the Go
   brain's `doctor` (and `GET /v1/doctor`) now ends with a
@@ -191,7 +206,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v1.0.0)
+## Honest limits (v1.0.1)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows/Linux record
