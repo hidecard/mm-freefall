@@ -401,10 +401,10 @@ void main() {
     test('parseHealth distinguishes ok from wrong response', () {
       final ok = BrainStatusChecker.parseHealth(
         200,
-        '{"ok":true,"service":"mm-freefall-brain","version":"0.8.0"}',
+        '{"ok":true,"service":"mm-freefall-brain","version":"0.9.0"}',
       );
       expect(ok.status, BrainHealthStatus.ok);
-      expect(ok.version, '0.8.0');
+      expect(ok.version, '0.9.0');
       for (final (code, body) in [
         (404, 'not found'),
         (200, 'hello'),
@@ -593,12 +593,12 @@ void main() {
         brainChecker: BrainStatusChecker(
           fetch: (_) async => (
             200,
-            '{"ok":true,"service":"mm-freefall-brain","version":"0.8.0"}',
+            '{"ok":true,"service":"mm-freefall-brain","version":"0.9.0"}',
           ),
         ),
       );
       expect(
-        find.textContaining('Brain is running (version 0.8.0)'),
+        find.textContaining('Brain is running (version 0.9.0)'),
         findsOneWidget,
       );
       expect(find.textContaining('mm-freefall-brain.exe serve'), findsNothing);
@@ -637,7 +637,7 @@ void main() {
             if (fetches == 1) throw const SocketException('down');
             return (
               200,
-              '{"ok":true,"service":"mm-freefall-brain","version":"0.8.0"}',
+              '{"ok":true,"service":"mm-freefall-brain","version":"0.9.0"}',
             );
           },
         ),
