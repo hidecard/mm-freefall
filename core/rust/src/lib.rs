@@ -53,6 +53,9 @@
 //! - [`voice`] — WAV header parse/validate (Phase 7): sample
 //!   rate / channels / bits report, whisper-ideal 16 kHz mono
 //!   16-bit PCM, warnings or plain EN + MM refusals.
+//! - [`history`] — opt-in history policy + ring (Phase 8): off by
+//!   default, memory only, secret-shaped values redacted before
+//!   storage, last 20 entries, text/JSON export.
 //! - [`transcript`] — partial/final transcript buffer, wake/stop
 //!   phrases EN + MM, and the start-planning-while-talking
 //!   heuristic (speculative only; execution needs the final text).
@@ -70,6 +73,7 @@ pub mod decider;
 pub mod frame;
 pub mod gate;
 pub mod grammar;
+pub mod history;
 pub mod live;
 pub mod mode;
 pub mod notes;

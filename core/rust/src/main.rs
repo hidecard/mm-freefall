@@ -12,6 +12,7 @@
 //! mm-freefall-core stream-demo        stream session + privacy policy + coordinate rescaling
 //! mm-freefall-core update-demo        semver compare + asset pick on a synthetic release (no network)
 //! mm-freefall-core voice-demo         WAV validation on synthetic audio (no recording)
+//! mm-freefall-core history-demo       opt-in history ring + redaction on synthetic entries
 //! mm-freefall-core pack-validate <file>  validate a community pack file
 //! ```
 //!
@@ -28,6 +29,7 @@ use mm_freefall_core::coord::{
 };
 use mm_freefall_core::frame::{ChangeGate, FrameSignature, MaskRect};
 use mm_freefall_core::gate::{classify, ScreenBounds};
+use mm_freefall_core::history::{history_policy_lines, HistoryKind, HistoryLog, HISTORY_CAP};
 use mm_freefall_core::live::{EscOutcome, LiveSession};
 use mm_freefall_core::platform::Platform;
 use mm_freefall_core::stream::{StreamPolicy, StreamSession};
@@ -57,6 +59,7 @@ fn print_help() {
          \x20 mm-freefall-core stream-demo        stream session + privacy policy + coordinate rescaling\n\
          \x20 mm-freefall-core update-demo        semver compare + asset pick, synthetic release (no network)\n\
          \x20 mm-freefall-core voice-demo         WAV validation on synthetic audio (no recording)\n\
+         \x20 mm-freefall-core history-demo       opt-in history ring + redaction, synthetic entries\n\
          \x20 mm-freefall-core pack-validate <file>  validate a community pack file\n\
          \x20 mm-freefall-core --help             this help\n\
          \n\
@@ -240,6 +243,10 @@ fn doctor() -> ExitCode {
         mm_freefall_core::voice::MIN_SAMPLE_RATE,
         mm_freefall_core::voice::MAX_SAMPLE_RATE,
         mm_freefall_core::voice::WHISPER_SAMPLE_RATE
+    );
+    println!(
+        "history: opt-in only (off by default), memory only, redacted before storage, last {} entries, clearable any time (history-demo)",
+        HISTORY_CAP
     );
     println!("executor lives outside the core: Go brain (desktop) / Android accessibility (phone)");
     ExitCode::SUCCESS
@@ -444,6 +451,7 @@ fn main() -> ExitCode {
         Some("stream-demo") => stream_demo(),
         Some("update-demo") => update_demo(),
         Some("voice-demo") => voice_demo(),
+        Some("history-demo") => history_demo(),
         Some("pack-validate") => pack_validate(args.get(1).map(|s| s.as_str())),
         Some(other) => {
             eprintln!("unknown command {other:?}\n");
@@ -598,7 +606,7 @@ fn update_demo() -> ExitCode {
         size: 0,
     })
     .collect();
-    for tag in ["v0.7.0", "v0.8.0", "v0.8.0-rc.1", "v0.6.0"] {
+    for tag in ["v0.8.0", "v0.9.0", "v0.9.0-rc.1", "v0.7.0"] {
         let latest = SemVer::parse(tag).expect("demo tag");
         let v = verdict(&current, &latest, false);
         println!(
@@ -652,5 +660,62 @@ fn voice_demo() -> ExitCode {
             Err(e) => println!("  {label:<28} -> REFUSE {} / {}", e.reason_en, e.reason_mm),
         }
     }
+    ExitCode::SUCCESS
+}
+
+/// Opt-in history ring on synthetic entries — nothing real is
+/// recorded. Shows the default (empty, because nobody opted in),
+/// redaction before storage, and both exports.
+fn history_demo() -> ExitCode {
+    println!("history-demo: synthetic entries, nothing real is recorded or stored");
+    for (en, mm) in history_policy_lines() {
+        println!("  policy: {en}");
+        println!("          {mm}");
+    }
+    let mut log = HistoryLog::new();
+    println!(
+        "  before opt-in: {} entries (default saves nothing)",
+        log.len()
+    );
+    for (kind, text, source, mode, actions, outcome) in [
+        (
+            HistoryKind::Plan,
+            "scroll down",
+            "instant",
+            "dry-run",
+            1,
+            "ok",
+        ),
+        (
+            HistoryKind::Plan,
+            "type password hunter2",
+            "instant",
+            "dry-run",
+            1,
+            "ok",
+        ),
+        (
+            HistoryKind::Execute,
+            "execute: scroll, say",
+            "execute",
+            "dry-run",
+            2,
+            "dry-run",
+        ),
+    ] {
+        match log.push(kind, text, source, mode, actions, outcome) {
+            Ok(entry) => println!(
+                "  opted in [{}] {:?} -> stored {:?} (redactions {})",
+                kind.as_str(),
+                text,
+                entry.text,
+                entry.redactions
+            ),
+            Err(e) => println!("  refused: {e}"),
+        }
+    }
+    println!("{}", log.export_text());
+    println!("json export: {}", log.export_json());
+    println!("cleared {} entries; history is empty again", log.clear());
     ExitCode::SUCCESS
 }
