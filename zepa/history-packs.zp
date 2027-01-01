@@ -1,0 +1,148 @@
+# Mm Freefall — history policy + seed pack catalogue (Phase 8).
+#
+# The readable mirror of the Go brain history ring
+# (brain/go/internal/brain/history.go), the Rust core
+# (core/rust/src/history.rs) and the community pack registry
+# (registry/index.json). History is opt-in only: off by default,
+# memory only, redacted before storage, last 20 entries. The
+# registry now ships six seed packs; packs stay data, never code.
+#
+# Run:  zepa run history-packs.zp
+
+# --- History policy ----------------------------------------------
+fn history_cap():
+    return 20
+
+fn max_history_chars():
+    return 500
+
+fn history_default_saved():
+    return false
+
+fn history_kinds():
+    return ["plan", "execute", "manual"]
+
+# The one decision every surface must agree on: an entry exists
+# only when the caller explicitly opted in. There is no header,
+# setting or pack line that turns saving on for other requests.
+fn save_decision(save_history, kind):
+    if kind == "plan":
+        if save_history:
+            return "saved"
+        return "not_saved_default_off"
+    if kind == "execute":
+        if save_history:
+            return "saved"
+        return "not_saved_default_off"
+    if kind == "manual":
+        return "saved_explicit_post"
+    return "refused_unknown_kind"
+
+# Simplified redaction verdict for readability: does this text
+# carry a secret-shaped value that must be replaced with
+# [redacted] before storage? The Go/Rust redactors replace the
+# value token by token (labels, assignments, sk- keys, e-mail,
+# card-length digits, long token runs); here the label check
+# carries the rule.
+fn redaction_verdict(text):
+    let lowered = lower(text)
+    if contains(lowered, "password"):
+        return "redact"
+    if contains(lowered, "passcode"):
+        return "redact"
+    if contains(lowered, "bearer "):
+        return "redact"
+    if contains(lowered, "sk-"):
+        return "redact"
+    if contains(lowered, "api_key"):
+        return "redact"
+    if contains(text, "စကားဝှက်"):
+        return "redact"
+    return "keep"
+
+fn history_rules():
+    return [
+        {"en": "History is off by default: an entry is saved only when a request sets save_history true or is posted to /v1/history.",
+         "mm": "History က မူလ ပိတ်ထားပါတယ်: save_history true ပါတဲ့ request သို့မဟုတ် /v1/history ကို တိုက်ရိုက် ပို့မှသာ သိမ်းပါတယ်။"},
+        {"en": "Entries stay in memory only and are gone when the brain stops; nothing is written to disk or sent anywhere.",
+         "mm": "မှတ်တမ်းများက memory ထဲမှာပဲ ရှိပြီး brain ရပ်တာနဲ့ ပျောက်ပါတယ်။ disk မှာ မရေးပါ၊ ဘယ်မှ မပို့ပါ။"},
+        {"en": "Secret-shaped values are redacted before storage, so history can be shown and exported safely.",
+         "mm": "လျှို့ဝှက်ချက် ပုံစံများကို မသိမ်းခင် ဖျက်ထားလို့ history ကို လုံခြုံစွာ ပြနိုင်၊ export လုပ်နိုင်ပါတယ်။"},
+        {"en": "Only the last 20 entries are kept, each at most 500 characters; DELETE /v1/history clears them all.",
+         "mm": "နောက်ဆုံး မှတ်တမ်း ၂၀ ခုပဲ ထားပြီး တစ်ခုကို စာလုံး ၅၀၀ အထိပါ။ DELETE /v1/history နဲ့ အကုန် ဖျက်နိုင်ပါတယ်။"},
+        {"en": "An execute entry without request text stores action kinds only, never typed text.",
+         "mm": "Request စာသား မပါတဲ့ execute မှတ်တမ်းမှာ action အမျိုးအစားပဲ သိမ်းပြီး ရိုက်ထည့်တဲ့ စာသား ဘယ်တော့မှ မသိမ်းပါ။"}
+    ]
+
+# --- Seed pack catalogue -----------------------------------------
+# Name, kind and entry count for every pack in registry/index.json.
+# The Go/Rust validators and the SHA-256 index are the truth; this
+# list is the readable catalogue and must match them.
+fn seed_packs():
+    return [
+        {"name": "browser-basics", "kind": "instant", "entries": 30},
+        {"name": "media-controls", "kind": "instant", "entries": 22},
+        {"name": "office-notes", "kind": "app-notes", "entries": 11},
+        {"name": "developer-tools", "kind": "instant", "entries": 40},
+        {"name": "study-focus", "kind": "instant", "entries": 30},
+        {"name": "accessibility-basics", "kind": "instant", "entries": 30}
+    ]
+
+fn total_seed_entries():
+    let total = 0
+    for pack in seed_packs():
+        total = total + pack["entries"]
+    return total
+
+fn pack_rules():
+    return [
+        {"en": "Six seed packs ship in the registry, each listed in index.json with a SHA-256 over its LF bytes.",
+         "mm": "Registry မှာ seed pack ၆ ခု ပါပြီး တစ်ခုချင်းစီကို LF bytes အပေါ် SHA-256 နဲ့ index.json မှာ စာရင်းသွင်းထားပါတယ်။"},
+        {"en": "Developer, study and accessibility phrases are instant packs: low-risk actions only, English and Burmese side by side.",
+         "mm": "Developer၊ study နဲ့ accessibility စကားစုများက instant pack များပါ: low-risk action သာ၊ အင်္ဂလိပ် + မြန်မာ တွဲထားပါတယ်။"},
+        {"en": "Shortcuts follow common defaults and vary by app; copy a pack and edit the keys if yours differ.",
+         "mm": "Shortcut များက အများသုံး မူလပုံစံဖြစ်ပြီး app အလိုက် ကွာနိုင်ပါတယ်။ မတူရင် pack ကို ကူးပြီး key များ ပြင်ပါ။"},
+        {"en": "Reminder and guidance phrases only speak a short line; they start no timer and change no system setting.",
+         "mm": "သတိပေး/လမ်းညွှန် စကားစုများက စာကြောင်းတိုပဲ ပြောပါတယ်။ timer မစပါ၊ system setting မပြောင်းပါ။"}
+    ]
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall history policy + seed packs (Phase 8)")
+    lines = append(lines, "history cap " + str(history_cap()) + ", max chars " + str(max_history_chars()) + ", default saved " + str(history_default_saved()))
+    lines = append(lines, "kinds: " + join(history_kinds(), ", "))
+    lines = append(lines, "plan without opt-in -> " + save_decision(false, "plan"))
+    lines = append(lines, "plan with opt-in -> " + save_decision(true, "plan"))
+    lines = append(lines, "execute without opt-in -> " + save_decision(false, "execute"))
+    lines = append(lines, "manual post -> " + save_decision(false, "manual"))
+    lines = append(lines, "unknown kind -> " + save_decision(true, "yolo"))
+    for rule in history_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    lines = append(lines, "seed packs (" + str(len(seed_packs())) + ", " + str(total_seed_entries()) + " entries):")
+    for pack in seed_packs():
+        lines = append(lines, "  " + pack["name"] + " (" + pack["kind"] + ", " + str(pack["entries"]) + " entries)")
+    for rule in pack_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(history_cap() == 20, "history cap is 20")
+assert(max_history_chars() == 500, "history text cap is 500")
+assert(history_default_saved() == false, "history off by default")
+assert(len(history_kinds()) == 3, "three history kinds")
+assert(save_decision(false, "plan") == "not_saved_default_off", "plan default off")
+assert(save_decision(true, "plan") == "saved", "plan opt-in saved")
+assert(save_decision(false, "execute") == "not_saved_default_off", "execute default off")
+assert(save_decision(true, "execute") == "saved", "execute opt-in saved")
+assert(save_decision(false, "manual") == "saved_explicit_post", "manual post is explicit")
+assert(save_decision(true, "yolo") == "refused_unknown_kind", "unknown kind refused")
+assert(redaction_verdict("type password hunter2") == "redact", "password value redacted")
+assert(redaction_verdict("bearer abcdefghij") == "redact", "bearer token redacted")
+assert(redaction_verdict("scroll down") == "keep", "ordinary request kept")
+assert(len(history_rules()) == 5, "five history rules")
+assert(len(seed_packs()) == 6, "six seed packs")
+assert(total_seed_entries() == 163, "163 seed entries")
+assert(len(pack_rules()) == 4, "four pack rules")
+
+say render()

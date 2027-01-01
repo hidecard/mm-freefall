@@ -16,6 +16,8 @@ risky word changes, change it in every surface in the same pass.
 | `platform-tts.zp` | Phase 5 platform capability matrix (Android/macOS/Windows/Linux/iOS/other: voice/screen/execution/guide-only, EN + MM limit notes, mode coercion) + TTS speak policy (result summary only, never secrets/screen text, 240-char cap, en-US/my-MM locale) |
 | `stream-privacy.zp` | Phase 6 stream session + privacy policy: consent to start, private mode blocks capture, excluded apps (max 20 × 100 chars, exact match) never compared, plan image blocked when an exclusion list is set, frame outcomes/counters, downscale factor (permille) + coordinate rescaling with clamping |
 | `update-voice.zp` | Phase 7 update check + voice wav rules: version-triple compare (prerelease older than release, never offered), asset per platform (never SHA256SUMS, none for iOS/other), wav verdict (16 kHz mono 16-bit whisper-ideal, 8-48 kHz accepted with warnings, bad header/rate/channels/bits refused), duration maths, doctor whisper statuses |
+| `history-packs.zp` | Phase 8 history policy + seed pack catalogue: opt-in only (off by default, memory only, redacted before storage, last 20, 500-char cap), save decision per kind, redaction verdict, six seed packs / 163 entries matching `registry/index.json` |
+| `policy-decision.zp` | Phase 8 brain-Zepa bridge probe pack (native zepa only): reads one step wording from `FREEFALL_WORDING`, answers `VERDICT=safe\|confirm\|refuse` as the last line; word lists identical to `safety-policy.zp` (pinned by a Go test); escalate-only, never weakens the built-in gate |
 | `app-notes.example.zp` | Per-app notes example (Mail sign-off style, draft-before-send, …). Copy to `app-notes.zp` and edit. Notes guide style only — they can never override the safety policy |
 
 ## Run
@@ -32,6 +34,9 @@ zepa run pack-registry.zp
 zepa run platform-tts.zp
 zepa run stream-privacy.zp
 zepa run update-voice.zp
+zepa run history-packs.zp
+zepa run policy-decision.zp
+FREEFALL_WORDING="Delete account" zepa run policy-decision.zp   # -> VERDICT=confirm
 ```
 
 Each pack prints its contents and runs `assert` self-checks first,
@@ -45,8 +50,8 @@ so a broken edit fails loudly instead of printing wrong rules.
   transcript logic, live-session state machine, bench log, notes
   policy, platform capability matrix, TTS speak policy, stream
   session + privacy policy, coordinate rescaling, update-check
-  semver/asset rules, WAV voice validation. Its tests pin
-  the behaviour.
+  semver/asset rules, WAV voice validation, opt-in history
+  policy/ring. Its tests pin the behaviour.
 - **Go brain** (`../brain/go/`): planner/executor on desktop; speaks
   the same one-action-per-line protocol and must pass every line
   through the gate rules before performing it.
@@ -67,22 +72,31 @@ so a broken edit fails loudly instead of printing wrong rules.
   `append`, `len`, `contains(haystack, needle)`, `lower`, `str`,
   `join`, maps/lists, `assert(cond, message)`. No syntax was
   invented beyond those examples.
-- No native `zepa` binary is installed in this VM, so the packs
-  were **run and verified through the Zepa Studio WASM build**
+- **Native verification (2027-01-01):** the real native
+  `zepa 2.14.0` Linux binary (release tarball, SHA-256 verified)
+  runs the packs directly — originally **9/9 packs** (all 137
+  asserts, exit 0, deterministic output; full record in
+  `../docs/ZEPA_RUNTIME_TEST.md`), and after Phase 8 **11/11
+  packs** including `history-packs.zp` and `policy-decision.zp`
+  (probe answers checked: `Sender name` → `VERDICT=confirm`,
+  `Password field` → `VERDICT=refuse`, `Settings` →
+  `VERDICT=safe`). Note `zepa check` panics on 4 of the original
+  9 packs in v2.14.0 (UTF-8 char-boundary bug with Burmese
+  strings); `zepa run` is unaffected and is the gate to use.
+- The packs were also run through the Zepa Studio WASM build
   (`zepa-studio/wasm/pkg`, reporting `zepa-wasm 0.1.0
-  (zepa-native 2.12.0)`) under Node: all four Phase 1–2 packs on
-  2026-12-30, and all five packs (adding Phase 3 `live-notes.zp`)
-  again on 2026-12-31 — every pack ran with `error: null`, asserts
-  passed, and printed output was checked line by line.
-  `pack-registry.zp` (Phase 4) was run the same way on
-  2026-12-31: `error: null`, asserts passed, output checked.
-  `platform-tts.zp` (Phase 5) plus all six earlier packs were run
-  the same way on 2026-12-31: all seven `error: null`, asserts
-  passed, output checked. `stream-privacy.zp` (Phase 6) plus all
-  seven earlier packs were run the same way on 2027-01-01: all
-  eight `error: null`, asserts passed, output checked.
-  `update-voice.zp` (Phase 7) plus all eight earlier packs were
-  run the same way on 2027-01-01: all nine `error: null`, asserts
-  passed, output checked. Re-run with a native `zepa run` when one
-  is available; behaviour differences, if any, would most likely
-  come from the newer native version, not the pack contents.
+  (zepa-native 2.12.0)`) under Node: all packs through Phase 7
+  (nine packs, `error: null`, asserts passed, output checked),
+  and in Phase 8 **10/11** — `history-packs.zp` passes, while
+  `policy-decision.zp` cannot run there because WASM untrusted
+  mode disables environment access (`FREEFALL_WORDING`); it is a
+  native-only probe pack by design, verified natively above.
+  Syntax was matched to real examples in the workspace
+  (`zepa-examples-a8/examples/word-frequency`,
+  `password-strength`; `zap-samples/examples/todo-cli`): `#`
+  comments, `fn name(args):` with indented bodies, `let`, `say`,
+  `for x in list:`, `if/else:`, `append`, `len`,
+  `contains(haystack, needle)`, `lower`, `str`, `join`,
+  maps/lists, `assert(cond, message)`, plus `env`/`has_env` for
+  the bridge probe (native only). No syntax was invented beyond
+  those examples and the native runtime test.
