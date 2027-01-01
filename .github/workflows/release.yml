@@ -6,7 +6,7 @@ on:
       version:
         description: "Release version tag (e.g. v1.0.1)"
         required: true
-        default: "v1.1.0"
+        default: "v1.2.0"
       include_macos:
         description: "Include macOS build (uncheck only if macOS runners unavailable)"
         required: false
@@ -285,6 +285,7 @@ jobs:
           - Zepa primary by default in Windows/Linux desktop packages: pinned zepa 2.14.0 (SHA-256 verified) + policy-decision.zp bundled beside the brain and auto-detected; doctor/health/app card show source bundled/env/off; MM_FREEFALL_ZEPA=off disables; macOS honestly has no bundled zepa (no macOS asset upstream)
           - Android split-per-ABI APKs (arm64-v8a / armeabi-v7a / x86_64) replace the universal APK for smaller downloads
           - Demo live fully offline (Demo preselected, See it work, no API key) + Android voice fix: recognizer destroy/recreate per session, permission/availability checks, ERROR_CLIENT retried once, plain EN/MM cause messages
+          - v1.2.0: overlay + schedule policy (overlay opt-in display/control only, OS permission required, denied/unknown = in-app only, visibility/timeout never confirms; schedule reminder-only, never auto-run or catch-up, running needs fresh confirmation + mode + gate), brain routine import (POST /v1/routines/import re-validates/re-gates atomically, exported risks/marks recomputed) + read-only GET /v1/policy/overlay-schedule, Rust overlay_schedule + routine import, Zepa overlay-schedule.zp + routines.zp (15 packs)
           - v1.1.0: routines (20x20, gate every step, secure persist, import/export), Background auto-minimize Android opt-in, overlay permission status, brain routines API, Rust routine, Zepa routines.zp (14 packs)
           - v1.0.1: Android voice error-5 root fix — standard recognizer extras only; ERROR_CLIENT/RECOGNIZER_BUSY after one retry (or no recognition service) automatically opens the system voice dialog (ACTION_RECOGNIZE_SPEECH, same locale), transcript returns on the same channel, plain EN/MM cancel/no-dialog messages; diagnostics export gains recognizer/dialog component + microphone permission state
           - v1.0.0: brain doctor v1.0 checklist (version/planner/listen/executor/screen/whisper/Zepa/gate/history/update as ready/action_needed/optional/not_available), mirrored in Rust (diagnostics) and Zepa (diagnostics.zp, 13 packs); platform matrix corrected (Linux screen/execution via brain, Windows/Linux voice via brain whisper); version/links/limits swept across README EN+MM, docs site, roadmap and these notes. No new acting power — gate, modes and consent unchanged
@@ -303,6 +304,7 @@ jobs:
             inside Live sessions, not realtime streaming.
           - API key in OS secure storage (app) / environment variables (brain).
           - Builds are unsigned. See docs/PLATFORMS.md for first-open steps and permissions.
+          - A schedule is a reminder only (never triggers/auto-runs, missed prompts never catch up); the overlay needs its OS permission, denied/unknown means in-app companion only. Brain routines are memory-only (export + re-validated import carries them over).
 
           Inspired by the open-source Freefall project (MIT); original implementation.
           EOF
