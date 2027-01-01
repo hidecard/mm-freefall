@@ -18,6 +18,7 @@ risky word changes, change it in every surface in the same pass.
 | `update-voice.zp` | Phase 7 update check + voice wav rules: version-triple compare (prerelease older than release, never offered), asset per platform (never SHA256SUMS, none for iOS/other), wav verdict (16 kHz mono 16-bit whisper-ideal, 8-48 kHz accepted with warnings, bad header/rate/channels/bits refused), duration maths, doctor whisper statuses |
 | `history-packs.zp` | Phase 8 history policy + seed pack catalogue: opt-in only (off by default, memory only, redacted before storage, last 20, 500-char cap), save decision per kind, redaction verdict, six seed packs / 163 entries matching `registry/index.json` |
 | `policy-decision.zp` | Phase 8 brain-Zepa bridge probe pack (native zepa only): reads one step wording from `FREEFALL_WORDING`, answers `VERDICT=safe\|confirm\|refuse` as the last line; word lists identical to `safety-policy.zp` (pinned by a Go test); escalate-only, never weakens the built-in gate |
+| `bundled-zepa.zp` | Phase 9 bundled-Zepa + split-APK rules: source precedence (off > env > bundled > off, half-env misconfigured), bundled layouts beside the brain, pinned zepa 2.14.0, Android split-per-ABI assets (arm64-v8a first, no universal) |
 | `app-notes.example.zp` | Per-app notes example (Mail sign-off style, draft-before-send, …). Copy to `app-notes.zp` and edit. Notes guide style only — they can never override the safety policy |
 
 ## Run
@@ -36,6 +37,7 @@ zepa run stream-privacy.zp
 zepa run update-voice.zp
 zepa run history-packs.zp
 zepa run policy-decision.zp
+zepa run bundled-zepa.zp
 FREEFALL_WORDING="Delete account" zepa run policy-decision.zp   # -> VERDICT=confirm
 ```
 
@@ -51,7 +53,8 @@ so a broken edit fails loudly instead of printing wrong rules.
   policy, platform capability matrix, TTS speak policy, stream
   session + privacy policy, coordinate rescaling, update-check
   semver/asset rules, WAV voice validation, opt-in history
-  policy/ring. Its tests pin the behaviour.
+  policy/ring, bundled-Zepa source precedence + split-APK
+  assets. Its tests pin the behaviour.
 - **Go brain** (`../brain/go/`): planner/executor on desktop; speaks
   the same one-action-per-line protocol and must pass every line
   through the gate rules before performing it.

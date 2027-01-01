@@ -1,9 +1,12 @@
 # Mm Freefall — policy decision pack for the brain-Zepa bridge.
 #
-# This is the one .zp file the Go brain may run, and only when the
-# owner explicitly opts in with MM_FREEFALL_ZEPA_BIN and
-# MM_FREEFALL_ZEPA_PACK pointing at a trusted zepa binary and this
-# pack. The brain passes one step's wording (button label or key
+# This is the one .zp file the Go brain may run. Since v0.9.0 it
+# ships bundled beside the brain in Windows/Linux desktop
+# packages (zepa/policy-decision.zp next to a pinned zepa 2.14.0
+# binary) and the brain auto-detects that pair by default;
+# MM_FREEFALL_ZEPA=off disables it, and explicit
+# MM_FREEFALL_ZEPA_BIN + MM_FREEFALL_ZEPA_PACK paths win over the
+# bundle. macOS has no bundled zepa (no macOS binary upstream). The brain passes one step's wording (button label or key
 # chord, never typed text, never screen text, never a secret) in
 # the FREEFALL_WORDING environment variable — the only variable in
 # the scrubbed environment — and reads the last output line:

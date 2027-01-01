@@ -53,13 +53,16 @@ fn update_verdict(cur_major, cur_minor, cur_patch, latest_major, latest_minor, l
     return "local_newer"
 
 # The asset offered per platform, exactly as the release workflow
-# names the app bundles. SHA256SUMS is never the update asset —
-# it is what the download is verified against. iOS/other have no
-# honest asset, so none is offered. (The brain-binary fallback
-# when a bundle is missing lives in Rust/Go.)
+# names the app bundles. Android is split-per-ABI since v0.9.0
+# (arm64-v8a first, then armeabi-v7a, x86_64, then the pre-0.9
+# universal name for old releases — the full order lives in
+# Rust/Go and bundled-zepa.zp). SHA256SUMS is never the update
+# asset — it is what the download is verified against. iOS/other
+# have no honest asset, so none is offered. (The brain-binary
+# fallback when a bundle is missing lives in Rust/Go.)
 fn asset_for_platform(platform):
     if platform == "android":
-        return "mm-freefall-android.apk"
+        return "mm-freefall-android-arm64-v8a.apk"
     if platform == "windows":
         return "mm-freefall-windows.zip"
     if platform == "macos":
@@ -182,7 +185,7 @@ assert(update_verdict(0, 7, 0, 0, 8, 0, false) == "update_available", "newer rel
 assert(update_verdict(0, 7, 0, 0, 8, 0, true) == "prerelease_not_offered", "prerelease never offered")
 assert(update_verdict(0, 7, 0, 0, 7, 0, false) == "up_to_date", "same is up to date")
 assert(update_verdict(0, 9, 0, 0, 8, 0, false) == "local_newer", "local newer not downgraded")
-assert(asset_for_platform("android") == "mm-freefall-android.apk", "android asset")
+assert(asset_for_platform("android") == "mm-freefall-android-arm64-v8a.apk", "android split asset, arm64 first")
 assert(asset_for_platform("windows") == "mm-freefall-windows.zip", "windows asset")
 assert(asset_for_platform("macos") == "mm-freefall-macos.zip", "macos asset")
 assert(asset_for_platform("linux") == "mm-freefall-linux.tar.gz", "linux asset")
