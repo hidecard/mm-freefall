@@ -10,7 +10,7 @@ import (
 
 func testServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	cfg, err := ResolveConfig(Config{Provider: ProviderDemo},
+	cfg, err := ResolveConfig(Config{Provider: ProviderDemo, ZepaSearchDir: t.TempDir()},
 		func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)

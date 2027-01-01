@@ -45,13 +45,15 @@ func TestPickReleaseAssetByPlatform(t *testing.T) {
 	assets := []ReleaseAsset{
 		{Name: "SHA256SUMS", URL: "https://example.invalid/SHA256SUMS"},
 		{Name: "mm-freefall-windows.zip"},
-		{Name: "mm-freefall-android.apk"},
+		{Name: "mm-freefall-android-armeabi-v7a.apk"},
+		{Name: "mm-freefall-android-arm64-v8a.apk"},
+		{Name: "mm-freefall-android-x86_64.apk"},
 		{Name: "mm-freefall-macos.zip"},
 		{Name: "mm-freefall-linux.tar.gz"},
 		{Name: "mm-freefall-brain-linux"},
 	}
 	want := map[string]string{
-		"android": "mm-freefall-android.apk",
+		"android": "mm-freefall-android-arm64-v8a.apk", // split APK, arm64 first
 		"windows": "mm-freefall-windows.zip",
 		"darwin":  "mm-freefall-macos.zip", // GOOS name normalised
 		"macos":   "mm-freefall-macos.zip",
@@ -75,6 +77,26 @@ func TestPickReleaseAssetByPlatform(t *testing.T) {
 	}
 	if got := PickReleaseAsset("windows", only); got != nil {
 		t.Errorf("windows must not get the linux brain: %+v", got)
+	}
+	// Split-APK order (v0.9.0): arm64-v8a, then armeabi-v7a, then
+	// x86_64, then the pre-0.9 universal name for old releases.
+	for _, tc := range []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"mm-freefall-android-x86_64.apk", "mm-freefall-android-armeabi-v7a.apk"},
+			"mm-freefall-android-armeabi-v7a.apk"},
+		{[]string{"mm-freefall-android.apk", "mm-freefall-android-x86_64.apk"},
+			"mm-freefall-android-x86_64.apk"},
+		{[]string{"mm-freefall-android.apk"}, "mm-freefall-android.apk"},
+	} {
+		var split []ReleaseAsset
+		for _, name := range tc.names {
+			split = append(split, ReleaseAsset{Name: name})
+		}
+		if got := PickReleaseAsset("android", split); got == nil || got.Name != tc.want {
+			t.Errorf("android split pick %v: %+v, want %s", tc.names, got, tc.want)
+		}
 	}
 }
 

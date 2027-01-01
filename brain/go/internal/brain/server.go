@@ -30,9 +30,10 @@ type Server struct {
 	// Capturer takes screenshots for POST /v1/screen. Nil means the
 	// platform capturer; tests inject a fake.
 	Capturer ScreenCapturer
-	// Zepa is the optional escalate-only policy bridge
-	// (zepa_bridge.go), built from config by NewServer. Nil (the
-	// default) means the built-in gate stands alone.
+	// Zepa is the escalate-only policy bridge (zepa_bridge.go),
+	// built from config by NewServer: bundled beside the brain by
+	// default in desktop packages (Phase 9), explicit env paths,
+	// or nil when off — then the built-in gate stands alone.
 	Zepa *ZepaBridge
 
 	mu   sync.Mutex
@@ -175,10 +176,25 @@ func decodeJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64,
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	// Zepa bridge fields (Phase 9) let the app's brain status card
+	// show whether the escalate-only policy bridge is ready and
+	// where its pair came from (bundled | env | off), without a
+	// second doctor call. Paths are not exposed here.
+	zepaStatus, _ := ZepaBridgeStatus(s.Cfg)
+	zepaSource := s.Cfg.ZepaSource
+	if zepaSource == "" {
+		if s.Cfg.ZepaBin == "" && s.Cfg.ZepaPack == "" {
+			zepaSource = ZepaSourceOff
+		} else {
+			zepaSource = ZepaSourceEnv
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"service": "mm-freefall-brain",
-		"version": Version,
+		"ok":                 true,
+		"service":            "mm-freefall-brain",
+		"version":            Version,
+		"zepa_bridge_status": zepaStatus,
+		"zepa_bridge_source": zepaSource,
 	})
 }
 

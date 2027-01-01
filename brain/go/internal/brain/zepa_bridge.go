@@ -14,15 +14,21 @@ import (
 	"unicode"
 )
 
-// Brain-Zepa bridge (Phase 8, design in docs/ZEPA_RUNTIME_TEST.md):
-// an optional, escalate-only second opinion beside the built-in
-// gate. The rules that keep it from ever weakening safety:
+// Brain-Zepa bridge (Phase 8, design in docs/ZEPA_RUNTIME_TEST.md;
+// Phase 9 makes it primary by default in desktop packages): an
+// escalate-only second opinion beside the built-in gate. The rules
+// that keep it from ever weakening safety:
 //
-//   - Opt-in, off by default. Both MM_FREEFALL_ZEPA_BIN (a trusted
-//     zepa binary the owner pinned) and MM_FREEFALL_ZEPA_PACK (a
-//     trusted decision pack, e.g. zepa/policy-decision.zp) must be
-//     set; with either missing the bridge does not exist and the
-//     built-in gate stands alone, exactly as before.
+//   - Bundled by default on desktop, explicit off always wins.
+//     Linux/Windows packages ship a pinned zepa 2.14.0 binary +
+//     zepa/policy-decision.zp beside the brain, and the brain
+//     auto-detects that pair (source "bundled"). macOS has no
+//     zepa 2.14.0 binary asset, so nothing is bundled there and
+//     the bridge stays off unless the owner sets both
+//     MM_FREEFALL_ZEPA_BIN and MM_FREEFALL_ZEPA_PACK (source
+//     "env"). MM_FREEFALL_ZEPA=off disables the bridge outright
+//     (source "off"); with no pair at all the built-in gate
+//     stands alone, exactly as before.
 //   - Built-in gate first, always. If Gate() refuses, Zepa is not
 //     consulted. The verdicts combine as max(built-in, zepa) on
 //     safe < confirm < refuse: Zepa "safe" changes nothing, Zepa
@@ -39,10 +45,21 @@ import (
 //     tokens or PATH. A .zp pack is code, so only a pack the
 //     owner explicitly named may run — community registry packs
 //     stay data and are never executed by this bridge.
+//
+// Zepa bridge sources, reported by doctor and /health.
 const (
-	// ZepaBinEnv names the trusted zepa binary (opt-in).
+	ZepaSourceBundled = "bundled" // auto-detected beside the brain
+	ZepaSourceEnv     = "env"     // explicit BIN/PACK paths
+	ZepaSourceOff     = "off"     // disabled or nothing found
+)
+
+const (
+	// ZepaEnv is the master switch: MM_FREEFALL_ZEPA=off disables
+	// the bridge even when a bundled pair sits beside the brain.
+	ZepaEnv = "MM_FREEFALL_ZEPA"
+	// ZepaBinEnv names the trusted zepa binary (explicit opt-in).
 	ZepaBinEnv = "MM_FREEFALL_ZEPA_BIN"
-	// ZepaPackEnv names the trusted decision pack (opt-in).
+	// ZepaPackEnv names the trusted decision pack (explicit opt-in).
 	ZepaPackEnv = "MM_FREEFALL_ZEPA_PACK"
 	// ZepaWordingEnv is the sole variable in the child's
 	// scrubbed environment: the probe input.
@@ -82,6 +99,8 @@ func (v ZepaVerdict) rank() int {
 type ZepaBridge struct {
 	BinaryPath string
 	PackPath   string
+	// Source is bundled | env | off (see Config.ZepaSource).
+	Source string
 	// Timeout bounds one probe; zero means ZepaBridgeTimeout.
 	Timeout time.Duration
 }
@@ -94,7 +113,72 @@ func ZepaBridgeFromConfig(cfg Config) *ZepaBridge {
 	if cfg.ZepaBin == "" && cfg.ZepaPack == "" {
 		return nil
 	}
-	return &ZepaBridge{BinaryPath: cfg.ZepaBin, PackPath: cfg.ZepaPack}
+	return &ZepaBridge{BinaryPath: cfg.ZepaBin, PackPath: cfg.ZepaPack, Source: cfg.ZepaSource}
+}
+
+// zepaExplicitOff reports whether MM_FREEFALL_ZEPA says off.
+// "off" is the documented value; a few plain synonyms are accepted
+// so a natural spelling never silently enables what was meant off.
+func zepaExplicitOff(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "false", "0", "no", "disabled":
+		return true
+	}
+	return false
+}
+
+// bundledZepaBinaryName is the bundled binary's file name per OS.
+func bundledZepaBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return "zepa.exe"
+	}
+	return "zepa"
+}
+
+// DiscoverBundledZepa looks for a bundled zepa binary + decision
+// pack pair starting at dir (empty means the brain executable's
+// own directory). Two bases are searched: dir itself and
+// dir/../Resources (the macOS app-bundle layout, where the brain
+// may sit in Contents/MacOS and resources in Contents/Resources).
+// At each base two layouts are accepted, in order:
+//
+//	<base>/zepa/zepa[.exe] + <base>/zepa/policy-decision.zp
+//	<base>/zepa[.exe]      + <base>/policy-decision.zp
+//
+// The first is what the release workflow ships: a zepa/ folder
+// beside the brain holding both files (a file named "zepa" and a
+// folder named "zepa" cannot share one directory). Both files
+// must exist and the binary must be executable; anything less is
+// "not bundled" and the built-in gate stands alone. Discovery
+// only stats files — it never runs the binary.
+func DiscoverBundledZepa(dir string) (bin, pack string, ok bool) {
+	if dir == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return "", "", false
+		}
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		dir = filepath.Dir(exe)
+	}
+	name := bundledZepaBinaryName()
+	bases := []string{dir, filepath.Join(dir, "..", "Resources")}
+	for _, base := range bases {
+		layouts := [][2]string{
+			{filepath.Join(base, "zepa", name),
+				filepath.Join(base, "zepa", "policy-decision.zp")},
+			{filepath.Join(base, name),
+				filepath.Join(base, "policy-decision.zp")},
+		}
+		for _, layout := range layouts {
+			if checkZepaFile(layout[0], true) == nil &&
+				checkZepaFile(layout[1], false) == nil {
+				return layout[0], layout[1], true
+			}
+		}
+	}
+	return "", "", false
 }
 
 // ZepaBridgeStatus is disabled | misconfigured | ready, with a
@@ -105,7 +189,10 @@ func ZepaBridgeStatus(cfg Config) (string, string) {
 	switch {
 	case bin == "" && pack == "":
 		return "disabled",
-			"Zepa bridge: off (built-in gate only). To opt in, set " +
+			"Zepa bridge: off (source: off; built-in gate only). " +
+				"Linux/Windows desktop packages bundle zepa beside the brain and enable it by default; " +
+				"this brain found no bundled pair (macOS has no zepa 2.14.0 binary yet), or " +
+				ZepaEnv + "=off disabled it. To opt in by hand, set " +
 				ZepaBinEnv + " to a trusted zepa binary and " +
 				ZepaPackEnv + " to a trusted decision pack such as zepa/policy-decision.zp; it can only escalate the built-in gate, never weaken it."
 	case bin == "" || pack == "":
@@ -123,9 +210,18 @@ func ZepaBridgeStatus(cfg Config) (string, string) {
 			"Zepa bridge: misconfigured — " + ZepaPackEnv + " " + err.Error() +
 				"; the built-in gate stands alone."
 	}
+	source := cfg.ZepaSource
+	if source == "" {
+		source = ZepaSourceEnv
+	}
+	how := "named explicitly by " + ZepaBinEnv + "/" + ZepaPackEnv
+	if source == ZepaSourceBundled {
+		how = "bundled beside the brain, on by default; set " + ZepaEnv + "=off to disable"
+	}
 	return "ready",
-		"Zepa bridge: ready (" + filepath.Base(bin) + " + " +
-			filepath.Base(pack) + ", escalate-only, 2s timeout, scrubbed env). " +
+		"Zepa bridge: ready (source: " + source + "; " + how + "; " +
+			filepath.Base(bin) + " + " + filepath.Base(pack) +
+			", escalate-only, 2s timeout, scrubbed env). " +
 			"The built-in gate runs first and Zepa can only make a step stricter."
 }
 

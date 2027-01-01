@@ -185,7 +185,16 @@ type ReleaseAsset struct {
 func PreferredAssetNames(platform string) []string {
 	switch NormalizePlatform(platform) {
 	case "android":
-		return []string{"mm-freefall-android.apk"}
+		// Split-per-ABI APKs since v0.9.0 (smaller downloads):
+		// arm64-v8a first (most phones), then armeabi-v7a (older
+		// 32-bit), x86_64 (emulators/Chromebooks), then the old
+		// universal name so pre-0.9 releases still resolve.
+		return []string{
+			"mm-freefall-android-arm64-v8a.apk",
+			"mm-freefall-android-armeabi-v7a.apk",
+			"mm-freefall-android-x86_64.apk",
+			"mm-freefall-android.apk",
+		}
 	case "windows":
 		return []string{"mm-freefall-windows.zip", "mm-freefall-brain-windows.exe"}
 	case "macos":

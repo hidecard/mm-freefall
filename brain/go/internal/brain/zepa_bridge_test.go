@@ -155,8 +155,10 @@ func TestZepaBridgeFallbackAndScrubbedEnv(t *testing.T) {
 }
 
 func TestZepaBridgeConfigAndDoctor(t *testing.T) {
-	// Default: disabled, no bridge, doctor says so.
-	cfg, err := ResolveConfig(Config{Provider: ProviderDemo},
+	// Default with nothing bundled beside the brain: disabled,
+	// no bridge, doctor says so. (Phase 9: a bundled pair would
+	// enable it — see bundled_zepa_test.go.)
+	cfg, err := ResolveConfig(Config{Provider: ProviderDemo, ZepaSearchDir: t.TempDir()},
 		func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +180,7 @@ func TestZepaBridgeConfigAndDoctor(t *testing.T) {
 	env := map[string]string{
 		ZepaBinEnv: "/opt/zepa/bin/zepa", ZepaPackEnv: "zepa/policy-decision.zp",
 	}
-	cfg2, err := ResolveConfig(Config{Provider: ProviderDemo},
+	cfg2, err := ResolveConfig(Config{Provider: ProviderDemo, ZepaSearchDir: t.TempDir()},
 		func(k string) string { return env[k] })
 	if err != nil {
 		t.Fatal(err)

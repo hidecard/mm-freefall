@@ -61,11 +61,26 @@ type Config struct {
 	// is present the endpoint serves a plain empty index.
 	RegistryDir string `json:"registry_dir,omitempty"`
 
-	// ZepaBin / ZepaPack are the opt-in brain-Zepa bridge paths
-	// (MM_FREEFALL_ZEPA_BIN / MM_FREEFALL_ZEPA_PACK, zepa_bridge.go).
-	// Both empty (the default) means no bridge: built-in gate only.
+	// ZepaBin / ZepaPack are the brain-Zepa bridge paths
+	// (zepa_bridge.go). Phase 9: Zepa is primary by default in
+	// desktop packages — when neither path is set explicitly the
+	// brain auto-detects a bundled zepa binary + decision pack
+	// beside its own executable (or in ../Resources) and enables
+	// the escalate-only bridge. MM_FREEFALL_ZEPA=off disables it
+	// outright; MM_FREEFALL_ZEPA_BIN / MM_FREEFALL_ZEPA_PACK still
+	// name a trusted pair explicitly and win over the bundle.
 	ZepaBin  string `json:"zepa_bin,omitempty"`
 	ZepaPack string `json:"zepa_pack,omitempty"`
+	// ZepaSource records where the bridge paths came from after
+	// ResolveConfig: "bundled" (auto-detected beside the brain),
+	// "env" (explicit MM_FREEFALL_ZEPA_BIN/PACK or caller-set), or
+	// "off" (MM_FREEFALL_ZEPA=off, or nothing bundled/explicit —
+	// built-in gate only). Doctor and /health report it.
+	ZepaSource string `json:"zepa_source,omitempty"`
+	// ZepaSearchDir overrides the directory bundled-zepa discovery
+	// starts from (default: the brain executable's directory).
+	// It exists for tests with fake files; it is never serialized.
+	ZepaSearchDir string `json:"-"`
 
 	// APIKey is deliberately excluded from JSON so a Config can never
 	// leak its key into a response or a log line by accident.
@@ -152,11 +167,36 @@ func ResolveConfig(cfg Config, getenv func(string) string) (Config, error) {
 	if cfg.RegistryDir == "" {
 		cfg.RegistryDir = strings.TrimSpace(getenv(RegistryEnv))
 	}
+	// Zepa bridge resolution (Phase 9), in priority order:
+	//   1. MM_FREEFALL_ZEPA=off — explicit off, always wins, even
+	//      over explicit paths and a bundled pair.
+	//   2. Explicit paths (caller-set or MM_FREEFALL_ZEPA_BIN /
+	//      MM_FREEFALL_ZEPA_PACK) — source "env". A half-set pair
+	//      stays half-set so doctor reports it misconfigured; the
+	//      bundle never silently fills the other half.
+	//   3. Bundled pair auto-detected beside the brain executable
+	//      (or ../Resources) — source "bundled", the desktop
+	//      package default.
+	//   4. Nothing found — source "off", built-in gate only.
+	if zepaExplicitOff(getenv(ZepaEnv)) {
+		cfg.ZepaBin, cfg.ZepaPack, cfg.ZepaSource = "", "", ZepaSourceOff
+		return cfg, nil
+	}
 	if cfg.ZepaBin == "" {
 		cfg.ZepaBin = strings.TrimSpace(getenv(ZepaBinEnv))
 	}
 	if cfg.ZepaPack == "" {
 		cfg.ZepaPack = strings.TrimSpace(getenv(ZepaPackEnv))
+	}
+	switch {
+	case cfg.ZepaBin != "" || cfg.ZepaPack != "":
+		cfg.ZepaSource = ZepaSourceEnv
+	default:
+		if bin, pack, ok := DiscoverBundledZepa(cfg.ZepaSearchDir); ok {
+			cfg.ZepaBin, cfg.ZepaPack, cfg.ZepaSource = bin, pack, ZepaSourceBundled
+		} else {
+			cfg.ZepaSource = ZepaSourceOff
+		}
 	}
 	return cfg, nil
 }
