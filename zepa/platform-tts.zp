@@ -8,34 +8,44 @@
 #
 # Run:  zepa run platform-tts.zp
 
-# voice = native recognizer wired, screen = attach can really capture,
+# voice = native recognizer wired, voice_whisper = recorded and
+# transcribed by local whisper via the Go brain (Windows waveIn;
+# Linux arecord/parecord), screen = attach can really capture,
 # via_brain = capture routed to the local Go brain,
 # execution = Background/Drive steps can really be carried out,
-# guide_only = only Dry-run and Guide may be selected.
+# guide_only = only Dry-run and Guide may be selected,
+# tts = speak-results has a real speech route.
 # Dry-run, Guide, planners and instant commands work everywhere.
 fn capabilities(platform):
     if platform == "android":
-        return {"voice": true, "screen": true, "via_brain": false, "execution": true, "guide_only": false}
+        return {"voice": true, "voice_whisper": false, "screen": true, "via_brain": false, "execution": true, "guide_only": false, "tts": true}
     if platform == "macos":
-        return {"voice": true, "screen": true, "via_brain": true, "execution": true, "guide_only": false}
+        return {"voice": true, "voice_whisper": false, "screen": true, "via_brain": true, "execution": true, "guide_only": false, "tts": true}
     if platform == "windows":
-        return {"voice": false, "screen": true, "via_brain": true, "execution": true, "guide_only": false}
+        return {"voice": false, "voice_whisper": true, "screen": true, "via_brain": true, "execution": true, "guide_only": false, "tts": false}
     if platform == "linux":
-        return {"voice": false, "screen": false, "via_brain": true, "execution": false, "guide_only": false}
+        return {"voice": false, "voice_whisper": true, "screen": true, "via_brain": true, "execution": true, "guide_only": false, "tts": true}
     if platform == "ios":
-        return {"voice": false, "screen": false, "via_brain": false, "execution": false, "guide_only": true}
-    return {"voice": false, "screen": false, "via_brain": false, "execution": false, "guide_only": true}
+        return {"voice": false, "voice_whisper": false, "screen": false, "via_brain": false, "execution": false, "guide_only": true, "tts": false}
+    return {"voice": false, "voice_whisper": false, "screen": false, "via_brain": false, "execution": false, "guide_only": true, "tts": false}
 
 fn platforms():
     return ["android", "macos", "windows", "linux", "ios", "other"]
+
+# Talk can really listen here, by either route.
+fn voice_supported(platform):
+    let caps = capabilities(platform)
+    if caps["voice"]:
+        return true
+    return caps["voice_whisper"]
 
 # The standing limit note per platform, EN + MM (short form; the full
 # lines live in platform.rs / platform_capabilities.dart). Platforms
 # with no standing limit return empty strings.
 fn limit_note(platform):
     if platform == "linux":
-        return {"en": "Linux: Dry-run, Guide, planning and instant commands work. Voice is not wired yet, and screen attach and execution go through the local Go brain, whose Linux capturer and executor are not supported yet.",
-                "mm": "Linux: Dry-run, Guide, အစီအစဉ်ချတာနဲ့ အမြန်အမိန့်တွေ အလုပ်လုပ်ပါတယ်။ အသံ၊ မျက်နှာပြင် တွဲတာနဲ့ လုပ်ဆောင်တာက Linux အတွက် မရသေးပါ။"}
+        return {"en": "Linux: Dry-run, Guide, planning and instant commands work. Screen attach and Background/Drive execution go through the local Go brain (needs scrot and xdotool installed; missing tools are reported plainly, never pretended). Voice records with arecord (alsa-utils) or parecord and is transcribed by local whisper through the brain. Speak results can use espeak-ng or spd-say if installed.",
+                "mm": "Linux: Dry-run, Guide, အစီအစဉ်ချတာနဲ့ အမြန်အမိန့်တွေ အလုပ်လုပ်ပါတယ်။ မျက်နှာပြင် တွဲတာနဲ့ Background/Drive လုပ်ဆောင်တာက local Go brain ကနေ သွားပါတယ် (scrot နဲ့ xdotool ထည့်ထားဖို့ လိုပါတယ်၊ မရှိရင် ရှင်းရှင်း ပြောပါမယ်)။ အသံကို arecord (alsa-utils) သို့မဟုတ် parecord နဲ့ မှတ်တမ်းတင်ပြီး brain ကနေ local whisper နဲ့ စာသားပြောင်းပါတယ်။ ရလဒ် ဖတ်ပြတာက espeak-ng သို့မဟုတ် spd-say ရှိရင် ရပါတယ်။"}
     if platform == "ios":
         return {"en": "iOS is guide-only: iOS cannot control other apps, so Background and Drive are disabled. Voice and screen attach are not available in this version.",
                 "mm": "iOS က လမ်းညွှန်ပဲ ရပါတယ်: တခြား app တွေကို ထိန်းချုပ်ခွင့် မပေးလို့ Background နဲ့ Drive ကို ပိတ်ထားပါတယ်။ အသံနဲ့ မျက်နှာပြင် တွဲတာက ဒီဗားရှင်းမှာ မရပါ။"}
@@ -117,7 +127,7 @@ fn render():
     lines = append(lines, "Dry-run, Guide, planners and instant commands work on every platform.")
     for platform in platforms():
         let caps = capabilities(platform)
-        lines = append(lines, "  " + platform + ": voice=" + yes_no(caps["voice"]) + " screen=" + yes_no(caps["screen"]) + " via_brain=" + yes_no(caps["via_brain"]) + " execution=" + yes_no(caps["execution"]) + " guide-only=" + yes_no(caps["guide_only"]))
+        lines = append(lines, "  " + platform + ": voice=" + yes_no(voice_supported(platform)) + " screen=" + yes_no(caps["screen"]) + " via_brain=" + yes_no(caps["via_brain"]) + " execution=" + yes_no(caps["execution"]) + " guide-only=" + yes_no(caps["guide_only"]) + " tts=" + yes_no(caps["tts"]))
         let note = limit_note(platform)
         if note["en"] != "":
             lines = append(lines, "    limit: " + note["en"])
@@ -131,9 +141,15 @@ fn render():
 assert(capabilities("android")["voice"] == true, "android voice wired")
 assert(capabilities("android")["via_brain"] == false, "android captures on-device")
 assert(capabilities("macos")["execution"] == true, "macos executes via brain")
-assert(capabilities("windows")["voice"] == false, "windows voice not wired")
+assert(capabilities("windows")["voice"] == false, "windows no native recognizer")
+assert(capabilities("windows")["voice_whisper"] == true, "windows voice via brain whisper")
+assert(voice_supported("windows") == true, "windows talk listens via whisper")
+assert(capabilities("windows")["tts"] == false, "windows speak-results not wired")
 assert(capabilities("windows")["execution"] == true, "windows executes")
-assert(capabilities("linux")["execution"] == false, "linux cannot execute yet")
+assert(capabilities("linux")["execution"] == true, "linux executes via brain xdotool")
+assert(capabilities("linux")["screen"] == true, "linux captures via brain scrot")
+assert(capabilities("linux")["voice_whisper"] == true, "linux voice via arecord/parecord + whisper")
+assert(capabilities("linux")["tts"] == true, "linux speak via espeak-ng/spd-say")
 assert(capabilities("linux")["guide_only"] == false, "linux modes stay selectable")
 assert(capabilities("ios")["guide_only"] == true, "ios is guide-only")
 assert(capabilities("other")["guide_only"] == true, "unknown defaults guide-only")
@@ -141,6 +157,8 @@ assert(capabilities("plan9")["execution"] == false, "unknown never executes")
 assert(coerce_mode("ios", "drive") == "guide", "ios drive coerced to guide")
 assert(coerce_mode("linux", "drive") == "drive", "linux drive stays selectable")
 assert(limit_note("android")["en"] == "", "android has no standing limit")
+assert(limit_note("linux")["en"] != "", "linux keeps its tools card")
+assert(voice_supported("ios") == false, "ios talk does not listen")
 assert(limit_note("ios")["en"] != "", "ios limit stated plainly")
 assert(speak_allowed("result-summary", false, 20) == true, "short summary may be spoken")
 assert(speak_allowed("result-summary", false, 500) == true, "long summary is shortened, not refused")

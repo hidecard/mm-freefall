@@ -13,12 +13,13 @@ risky word changes, change it in every surface in the same pass.
 | `voice-screen.zp` | Phase 2 voice + screen rules: wake/stop phrases EN + MM, screen-consent rules, frame change-gate thresholds (32×18 grid, 20 permille = 2.0%, 750ms) with a `frame_decision()` mirror, speculative-planning timings |
 | `live-notes.zp` | Phase 3 live + notes rules: six live states EN + MM, consent rules, Esc-twice window (700ms) + turn/time caps, decision verdicts (`for_me`/`done`/`risky`/`stale`) with the never-downgrade combine rule, notes-never-override policy |
 | `pack-registry.zp` | Phase 4 community pack registry rules: three kinds (instant/app-notes/policy), shared plain-text format, low-risk-only instant actions, packs never disable confirmations/consent, SHA-256-verified index |
-| `platform-tts.zp` | Phase 5 platform capability matrix (Android/macOS/Windows/Linux/iOS/other: voice/screen/execution/guide-only, EN + MM limit notes, mode coercion) + TTS speak policy (result summary only, never secrets/screen text, 240-char cap, en-US/my-MM locale) |
+| `platform-tts.zp` | Phase 5 platform capability matrix, corrected in Phase 10 (Android/macOS/Windows/Linux/iOS/other: native voice, voice-via-brain-whisper, screen/execution/guide-only/TTS, EN + MM limit notes, mode coercion) + TTS speak policy (result summary only, never secrets/screen text, 240-char cap, en-US/my-MM locale) |
 | `stream-privacy.zp` | Phase 6 stream session + privacy policy: consent to start, private mode blocks capture, excluded apps (max 20 × 100 chars, exact match) never compared, plan image blocked when an exclusion list is set, frame outcomes/counters, downscale factor (permille) + coordinate rescaling with clamping |
 | `update-voice.zp` | Phase 7 update check + voice wav rules: version-triple compare (prerelease older than release, never offered), asset per platform (never SHA256SUMS, none for iOS/other), wav verdict (16 kHz mono 16-bit whisper-ideal, 8-48 kHz accepted with warnings, bad header/rate/channels/bits refused), duration maths, doctor whisper statuses |
 | `history-packs.zp` | Phase 8 history policy + seed pack catalogue: opt-in only (off by default, memory only, redacted before storage, last 20, 500-char cap), save decision per kind, redaction verdict, six seed packs / 163 entries matching `registry/index.json` |
 | `policy-decision.zp` | Phase 8 brain-Zepa bridge probe pack (native zepa only): reads one step wording from `FREEFALL_WORDING`, answers `VERDICT=safe\|confirm\|refuse` as the last line; word lists identical to `safety-policy.zp` (pinned by a Go test); escalate-only, never weakens the built-in gate |
 | `bundled-zepa.zp` | Phase 9 bundled-Zepa + split-APK rules: source precedence (off > env > bundled > off, half-env misconfigured), bundled layouts beside the brain, pinned zepa 2.14.0, Android split-per-ABI assets (arm64-v8a first, no universal) |
+| `diagnostics.zp` | Phase 10 v1.0 doctor checklist: ten rows (version/planner/listen/executor/screen/whisper/Zepa/gate/history/update), statuses ready/action_needed/optional/not_available, loopback + optional-means-supported rules, EN + MM |
 | `app-notes.example.zp` | Per-app notes example (Mail sign-off style, draft-before-send, …). Copy to `app-notes.zp` and edit. Notes guide style only — they can never override the safety policy |
 
 ## Run
@@ -38,6 +39,7 @@ zepa run update-voice.zp
 zepa run history-packs.zp
 zepa run policy-decision.zp
 zepa run bundled-zepa.zp
+zepa run diagnostics.zp
 FREEFALL_WORDING="Delete account" zepa run policy-decision.zp   # -> VERDICT=confirm
 ```
 
@@ -54,7 +56,8 @@ so a broken edit fails loudly instead of printing wrong rules.
   session + privacy policy, coordinate rescaling, update-check
   semver/asset rules, WAV voice validation, opt-in history
   policy/ring, bundled-Zepa source precedence + split-APK
-  assets. Its tests pin the behaviour.
+  assets, v1.0 diagnostics checklist. Its tests pin the
+  behaviour.
 - **Go brain** (`../brain/go/`): planner/executor on desktop; speaks
   the same one-action-per-line protocol and must pass every line
   through the gate rules before performing it.

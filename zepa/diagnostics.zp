@@ -1,0 +1,172 @@
+# Mm Freefall — v1.0 diagnostics checklist (Phase 10, v1.0.0).
+#
+# The readable mirror of the Go brain's doctor checklist
+# (brain/go/internal/brain/doctor.go, `v1_checklist` in
+# GET /v1/doctor) and the Rust core's diagnostics module
+# (core/rust/src/diagnostics.rs). One plain verdict per surface a
+# first-time user must get right. Statuses are the same words
+# everywhere: ready / action_needed / optional / not_available.
+#
+# Doctor probes nothing destructive to build this list: it never
+# runs the zepa binary, never captures the screen, sends no audio,
+# and never carries a key value, request text, or screen content.
+#
+# Run:  zepa run diagnostics.zp
+
+fn checklist_ids():
+    return ["version", "planner", "listen_address", "executor",
+            "screen_capture", "whisper", "zepa_bridge",
+            "safety_gate", "history", "update_check"]
+
+fn statuses():
+    return ["ready", "action_needed", "optional", "not_available"]
+
+# Planner: demo/ollama need no key; a hosted provider without one
+# cannot plan, and that is the user's one action.
+fn planner_status(provider, key_present):
+    if provider == "demo":
+        return "ready"
+    if provider == "ollama":
+        return "ready"
+    if provider == "openai-compatible":
+        if key_present:
+            return "ready"
+        return "action_needed"
+    return "action_needed"
+
+# Loopback only is the safe default; an empty host binds every
+# interface, so it is not loopback.
+fn addr_is_loopback(host):
+    if host == "127.0.0.1":
+        return true
+    if host == "::1":
+        return true
+    if host == "localhost":
+        return true
+    return false
+
+fn listen_status(host):
+    if addr_is_loopback(host):
+        return "ready"
+    return "action_needed"
+
+# Desktop platforms have an executor (the OS permission is still
+# the user's grant); Linux also needs xdotool on PATH. Elsewhere
+# acting through the brain is not available and Dry-run/Guide
+# still work; Android acts through its own AccessibilityService.
+fn executor_status(platform, linux_tool_present):
+    if platform == "linux":
+        if linux_tool_present:
+            return "ready"
+        return "action_needed"
+    if platform == "darwin":
+        return "ready"
+    if platform == "windows":
+        return "ready"
+    return "not_available"
+
+fn screen_status(capture_available):
+    if capture_available:
+        return "ready"
+    return "not_available"
+
+# Whisper is optional: not running is fine, a non-loopback URL is
+# the one action (audio is never sent elsewhere as a fallback).
+fn whisper_check_status(whisper_status):
+    if whisper_status == "listening":
+        return "ready"
+    if whisper_status == "invalid_url":
+        return "action_needed"
+    return "optional"
+
+# The bridge is escalate-only; off is a supported setup (the
+# built-in gate runs alone), half-set paths are the action.
+fn zepa_check_status(bridge_status):
+    if bridge_status == "ready":
+        return "ready"
+    if bridge_status == "misconfigured":
+        return "action_needed"
+    return "optional"
+
+# Rows that never depend on the machine.
+fn fixed_status(id):
+    if id == "version":
+        return "ready"
+    if id == "safety_gate":
+        return "ready"
+    if id == "history":
+        return "optional"
+    if id == "update_check":
+        return "optional"
+    return "action_needed"
+
+fn diagnostics_rules():
+    return [
+        {"en": "Doctor names what is missing in plain words and never shows a key value; key variables are named, values are not.",
+         "mm": "Doctor က ဘာလိုနေလဲ ရှင်းရှင်း ပြောပါတယ်၊ key တန်ဖိုးကို ဘယ်တော့မှ မပြပါ၊ variable နာမည်ပဲ ပြပါတယ်။"},
+        {"en": "The brain binds 127.0.0.1 by default; a non-loopback listen address is action_needed, never silently fine.",
+         "mm": "Brain က ပုံမှန် 127.0.0.1 မှာပဲ နားထောင်ပါတယ်၊ loopback မဟုတ်တဲ့ လိပ်စာဆို action_needed လို့ ပြပါတယ်။"},
+        {"en": "Optional means supported without it: no whisper, no Zepa bridge, history off and manual update check are all fine setups.",
+         "mm": "Optional ဆိုတာ မရှိလည်း သုံးလို့ရတယ် ဆိုလိုတာပါ: whisper မရှိ၊ Zepa bridge ပိတ်၊ history ပိတ်၊ update ကိုယ်တိုင် စစ်တာ အားလုံး အဆင်ပြေပါတယ်။"},
+        {"en": "The safety gate row is always ready: dry-run is the default, risky steps confirm first, passwords are never typed.",
+         "mm": "Safety gate က အမြဲ ready ပါ: dry-run က ပုံမှန်၊ အန္တရာယ်ရှိတဲ့ step ဆို အရင် မေးတယ်၊ password ကို ဘယ်တော့မှ မရိုက်ပါ။"}
+    ]
+
+fn render():
+    let lines = []
+    lines = append(lines, "Mm Freefall v1.0 diagnostics checklist (Phase 10, v1.0.0)")
+    lines = append(lines, "ids: " + join(checklist_ids(), ", "))
+    lines = append(lines, "statuses: " + join(statuses(), ", "))
+    lines = append(lines, "demo planner, no key -> planner " + planner_status("demo", false))
+    lines = append(lines, "hosted planner, no key -> planner " + planner_status("openai-compatible", false))
+    lines = append(lines, "hosted planner, key present -> planner " + planner_status("openai-compatible", true))
+    lines = append(lines, "127.0.0.1 -> listen_address " + listen_status("127.0.0.1"))
+    lines = append(lines, "0.0.0.0 -> listen_address " + listen_status("0.0.0.0"))
+    lines = append(lines, "linux with xdotool -> executor " + executor_status("linux", true))
+    lines = append(lines, "linux without xdotool -> executor " + executor_status("linux", false))
+    lines = append(lines, "ios -> executor " + executor_status("ios", false))
+    lines = append(lines, "screen available -> screen_capture " + screen_status(true))
+    lines = append(lines, "whisper not_running -> whisper " + whisper_check_status("not_running"))
+    lines = append(lines, "whisper invalid_url -> whisper " + whisper_check_status("invalid_url"))
+    lines = append(lines, "bridge ready (bundled) -> zepa_bridge " + zepa_check_status("ready"))
+    lines = append(lines, "bridge misconfigured -> zepa_bridge " + zepa_check_status("misconfigured"))
+    lines = append(lines, "bridge disabled (off) -> zepa_bridge " + zepa_check_status("disabled"))
+    lines = append(lines, "safety_gate -> " + fixed_status("safety_gate") + ", history -> " + fixed_status("history") + ", update_check -> " + fixed_status("update_check"))
+    lines = append(lines, "rules:")
+    for rule in diagnostics_rules():
+        lines = append(lines, "  - " + rule["en"])
+        lines = append(lines, "    " + rule["mm"])
+    return join(lines, "\n")
+
+assert(len(checklist_ids()) == 10, "ten checklist rows")
+assert(len(statuses()) == 4, "four status words")
+assert(planner_status("demo", false) == "ready", "demo needs no key")
+assert(planner_status("ollama", false) == "ready", "ollama needs no key")
+assert(planner_status("openai-compatible", false) == "action_needed", "hosted without key")
+assert(planner_status("openai-compatible", true) == "ready", "hosted with key")
+assert(planner_status("magic", true) == "action_needed", "unknown provider")
+assert(listen_status("127.0.0.1") == "ready", "loopback ready")
+assert(listen_status("::1") == "ready", "ipv6 loopback ready")
+assert(listen_status("localhost") == "ready", "localhost ready")
+assert(listen_status("0.0.0.0") == "action_needed", "exposed bind flagged")
+assert(listen_status("") == "action_needed", "empty host binds everywhere")
+assert(executor_status("linux", true) == "ready", "linux with xdotool")
+assert(executor_status("linux", false) == "action_needed", "linux without xdotool")
+assert(executor_status("darwin", false) == "ready", "macos executor built in")
+assert(executor_status("windows", false) == "ready", "windows executor built in")
+assert(executor_status("ios", false) == "not_available", "ios no desktop executor")
+assert(screen_status(true) == "ready", "screen ready")
+assert(screen_status(false) == "not_available", "screen unavailable")
+assert(whisper_check_status("listening") == "ready", "whisper listening")
+assert(whisper_check_status("not_running") == "optional", "whisper optional")
+assert(whisper_check_status("invalid_url") == "action_needed", "whisper bad url")
+assert(zepa_check_status("ready") == "ready", "bridge ready")
+assert(zepa_check_status("misconfigured") == "action_needed", "bridge half-set")
+assert(zepa_check_status("disabled") == "optional", "bridge off is supported")
+assert(fixed_status("version") == "ready", "version row")
+assert(fixed_status("safety_gate") == "ready", "gate always ready")
+assert(fixed_status("history") == "optional", "history optional")
+assert(fixed_status("update_check") == "optional", "update optional")
+assert(len(diagnostics_rules()) == 4, "four diagnostics rules")
+
+say render()
