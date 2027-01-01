@@ -2,6 +2,7 @@ package net.arkaryan.mm_freefall
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
@@ -51,6 +53,19 @@ import java.util.Locale
  *    plain errors are streamed to Dart; nothing is faked when no
  *    recognizer is available. Depending on the device, Android's speech
  *    service may process the audio off-device — the Dart UI says so.
+ *    v1.0.1: only the standard recognizer extras are sent (the old
+ *    EXTRA_CALLING_PACKAGE / EXTRA_LANGUAGE_PREFERENCE /
+ *    EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE set is rejected with
+ *    ERROR_CLIENT (5) by some Xiaomi/Google speech services, EN and
+ *    MM alike). If ERROR_CLIENT / ERROR_RECOGNIZER_BUSY still comes
+ *    back after one fresh-recognizer retry — or no recognition
+ *    service exists at all — the system voice dialog
+ *    (ACTION_RECOGNIZE_SPEECH activity) opens instead and its
+ *    transcript returns on the same event channel, so voice works
+ *    even when the in-process service path is broken. The "voice"
+ *    channel also answers "diagnostics" (recognizer available +
+ *    component, dialog component, microphone permission state) for
+ *    the copyable bug-report diagnostics.
  *  - "mm_freefall/screen": screen capture. One-shot by default
  *    (v0.2.0): system MediaProjection consent, exactly one frame,
  *    teardown. With the opt-in "Continuous screen in Live" (v0.6.0,
@@ -73,6 +88,12 @@ class MainActivity : FlutterActivity() {
     private var pendingStartResult: MethodChannel.Result? = null
     private var voiceGeneration: Int = 0
     private var voiceRetriedClientError: Boolean = false
+    // System voice-dialog fallback (v1.0.1): at most one dialog per
+    // Talk press, and its result is ignored if the user cancelled
+    // (generation moved on) while it was open.
+    private var voiceDialogActive: Boolean = false
+    private var voiceDialogGeneration: Int = 0
+    private var voiceFallbackAttempted: Boolean = false
     private var voiceStopping: Boolean = false
     private var voiceHeardPartial: Boolean = false
     private var voiceRetryRunnable: Runnable? = null
@@ -241,6 +262,7 @@ class MainActivity : FlutterActivity() {
                     "isAvailable" -> result.success(
                         SpeechRecognizer.isRecognitionAvailable(this),
                     )
+                    "diagnostics" -> result.success(voiceDiagnostics())
                     "start" -> {
                         val locale = call.argument<String>("locale") ?: "en-US"
                         startVoice(locale, result)
@@ -387,6 +409,16 @@ class MainActivity : FlutterActivity() {
     // ---------------------------------------------------------------- voice
 
     private fun startVoice(locale: String, result: MethodChannel.Result) {
+        if (voiceDialogActive) {
+            result.error(
+                "RECOGNIZER_BUSY",
+                "The system voice dialog is already open. Speak " +
+                    "there, or close it, then hold Talk again. " +
+                    "Or type instead.",
+                null,
+            )
+            return
+        }
         if (pendingStartResult != null) {
             result.error(
                 "RECOGNIZER_BUSY",
@@ -407,15 +439,25 @@ class MainActivity : FlutterActivity() {
             )
             return
         }
+        pendingVoiceLocale = locale
         // Availability first, then microphone permission, then start:
         // starting without either is an ERROR_CLIENT (5) on many phones.
+        // No recognition *service* does not end voice (v1.0.1): the
+        // system voice dialog is a separate activity and may still
+        // exist (it also needs no RECORD_AUDIO grant from this app —
+        // it runs in the voice app's own process).
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            result.error(
-                "UNAVAILABLE",
-                "No speech recognizer is available on this device — " +
-                    "no voice service is installed. Type instead.",
-                null,
-            )
+            val generation = ++voiceGeneration
+            voiceFallbackAttempted = false
+            voiceStopping = false
+            voiceHeardPartial = false
+            if (!launchVoiceDialog(locale, generation, result)) {
+                result.error(
+                    "VOICE_DIALOG_UNAVAILABLE",
+                    voiceDialogUnavailableMessage(locale),
+                    null,
+                )
+            }
             return
         }
         val granted = ContextCompat.checkSelfPermission(
@@ -439,6 +481,7 @@ class MainActivity : FlutterActivity() {
     private fun beginRecognition(locale: String, result: MethodChannel.Result) {
         val generation = ++voiceGeneration
         voiceRetriedClientError = false
+        voiceFallbackAttempted = false
         voiceStopping = false
         voiceHeardPartial = false
         pendingStartResult = result
@@ -468,12 +511,15 @@ class MainActivity : FlutterActivity() {
         if (generation != voiceGeneration) return // cancelled meanwhile
         if (pendingStartResult === result) pendingStartResult = null
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            failVoiceStart(
-                result,
-                "UNAVAILABLE",
-                "No speech recognizer is available on this device — " +
-                    "no voice service is installed. Type instead.",
-            )
+            // Service vanished between check and start: the system
+            // voice dialog may still work (v1.0.1).
+            if (!launchVoiceDialog(locale, generation, result)) {
+                failVoiceStart(
+                    result,
+                    "VOICE_DIALOG_UNAVAILABLE",
+                    voiceDialogUnavailableMessage(locale),
+                )
+            }
             return
         }
         val granted = ContextCompat.checkSelfPermission(
@@ -490,7 +536,20 @@ class MainActivity : FlutterActivity() {
             )
             return
         }
-        val speech = SpeechRecognizer.createSpeechRecognizer(this)
+        val speech = try {
+            SpeechRecognizer.createSpeechRecognizer(this)
+        } catch (e: Exception) {
+            // A broken speech service can throw here instead of
+            // reporting ERROR_CLIENT; same fallback (v1.0.1).
+            if (!launchVoiceDialog(locale, generation, result)) {
+                failVoiceStart(
+                    result,
+                    "VOICE_DIALOG_UNAVAILABLE",
+                    voiceDialogUnavailableMessage(locale),
+                )
+            }
+            return
+        }
         recognizer = speech
         speech.setRecognitionListener(object : RecognitionListener {
             private fun stale(): Boolean =
@@ -511,7 +570,10 @@ class MainActivity : FlutterActivity() {
 
             override fun onError(error: Int) {
                 if (stale()) return
-                if (error == SpeechRecognizer.ERROR_CLIENT &&
+                val fallbackError =
+                    error == SpeechRecognizer.ERROR_CLIENT ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                if (fallbackError &&
                     !voiceRetriedClientError &&
                     !voiceStopping
                 ) {
@@ -526,6 +588,24 @@ class MainActivity : FlutterActivity() {
                     }
                     voiceRetryRunnable = retry
                     mainHandler.postDelayed(retry, RECOGNIZER_RETRY_MS)
+                    return
+                }
+                if (fallbackError && !voiceStopping) {
+                    // Still error 5 / busy after the retry (v1.0.1):
+                    // the in-process service path is broken on this
+                    // phone, so open the system voice dialog instead
+                    // of failing. Its transcript (or a plain cancel)
+                    // arrives on the same event channel.
+                    destroyRecognizer(cancelFirst = true)
+                    if (launchVoiceDialog(locale, generation, null)) {
+                        return
+                    }
+                    voiceStopping = false
+                    sendVoiceEvent(
+                        "error",
+                        code = "VOICE_DIALOG_UNAVAILABLE",
+                        message = voiceDialogUnavailableMessage(locale),
+                    )
                     return
                 }
                 voiceStopping = false
@@ -562,25 +642,21 @@ class MainActivity : FlutterActivity() {
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
+        // Standard extras only (v1.0.1). The previous set also sent
+        // EXTRA_LANGUAGE_PREFERENCE, EXTRA_ONLY_RETURN_LANGUAGE_
+        // PREFERENCE (my-MM) and EXTRA_CALLING_PACKAGE; some
+        // Xiaomi/Google speech services reject that combination
+        // with ERROR_CLIENT (5) before listening — in English too,
+        // which is how it showed on the phone. EXTRA_LANGUAGE alone
+        // still asks for exactly the UI locale (my-MM / en-US); a
+        // missing voice pack reports LANGUAGE_UNAVAILABLE and Dart
+        // names the cause.
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
-            // Honest Burmese: no silent fallback to another language
-            // when my-MM has no voice pack — that reports as
-            // LANGUAGE_UNAVAILABLE and Dart names the cause. English
-            // stays tolerant of en-GB/en-US pack differences.
-            if (locale.lowercase().startsWith("my")) {
-                putExtra(
-                    RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE,
-                    true,
-                )
-            }
-            // Some OEM recognizers fail with ERROR_CLIENT without it.
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
@@ -601,11 +677,11 @@ class MainActivity : FlutterActivity() {
                 // Listening starts on the retry; a final failure is
                 // reported as an error event, not a hung start.
                 result?.success(null)
-            } else {
+            } else if (!launchVoiceDialog(locale, generation, result)) {
                 failVoiceStart(
                     result,
-                    "CLIENT_ERROR",
-                    voiceErrorMessage(SpeechRecognizer.ERROR_CLIENT, locale),
+                    "VOICE_DIALOG_UNAVAILABLE",
+                    voiceDialogUnavailableMessage(locale),
                 )
             }
         }
@@ -624,12 +700,160 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
+     * System voice-dialog fallback (v1.0.1): opens the
+     * ACTION_RECOGNIZE_SPEECH activity (the phone's own voice UI,
+     * e.g. Google's) with the same locale and standard extras.
+     * This path does not use the in-process recognition service at
+     * all, so it works when that service only returns
+     * ERROR_CLIENT (5) / busy. Returns false — plainly, to the
+     * caller — when no activity can handle it or launching throws;
+     * the caller then reports VOICE_DIALOG_UNAVAILABLE. On success
+     * the start [result] (when still pending) completes and a
+     * "started" event with code SYSTEM_DIALOG tells Dart to show
+     * "speak in the system voice dialog"; the transcript, a plain
+     * cancel, or no-speech then arrives from [onActivityResult] on
+     * the same event channel. At most one dialog per Talk press.
+     */
+    private fun launchVoiceDialog(
+        locale: String,
+        generation: Int,
+        result: MethodChannel.Result?,
+    ): Boolean {
+        if (voiceDialogActive || voiceFallbackAttempted) return false
+        if (generation != voiceGeneration) return false
+        val burmese = locale.lowercase().startsWith("my")
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                if (burmese) "ပြောပါ" else "Speak now",
+            )
+        }
+        // No handler = no system voice dialog on this phone. The
+        // manifest <queries> entry makes this resolve visible on
+        // Android 11+.
+        val handler = try {
+            packageManager.resolveActivity(
+                intent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            )
+        } catch (e: Exception) {
+            null
+        }
+        if (handler == null) return false
+        voiceFallbackAttempted = true
+        voiceDialogActive = true
+        voiceDialogGeneration = generation
+        voiceStopping = false
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_VOICE_DIALOG)
+        } catch (e: ActivityNotFoundException) {
+            voiceDialogActive = false
+            return false
+        } catch (e: Exception) {
+            voiceDialogActive = false
+            return false
+        }
+        sendVoiceEvent(
+            "started",
+            code = "SYSTEM_DIALOG",
+            message = if (burmese) {
+                "System voice dialog ပွင့်လာပါတယ် — အဲဒီမှာ ပြောပါ။"
+            } else {
+                "The system voice dialog opened — speak there."
+            },
+        )
+        result?.success(null)
+        return true
+    }
+
+    /** Plain cause when neither recognizer path can run. */
+    private fun voiceDialogUnavailableMessage(locale: String): String {
+        val burmese = locale.lowercase().startsWith("my")
+        return "Voice input could not start on this device: the " +
+            "speech recognizer failed (Android recognizer error 5) " +
+            "and no system voice dialog app could open either. " +
+            "Usual causes: microphone permission is off for Mm " +
+            "Freefall, another app is using the microphone, " +
+            (if (burmese) {
+                "no Burmese voice is installed for the speech service"
+            } else {
+                "no voice is installed for that language"
+            }) +
+            ", or the phone's voice/speech service is disabled. " +
+            "Check Settings > Apps > Mm Freefall > Permissions > " +
+            "Microphone, enable the phone's voice app, then hold " +
+            "Talk again — or type instead. Nothing was recorded."
+    }
+
+    /**
+     * Voice diagnostics for the copyable bug report (v1.0.1):
+     * whether a recognition service exists and which component
+     * provides it, which activity would handle the system voice
+     * dialog, and the microphone permission state. Read-only;
+     * component names only, nothing about the user.
+     */
+    private fun voiceDiagnostics(): Map<String, Any?> {
+        val serviceComponent = try {
+            packageManager
+                .queryIntentServices(
+                    Intent(RecognitionService.SERVICE_INTERFACE),
+                    0,
+                )
+                .firstOrNull()
+                ?.serviceInfo
+                ?.let { "${it.packageName}/${it.name}" }
+        } catch (e: Exception) {
+            null
+        }
+        val dialogComponent = try {
+            packageManager
+                .resolveActivity(
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+                ?.activityInfo
+                ?.let { "${it.packageName}/${it.name}" }
+        } catch (e: Exception) {
+            null
+        }
+        val micGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        return mapOf(
+            "recognizerAvailable" to
+                SpeechRecognizer.isRecognitionAvailable(this),
+            "recognizerComponent" to serviceComponent,
+            "dialogComponent" to dialogComponent,
+            "micPermission" to if (micGranted) "granted" else "denied",
+            "micPermissionRationale" to
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    this,
+                    Manifest.permission.RECORD_AUDIO,
+                ),
+        )
+    }
+
+    /**
      * User tapped stop: ask the recognizer to finish and deliver its
      * final. Destroying immediately after stopListening() loses the
      * final and often surfaces ERROR_CLIENT, so destroy happens in
      * onResults/onError — or in the fallback below if neither comes.
      */
     private fun stopVoice() {
+        if (voiceDialogActive) {
+            // The system voice dialog has its own stop UI and
+            // cannot be stopped from here; releasing Talk must not
+            // discard the transcript it is about to return.
+            return
+        }
         val speech = recognizer
         if (speech == null) {
             // A start may still be settling/retrying: cancel it.
@@ -659,7 +883,11 @@ class MainActivity : FlutterActivity() {
         mainHandler.postDelayed(fallback, STOP_FALLBACK_MS)
     }
 
-    /** Discard listening at once; no final is delivered. */
+    /**
+     * Discard listening at once; no final is delivered. An open
+     * system voice dialog cannot be closed from here, but the
+     * generation bump makes its result a no-op when it returns.
+     */
     private fun cancelVoice() {
         voiceGeneration++
         cancelVoiceRunnables()
@@ -840,6 +1068,10 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Activity result API kept simple for the consent intents")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_VOICE_DIALOG) {
+            handleVoiceDialogResult(resultCode, data)
+            return
+        }
         if (requestCode != REQUEST_SCREEN_CAPTURE) return
         val result = pendingScreenResult ?: return
         pendingScreenResult = null
@@ -857,6 +1089,48 @@ class MainActivity : FlutterActivity() {
             startSessionProjection(resultCode, data, result)
         } else {
             captureOneFrame(resultCode, data, result)
+        }
+    }
+
+    /**
+     * System voice-dialog outcome (v1.0.1), on the same event
+     * channel as the recognizer: final transcript, plain cancel,
+     * or plain no-speech. A result for a cancelled Talk press
+     * (generation moved on) is dropped, never applied late.
+     */
+    private fun handleVoiceDialogResult(resultCode: Int, data: Intent?) {
+        if (!voiceDialogActive) return
+        voiceDialogActive = false
+        if (voiceDialogGeneration != voiceGeneration) return
+        voiceStopping = false
+        if (resultCode == Activity.RESULT_OK) {
+            val text = data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull { it.isNotBlank() }
+                ?.trim()
+                .orEmpty()
+            if (text.isNotEmpty()) {
+                sendVoiceEvent("final", text = text)
+            } else {
+                sendVoiceEvent(
+                    "error",
+                    code = "NO_SPEECH",
+                    message = "No speech was heard in the system " +
+                        "voice dialog. Hold Talk and speak, or " +
+                        "type instead.",
+                )
+            }
+        } else {
+            // RESULT_CANCELED or anything else: the user closed
+            // the dialog (or it gave up). Plain, not an error 5.
+            sendVoiceEvent(
+                "error",
+                code = "VOICE_DIALOG_CANCELLED",
+                message = "The system voice dialog was closed " +
+                    "before any speech was recognized, so nothing " +
+                    "was recorded. Hold Talk to try again, or " +
+                    "type instead.",
+            )
         }
     }
 
@@ -1351,6 +1625,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         voiceGeneration++
+        voiceDialogActive = false
         cancelVoiceRunnables()
         pendingStartResult = null
         destroyRecognizer(cancelFirst = true)
@@ -1386,6 +1661,7 @@ class MainActivity : FlutterActivity() {
                 "Open Settings > Accessibility > Installed apps > Mm Freefall and turn it on."
         private const val REQUEST_RECORD_AUDIO = 4202
         private const val REQUEST_SCREEN_CAPTURE = 4203
+        private const val REQUEST_VOICE_DIALOG = 4204
         private const val CAPTURE_TIMEOUT_MS = 8000L
         // Settle time between destroy() and the next recognizer, and
         // before the one ERROR_CLIENT retry (v0.9.1).
