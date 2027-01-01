@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -37,6 +38,12 @@ import java.util.Locale
  *    scroll / global actions through [MmAccessibilityService] (only when
  *    the user enabled it). Named-target click reads visible labels
  *    on-device only; typing into a password field is refused.
+ *    Onboarding (v1.0.0): serviceEnabledInSettings reads
+ *    Settings.Secure (ACCESSIBILITY_ENABLED +
+ *    ENABLED_ACCESSIBILITY_SERVICES) so Dart can show live on/off
+ *    status, and openAccessibilitySettings opens the system
+ *    Accessibility settings screen. Neither can enable the service;
+ *    only the user can flip that switch.
  *  - "mm_freefall/tts": speak/stop the final result summary with the
  *    system [TextToSpeech] engine (v0.5.0, off by default in Dart).
  *  - "mm_freefall/voice" + "mm_freefall/voice_events": push-to-talk with
@@ -102,6 +109,54 @@ class MainActivity : FlutterActivity() {
                 val service = MmAccessibilityService.instance
                 when (call.method) {
                     "isEnabled" -> result.success(service != null)
+                    "serviceEnabledInSettings" -> {
+                        // Settings.Secure is the system's own record
+                        // of which accessibility services the user
+                        // enabled. Raw values go to Dart, which
+                        // parses the colon-separated component list
+                        // (unit-tested there); serviceBound says
+                        // whether Android has actually started it.
+                        val accessibilityEnabled = try {
+                            Settings.Secure.getInt(
+                                contentResolver,
+                                Settings.Secure.ACCESSIBILITY_ENABLED,
+                                0
+                            ) == 1
+                        } catch (e: Exception) {
+                            false
+                        }
+                        val enabledServices = try {
+                            Settings.Secure.getString(
+                                contentResolver,
+                                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                            )
+                        } catch (e: Exception) {
+                            null
+                        }
+                        result.success(
+                            mapOf(
+                                "accessibilityEnabled" to accessibilityEnabled,
+                                "enabledServices" to enabledServices,
+                                "component" to
+                                    "$packageName/.MmAccessibilityService",
+                                "serviceBound" to (service != null)
+                            )
+                        )
+                    }
+                    "openAccessibilitySettings" -> {
+                        // Opens system Accessibility settings only;
+                        // enabling stays the user's own tap there.
+                        val opened = try {
+                            startActivity(
+                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            true
+                        } catch (e: Exception) {
+                            false
+                        }
+                        result.success(opened)
+                    }
                     "click" -> {
                         val x = (call.argument<Number>("x"))?.toFloat()
                         val y = (call.argument<Number>("y"))?.toFloat()
