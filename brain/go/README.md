@@ -33,6 +33,22 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 9 (0.9.0) makes **Zepa primary by default in desktop
+packages**: Windows/Linux releases bundle pinned zepa 2.14.0
+(SHA-256 verified in the release workflow) as `zepa/zepa[.exe]` +
+`zepa/policy-decision.zp` beside the brain, and the brain
+auto-detects that pair (also flat beside the brain, or under
+`../Resources`) — source `bundled`. Explicit
+`MM_FREEFALL_ZEPA_BIN`/`MM_FREEFALL_ZEPA_PACK` paths win (source
+`env`; a half-set pair is misconfigured, never bundle-filled),
+and `MM_FREEFALL_ZEPA=off` disables the bridge outright (source
+`off`). macOS has no bundled zepa (zepa 2.14.0 has no macOS
+binary), so the built-in gate runs alone there by default.
+`doctor` and `GET /health` report `zepa_bridge_status` +
+`zepa_bridge_source`; the app's brain card shows both. Android
+releases are split-per-ABI APKs (arm64-v8a first) with no
+universal APK, and update-check names them in that order.
+
 Phase 8 (0.8.0) adds **opt-in history, three seed packs and the
 brain-Zepa bridge**: `save_history: true` on `/v1/plan` or
 `/v1/execute` (or an explicit `POST /v1/history`) stores a redacted
@@ -40,16 +56,17 @@ entry in a memory-only ring of the last 20 — off by default, secret-
 shaped values replaced before storage, `GET /v1/history` serves the
 entries with the policy, `DELETE` clears them. The registry grows
 to six seed packs (adding `developer-tools`, `study-focus`,
-`accessibility-basics`; 163 entries). Setting both
-`MM_FREEFALL_ZEPA_BIN` (trusted zepa binary) and
-`MM_FREEFALL_ZEPA_PACK` (trusted decision pack, e.g.
-`zepa/policy-decision.zp`) enables an escalate-only second opinion:
+`accessibility-basics`; 163 entries). The bridge (bundled by
+default since Phase 9, or both `MM_FREEFALL_ZEPA_BIN` +
+`MM_FREEFALL_ZEPA_PACK` set explicitly) is an escalate-only
+second opinion:
 the built-in gate always runs first, the pack sees one step's
 wording only (never typed/screen text or secrets) in a scrubbed
 environment with a 2s timeout, and its verdict can only raise the
 outcome to confirm/refuse — any error falls back to the built-in
 gate. `doctor` reports `zepa_bridge_status`
-(`disabled`/`misconfigured`/`ready`) without running the binary.
+(`disabled`/`misconfigured`/`ready`) and `zepa_bridge_source`
+(`bundled`/`env`/`off`) without running the binary.
 Honest limits: history is gone on restart by design; the bridge is
 Linux/Windows-only until a macOS zepa binary exists, and its
 substring matching can add false-positive confirmations.
@@ -242,7 +259,8 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "0.8.0"}
+{"ok": true, "service": "mm-freefall-brain", "version": "0.9.0",
+ "zepa_bridge_status": "ready", "zepa_bridge_source": "bundled"}
 ```
 
 ### `GET /v1/doctor`
@@ -616,16 +634,19 @@ configured.
   only `save_history: true` or an explicit `POST /v1/history`
   stores an entry, secret-shaped values are redacted first, and
   the ring (last 20, memory only) can be cleared with `DELETE`.
-- **The Zepa bridge can only escalate (Phase 8).** Opt-in via
-  `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK`; the built-in
+- **The Zepa bridge can only escalate (Phase 8; bundled by
+  default on Windows/Linux since Phase 9).** Source precedence:
+  `MM_FREEFALL_ZEPA=off` > explicit `MM_FREEFALL_ZEPA_BIN` +
+  `MM_FREEFALL_ZEPA_PACK` > bundled pair beside the brain > off.
+  The built-in
   gate runs first and a refusal is never re-asked, the probe
   input is one step's wording only (no typed/screen text, no
   secrets) in a scrubbed environment (only `FREEFALL_WORDING`),
   with a 2s timeout and capped output. Error, timeout or garbage
   output falls back to the built-in verdict — never to "allow",
   and a Zepa `safe` never downgrades a confirmation. Registry
-  packs are data and are never executed; only the pack the owner
-  explicitly named runs.
+  packs are data and are never executed; only the bundled
+  `policy-decision.zp` or a pack the owner explicitly named runs.
 - User text never becomes shell or script syntax: macOS typing goes
   through an escaped AppleScript string, Windows values travel through
   environment variables into one fixed PowerShell script, Linux tools
@@ -694,7 +715,13 @@ fake script binary (confirm/refuse escalation, safe never
 downgrades, error/garbage/timeout fallback, scrubbed environment,
 typed text never probed), doctor bridge status
 (disabled/misconfigured/ready), and the decision pack's word
-lists matching `safety-policy.zp`. Phase 6 tests
+lists matching `safety-policy.zp`. Phase 9 tests cover bundled
+discovery layouts with fake files (zepa-folder, flat,
+`../Resources`, half-pair and non-executable rejected), source
+precedence (off > env > bundled > off, half-env never
+bundle-filled), doctor/health source fields, bundled escalation
+and `MM_FREEFALL_ZEPA=off` removing it, and split-APK asset
+order. Phase 6 tests
 cover `/v1/screen` original size + downscale factor (downscaled,
 unchanged, undecodable) and private-mode refusal (capturer never
 runs), the stream session lifecycle (consent/private/double-start
