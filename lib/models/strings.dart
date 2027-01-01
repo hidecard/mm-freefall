@@ -366,6 +366,172 @@ class AppStrings {
   String get updateCheckFailed =>
       pick('Update check failed', 'Update စစ်တာ မအောင်မြင်ပါ');
 
+  // Run history (v0.8.0): opt-in, default OFF, last 20, redacted.
+  String get runHistory => pick('Run history', 'Run မှတ်တမ်း');
+  String get saveRunHistory => pick('Save run history', 'Run မှတ်တမ်း သိမ်းပါ');
+  String get saveRunHistoryHint => pick(
+    'Off by default. When on, the last 20 runs are kept on this '
+        'device in secure storage: request, mode, result summary, '
+        'time and step count only. No screen image and no API key '
+        'are ever saved, and password-like values in the text are '
+        'replaced with [redacted]. Turning this off stops saving '
+        'new runs; history already saved stays until you clear it '
+        'on the History screen.',
+    'ပုံမှန် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် နောက်ဆုံး run ၂၀ ခုကို '
+        'ဒီစက်ရဲ့ လုံခြုံသိမ်းဆည်းမှုမှာ သိမ်းပါတယ်: တောင်းဆိုချက်၊ '
+        'ပုံစံ၊ ရလဒ် အကျဉ်းချုပ်၊ အချိန်နဲ့ အဆင့် အရေအတွက်ပဲ။ '
+        'မျက်နှာပြင်ပုံနဲ့ API key ကို ဘယ်တော့မှ မသိမ်းပါ၊ '
+        'စာသားထဲက စကားဝှက်နဲ့တူတာတွေကို [redacted] နဲ့ '
+        'အစားထိုးပါတယ်။ ပိတ်လိုက်ရင် run အသစ် မသိမ်းတော့ပါ၊ '
+        'သိမ်းပြီးသား မှတ်တမ်းက History မျက်နှာပြင်မှာ '
+        'မရှင်းမချင်း ရှိနေပါမယ်။',
+  );
+  String get historyEmpty => pick(
+    'No saved runs yet. Turn on "Save run history" in Provider '
+        'settings, then run something — the last 20 runs will '
+        'appear here.',
+    'သိမ်းထားတဲ့ run မရှိသေးပါ။ Provider ဆက်တင်မှာ '
+        '"Run မှတ်တမ်း သိမ်းပါ" ဖွင့်ပြီး တစ်ခုခု လုပ်ပါ — '
+        'နောက်ဆုံး run ၂၀ ခု ဒီမှာ ပေါ်ပါမယ်။',
+  );
+  String get historySavingOff => pick(
+    'Saving is currently OFF, so new runs are not being added. '
+        'What is shown below was saved earlier.',
+    'အခု သိမ်းတာ ပိတ်ထားလို့ run အသစ်တွေ မထည့်ပါ။ '
+        'အောက်က ပြထားတာက အရင် သိမ်းထားတာပါ။',
+  );
+  String get historyPrivacyNote => pick(
+    'Kept on this device only, in secure storage. No screen '
+        'image, no API key. Password-like values are replaced '
+        'with [redacted] before saving.',
+    'ဒီစက်ထဲမှာပဲ လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်။ '
+        'မျက်နှာပြင်ပုံ မပါ၊ API key မပါ။ စကားဝှက်နဲ့တူတာတွေကို '
+        'မသိမ်းခင် [redacted] နဲ့ အစားထိုးပါတယ်။',
+  );
+  String get exportHistory => pick('Copy history', 'မှတ်တမ်း ကူးပါ');
+  String get historyCopied => pick(
+    'History copied to clipboard.',
+    'မှတ်တမ်းကို clipboard ဆီ ကူးပြီးပါပြီ။',
+  );
+  String get clearHistory => pick('Clear history', 'မှတ်တမ်း ရှင်းပါ');
+  String get clearHistoryTitle =>
+      pick('Clear run history?', 'Run မှတ်တမ်း ရှင်းမလား?');
+  String get clearHistoryBody => pick(
+    'All saved runs on this device will be removed. This cannot '
+        'be undone. The "Save run history" setting itself does '
+        'not change.',
+    'ဒီစက်မှာ သိမ်းထားတဲ့ run အားလုံး ဖယ်ရှားပါမယ်။ '
+        'ပြန်ယူလို့ မရပါ။ "Run မှတ်တမ်း သိမ်းပါ" ဆက်တင်က '
+        'မပြောင်းပါ။',
+  );
+  String get historyCleared =>
+      pick('Run history cleared.', 'Run မှတ်တမ်း ရှင်းပြီးပါပြီ။');
+  String historySteps(int count) =>
+      pick('$count step${count == 1 ? '' : 's'}', 'အဆင့် $count ခု');
+
+  // Desktop brain status (v0.8.0).
+  String get brainTitle => pick('Desktop brain', 'Desktop brain');
+  String get brainChecking => pick(
+    'Checking the local Go brain (127.0.0.1:8765)…',
+    'Local Go brain (127.0.0.1:8765) စစ်နေပါတယ်…',
+  );
+  String brainOk(String? version) => pick(
+    'Brain is running${version == null ? '' : ' (version $version)'} '
+        'at 127.0.0.1:8765. Screen attach, Background/Drive and '
+        'voice transcription can use it.',
+    'Brain က 127.0.0.1:8765 မှာ run နေပါတယ်'
+        '${version == null ? '' : ' (version $version)'}။ '
+        'မျက်နှာပြင် တွဲတာ၊ Background/Drive နဲ့ အသံ '
+        'စာသားပြောင်းတာက သုံးနိုင်ပါတယ်။',
+  );
+  String get brainNotRunning => pick(
+    'Brain is not running — nothing answered at 127.0.0.1:8765. '
+        'Screen attach, Background/Drive execution and '
+        'Windows/Linux voice transcription need it. Dry-run, '
+        'Guide, planning and instant commands still work.',
+    'Brain မ run ပါ — 127.0.0.1:8765 မှာ ဘာမှ မဖြေပါ။ '
+        'မျက်နှာပြင် တွဲတာ၊ Background/Drive လုပ်ဆောင်တာနဲ့ '
+        'Windows/Linux အသံ စာသားပြောင်းတာက လိုပါတယ်။ '
+        'Dry-run, Guide, အစီအစဉ်ချတာနဲ့ အမြန်အမိန့်တွေက '
+        'အလုပ်လုပ်ဆဲပါ။',
+  );
+  String brainWrongResponse(String? detail) => pick(
+    'Something answered at 127.0.0.1:8765, but it is not a '
+        'healthy Mm Freefall brain${detail == null ? '' : ' ($detail)'}. '
+        'Another program may be using that port, or the brain is '
+        'an old/broken build. Close that program or update the '
+        'brain, then check again. No second brain was started.',
+    '127.0.0.1:8765 မှာ တစ်ခုခု ဖြေပါတယ်၊ ဒါပေမယ့် Mm '
+        'Freefall brain အကောင်း မဟုတ်ပါ'
+        '${detail == null ? '' : ' ($detail)'}။ တခြား program က '
+        'အဲဒီ port သုံးနေတာ သို့မဟုတ် brain က ဟောင်း/ပျက်နေတာ '
+        'ဖြစ်နိုင်ပါတယ်။ အဲဒီ program ကို ပိတ်ပါ သို့မဟုတ် brain '
+        'ကို update လုပ်ပြီး ပြန်စစ်ပါ။ Brain နောက်တစ်ခု '
+        'မစပါ။',
+  );
+  String get brainTimeout => pick(
+    'Something at 127.0.0.1:8765 accepted the connection but did '
+        'not answer in time. The brain may be stuck — restart it, '
+        'then check again.',
+    '127.0.0.1:8765 က ချိတ်ဆက်မှုကို လက်ခံပြီး အချိန်မီ '
+        'မဖြေပါ။ Brain ရပ်နေနိုင်ပါတယ် — ပြန် စပြီး '
+        'ပြန်စစ်ပါ။',
+  );
+  String get brainStartInstructions => pick(
+    'To start it yourself: put the mm-freefall-brain program '
+        'beside this app (or anywhere), open a terminal in that '
+        'folder, run the command below, and leave that terminal '
+        'open while you use the app. Then tap "Check again".',
+    'ကိုယ်တိုင် စဖို့: mm-freefall-brain program ကို ဒီ app '
+        'ဘေးမှာ (သို့မဟုတ် ကြိုက်တဲ့နေရာ) ထားပါ၊ အဲဒီ folder မှာ '
+        'terminal ဖွင့်ပါ၊ အောက်က command ကို run ပါ၊ app '
+        'သုံးနေချိန် terminal ကို ဖွင့်ထားပါ။ ပြီးရင် '
+        '"ပြန်စစ်ပါ" နှိပ်ပါ။',
+  );
+  String get brainCopyCommand => pick('Copy command', 'Command ကူးပါ');
+  String get brainCommandCopied =>
+      pick('Start command copied.', 'စတဲ့ command ကူးပြီးပါပြီ။');
+  String get brainCheckAgain => pick('Check again', 'ပြန်စစ်ပါ');
+  String get brainStartNow => pick('Start brain', 'Brain စပါ');
+  String get brainBundledFound => pick(
+    'A brain program was found beside this app, so it can be '
+        'started from here.',
+    'ဒီ app ဘေးမှာ brain program တွေ့လို့ ဒီကနေ '
+        'စနိုင်ပါတယ်။',
+  );
+  String get brainBundledMissing => pick(
+    'No brain program was found beside this app, so the app '
+        'cannot start it for you. Download mm-freefall-brain from '
+        'the Mm Freefall release page and put it beside this app, '
+        'or start it yourself with the command below.',
+    'ဒီ app ဘေးမှာ brain program မတွေ့လို့ app က '
+        'စပေးလို့ မရပါ။ Mm Freefall release စာမျက်နှာကနေ '
+        'mm-freefall-brain ကို download လုပ်ပြီး ဒီ app ဘေးမှာ '
+        'ထားပါ၊ သို့မဟုတ် အောက်က command နဲ့ ကိုယ်တိုင် စပါ။',
+  );
+  String brainLaunchFailed(String? detail) => pick(
+    'The brain beside this app could not start'
+        '${detail == null ? '' : ': $detail'}. '
+        'Try the command below in a terminal to see the full error.',
+    'ဒီ app ဘေးက brain က စလို့ မရပါ'
+        '${detail == null ? '' : ': $detail'}။ အမှား အပြည့်အစုံ '
+        'မြင်ဖို့ အောက်က command ကို terminal မှာ စမ်းပါ။',
+  );
+  String get autoStartBrain =>
+      pick('Start brain automatically', 'Brain ကို အလိုအလျောက် စပါ');
+  String get autoStartBrainHint => pick(
+    'Off by default. When on, if the brain is not running and a '
+        'mm-freefall-brain program sits beside this app, the app '
+        'starts it and stops it again when the app closes (or '
+        'when you turn this off). A brain you started yourself is '
+        'never stopped by the app. Nothing is downloaded.',
+    'ပုံမှန် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် brain မ run ဘဲ '
+        'mm-freefall-brain program က ဒီ app ဘေးမှာ ရှိရင် app က '
+        'စပေးပြီး app ပိတ်ချိန် (သို့မဟုတ် ဒါကို ပိတ်ချိန်) '
+        'ပြန်ရပ်ပါတယ်။ ကိုယ်တိုင် စထားတဲ့ brain ကို app က '
+        'ဘယ်တော့မှ မရပ်ပါ။ ဘာမှ download မလုပ်ပါ။',
+  );
+
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
       'Dry-run: plans the steps and shows them. Nothing on your device is touched.',
