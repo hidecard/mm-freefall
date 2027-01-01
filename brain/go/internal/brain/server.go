@@ -48,6 +48,10 @@ type Server struct {
 	historyMu  sync.Mutex
 	history    []HistoryEntry // opt-in history ring (history.go)
 	historySeq int64
+
+	routinesMu  sync.Mutex
+	routines    []Routine // explicit-save routine book (routines.go)
+	routinesSeq int64
 }
 
 // NewServer builds a server with the platform executor.
@@ -74,6 +78,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/bench", s.only(http.MethodGet, s.handleBench))
 	mux.HandleFunc("/v1/packs", s.only(http.MethodGet, s.handlePacks))
 	mux.HandleFunc("/v1/history", s.handleHistory)
+	mux.HandleFunc("/v1/routines", s.handleRoutines)
+	mux.HandleFunc("/v1/routines/validate", s.only(http.MethodPost, s.handleRoutineValidate))
+	mux.HandleFunc("/v1/routines/export", s.only(http.MethodGet, s.handleRoutineExport))
 	return s.logRequests(mux)
 }
 
