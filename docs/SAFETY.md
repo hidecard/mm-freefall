@@ -32,9 +32,14 @@ Rules that never bend:
 - **A model cannot widen its own permission.** Mode + gate decide,
   not the planner's wording.
 - **Unknown command lines are reported, not guessed.**
-- **The Zepa bridge can only escalate (v0.8, opt-in).** With
-  `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK` set, a trusted
-  Zepa policy pack gives a second opinion after the built-in gate:
+- **The Zepa bridge can only escalate (v0.8; bundled by default
+  on Windows/Linux since v0.9).** A trusted Zepa policy pack —
+  bundled beside the brain, or named by
+  `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK` — gives a
+  second opinion after the built-in gate. `MM_FREEFALL_ZEPA=off`
+  disables it; macOS has no bundled zepa (no macOS binary in
+  zepa 2.14.0), so the built-in gate runs alone there by
+  default:
   it may raise a step to Confirm or Refuse, never lower a verdict.
   It sees one step's wording only (never typed/screen text or
   secrets), in a scrubbed environment with a 2s timeout, and any

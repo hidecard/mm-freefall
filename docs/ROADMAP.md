@@ -5,7 +5,7 @@ checkbox-level plan is [PLAN.md](PLAN.md); this page is the short
 version for users and contributors. No dates are promised — a phase
 ships when it is built, tested, and its limits are written down.
 
-Current version: **v0.5.0**. Builds are unsigned; real-machine
+Current version: **v0.9.0**. Builds are unsigned; real-machine
 verification of the desktop executors is still in progress.
 
 ## Principles (they do not change between phases)
@@ -33,6 +33,7 @@ verification of the desktop executors is still in progress.
 | v0.6.0 | Screen streaming + privacy | Continuous change-gated frames in Live, private mode + per-app exclusion, vision coordinate rescaling, community files |
 | v0.7.0 | Update check + voice hardening | Check-only update check (semver, asset named, downloads nothing), WAV validation before whisper with sample-rate reporting, doctor whisper status |
 | v0.8.0 | History, packs, Zepa bridge | Opt-in redacted history ring (memory only, last 20), three new seed packs (6 packs / 163 entries), escalate-only brain-Zepa bridge (opt-in env, built-in gate first, 2s timeout, scrubbed env, doctor status) |
+| v0.9.0 | Zepa primary + smaller Android | Pinned zepa 2.14.0 bundled beside the brain in Windows/Linux packages and auto-detected (source bundled/env/off in doctor/health/app card; `MM_FREEFALL_ZEPA=off` disables; macOS honestly no bundled zepa), Android split-per-ABI APKs replace the universal APK, phone 390px mode picker fix |
 
 ## Next
 

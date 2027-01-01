@@ -178,6 +178,31 @@ Known limits of v0.1.0 (stated plainly, not hidden):
   can add false-positive confirmations, history is memory-only
   by design.
 
+### Phase 9 — Zepa primary by default + smaller Android (v0.9.0)
+
+- [x] Release workflow bundles pinned zepa 2.14.0 (SHA-256
+  verified against the release `.sha256`; Linux digest also
+  pinned from docs/ZEPA_RUNTIME_TEST.md) as `zepa/zepa[.exe]` +
+  `zepa/policy-decision.zp` beside the brain in Windows/Linux
+  packages, with a verdict smoke check in the workflow. macOS
+  honestly skips: no macOS asset in zepa v2.14.0.
+- [x] Brain auto-detects the bundled pair beside its executable
+  (zepa-folder or flat layout, plus `../Resources`) when no env
+  paths are set; precedence `MM_FREEFALL_ZEPA=off` > explicit
+  `MM_FREEFALL_ZEPA_BIN`/`PACK` (half-set = misconfigured, never
+  bundle-filled) > bundled > off. Doctor + `/health` + app brain
+  card show status and source (bundled/env/off). Fake-file tests.
+- [x] Android split-per-ABI APKs replace the universal APK
+  (arm64-v8a primary, armeabi-v7a, x86_64); release notes +
+  README install guidance; CI builds/verifies all three splits;
+  update-check asset order updated in Go/Rust/Zepa.
+- [x] Phone 390px mode picker: narrow layout drops segment icons
+  + selected check so "Background" stays on one line; widget
+  tests at 390px and 320px, showcase goldens regenerated.
+- [x] Rust `bundled` module + `bundled-demo`, Zepa
+  `bundled-zepa.zp` (12 packs), version 0.9.0 everywhere
+  (Flutter 0.9.0+9), docs sweep EN + MM.
+
 ### Phase 6 — Screen streaming + privacy (v0.6.0, shipped)
 
 - [x] Continuous screen in Live, change-gated, never sent alone.

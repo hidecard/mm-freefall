@@ -3,6 +3,9 @@
 ## macOS
 
 - App: Flutter macOS build (`Mm Freefall.app` in the release zip).
+  No bundled zepa on macOS: zepa 2.14.0 has no macOS binary, so
+  the brain's built-in gate runs alone unless you set
+  `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK` yourself.
   Unsigned in v0.1.0 — first open: right-click → Open, or
   System Settings → Privacy & Security → Open Anyway.
 - Executor: Go brain drives System Events. Grant **Accessibility** to
@@ -14,7 +17,11 @@
 
 ## Windows
 
-- App: Flutter Windows build (zip; run `mm_freefall.exe`).
+- App: Flutter Windows build (zip; run `mm_freefall.exe`). The
+  zip includes the Go brain plus bundled zepa 2.14.0
+  (`zepa/zepa.exe` + `zepa/policy-decision.zp`) beside it; the
+  escalate-only Zepa bridge is on by default
+  (`MM_FREEFALL_ZEPA=off` disables it).
   Unsigned in v0.1.0 — SmartScreen: More info → Run anyway.
 - Executor: Go brain uses user32 (cursor/click) + SendKeys (type/press).
   Some elevated/admin windows refuse synthetic input — that is Windows
@@ -24,8 +31,13 @@
 
 ## Android
 
-- App: APK from the release (debug-signed in v0.1.0; allow install
-  from unknown sources).
+- App: split-per-ABI APK from the release (debug-signed; allow
+  install from unknown sources). Since v0.9.0 there is no
+  universal APK: `mm-freefall-android-arm64-v8a.apk` for most
+  phones (try it first), `mm-freefall-android-armeabi-v7a.apk`
+  for older 32-bit ARM phones, `mm-freefall-android-x86_64.apk`
+  for emulators/Chromebooks. Android refuses a wrong-CPU APK
+  with a plain install error — then try the next one.
 - Executor: in-app **AccessibilityService**. Enable it yourself:
   Android Settings → Accessibility → Installed apps → Mm Freefall → On.
   Then Drive/Background can click, swipe and use back/home/recents.

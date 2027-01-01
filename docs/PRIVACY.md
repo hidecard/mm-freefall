@@ -17,7 +17,7 @@ tells you that before the first send.
 | Whisper-local transcribe | Audio to 127.0.0.1 only, redirects/proxies refused | Your own machine |
 | Update check (v0.7) | One metadata request, no key/token | GitHub releases API |
 | History (v0.8) | Nothing sent; saved only if you opt in (`save_history`), redacted, memory only, last 20 | Your own machine |
-| Zepa bridge (v0.8, opt-in) | One step's wording (label/chord only; never typed/screen text or secrets) to a local process you configured | Your own machine |
+| Zepa bridge (v0.8; bundled on Windows/Linux since v0.9, `MM_FREEFALL_ZEPA=off` disables) | One step's wording (label/chord only; never typed/screen text or secrets) to a local zepa process beside the brain | Your own machine |
 
 Details:
 

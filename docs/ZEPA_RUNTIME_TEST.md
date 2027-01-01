@@ -15,6 +15,22 @@ the Go bridge below is a design prototype only.
 > `history-packs.zp` and `policy-decision.zp`); the WASM build
 > runs 10/11, since `policy-decision.zp` needs native env access.
 > The test record below is kept as written.
+>
+> **Update (Phase 9, v0.9.0): Zepa is primary by default in
+> desktop packages.** The release workflow downloads the pinned
+> zepa 2.14.0 Linux/Windows assets, verifies SHA-256 (Linux
+> against the digest recorded below,
+> `3f6421a94efdc61f2b2a7a41afe8d3a7efa71ee03df0ea13b9a2e6298d3790b2`,
+> and the release `.sha256`; Windows against its release
+> `.sha256`), and places `zepa/zepa[.exe]` +
+> `zepa/policy-decision.zp` beside the brain. The brain
+> auto-detects that pair (or flat beside the brain, or under
+> `../Resources`); explicit `MM_FREEFALL_ZEPA_BIN`/`PACK` win,
+> `MM_FREEFALL_ZEPA=off` disables, and doctor/health/app report
+> source bundled/env/off. macOS still has no zepa binary asset,
+> so it ships without bundled zepa and the built-in gate runs
+> alone there by default. A 12th pack, `bundled-zepa.zp`, mirrors
+> the precedence + split-APK rules.
 
 ## Verdict
 

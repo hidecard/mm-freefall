@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mm Freefall — Talk, it clicks | ပြောလိုက်၊ သူ နှိပ်ပေးမယ်</title>
-<meta name="description" content="Mm Freefall v0.8.0: a voice + screen agent for macOS, Windows, Android and Linux that works with any model — or no model at all. English and Burmese.">
+<meta name="description" content="Mm Freefall v0.9.0: a voice + screen agent for macOS, Windows, Android and Linux that works with any model — or no model at all. English and Burmese.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b7a5c'/%3E%3Cpath d='M12 5a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0V8a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v3' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/style.css">
@@ -36,6 +36,7 @@
   <div class="nav">
     <a class="brand" href="#top"><span class="mark"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></span>Mm Freefall</a>
     <nav aria-label="Sections">
+      <a href="#showcase"><span data-lang="en">Screenshots</span><span data-lang="mm" hidden>ပုံများ</span></a>
       <a href="#modes"><span data-lang="en">Modes</span><span data-lang="mm" hidden>Modes</span></a>
       <a href="#features"><span data-lang="en">Features</span><span data-lang="mm" hidden>ပါဝင်တာ</span></a>
       <a href="#platforms"><span data-lang="en">Platforms</span><span data-lang="mm" hidden>Platforms</span></a>
@@ -57,14 +58,14 @@
   <!-- ======================= ENGLISH ======================= -->
   <div data-lang="en">
     <div class="hero">
-      <span class="badge">v0.8.0 · MIT · free &amp; open source</span>
+      <span class="badge">v0.9.0 · MIT · free &amp; open source</span>
       <h1>Mm Freefall</h1>
       <p class="tag">Talk, it clicks.</p>
       <p class="lead">A voice + screen agent for <b>macOS, Windows, Android and Linux</b> that works
         with any model — or no model at all. It starts in Dry-run: nothing is clicked,
         nothing is sent, until you say so.</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download v0.8.0</a>
+        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download v0.9.0</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
       </div>
@@ -73,6 +74,24 @@
         <li>English + Burmese</li><li>Offline demo</li><li>Safety gate always</li>
       </ul>
     </div>
+
+    <section data-sec="showcase">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Screenshots</h2>
+      <p class="sub">The real Flutter UI, rendered from the app itself (golden capture,
+        welcome card dismissed) — phone layout with the Android capability set,
+        desktop layout with the macOS set and the brain not yet running, as on
+        first open. Light and dark follow the system.</p>
+      <div class="shots">
+        <figure class="shot wide"><a href="assets/showcase-desktop-light.png"><img src="assets/showcase-desktop-light.png" width="1920" height="1200" loading="lazy" alt="Mm Freefall desktop, light: dry-run demo step log beside the Desktop brain card"></a>
+          <figcaption>Desktop, light — offline demo plan in the step log, every step planned, nothing executed</figcaption></figure>
+        <figure class="shot wide"><a href="assets/showcase-desktop-dark.png"><img src="assets/showcase-desktop-dark.png" width="1920" height="1200" loading="lazy" alt="Mm Freefall desktop, dark: modes, ask box, Talk and Run, live session and instant commands"></a>
+          <figcaption>Desktop, dark — modes, Talk / Run, Attach screen, Live session, instant commands</figcaption></figure>
+        <figure class="shot phone"><a href="assets/showcase-phone-light.png"><img src="assets/showcase-phone-light.png" width="780" height="1688" loading="lazy" alt="Mm Freefall phone, light, English: Dry-run mode, ask box, Talk push-to-talk and Run"></a>
+          <figcaption>Phone, light — English UI, Dry-run by default</figcaption></figure>
+        <figure class="shot phone"><a href="assets/showcase-phone-dark.png"><img src="assets/showcase-phone-dark.png" width="780" height="1688" loading="lazy" alt="Mm Freefall phone, dark, Burmese UI: modes, ask box, Talk and Run in Burmese"></a>
+          <figcaption>Phone, dark — မြန်မာ UI</figcaption></figure>
+      </div>
+    </section>
 
     <section data-sec="modes">
       <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Modes</h2>
@@ -87,7 +106,7 @@
     </section>
 
     <section data-sec="features">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Features in v0.8.0</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Features in v0.9.0</h2>
       <p class="sub">One grammar, one safety gate, the same rules in Dart, Go, Rust and Zepa.</p>
       <div class="grid">
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Instant commands, no model</h3>
@@ -118,8 +137,13 @@
             guide the planner but can never disable confirmations. Optional spoken results (TTS, v0.5).</p></div>
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>History, packs, Zepa bridge (v0.8)</h3>
           <p>Opt-in history in the brain: off by default, memory only, redacted before storage, last 20.
-            Six seed packs (163 phrases EN + MM). Optional escalate-only Zepa bridge: the built-in gate
+            Six seed packs (163 phrases EN + MM). Escalate-only Zepa bridge: the built-in gate
             runs first and Zepa can only make a step stricter, never weaker.</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Zepa primary + smaller Android (v0.9)</h3>
+          <p>Windows/Linux packages bundle pinned zepa 2.14.0 beside the brain — the policy bridge is
+            on by default (source bundled/env/off shown in doctor, health and the app;
+            <code>MM_FREEFALL_ZEPA=off</code> disables). macOS has no bundled zepa yet (no macOS binary
+            upstream). Android ships split-per-ABI APKs instead of one universal APK.</p></div>
       </div>
     </section>
 
@@ -142,8 +166,11 @@
       <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Install &amp; quickstart</h2>
       <ol class="steps">
         <li><b>Download</b> from <a href="https://github.com/hidecard/mm-freefall/releases">Releases</a>:
-          <code>mm-freefall-android.apk</code>, <code>mm-freefall-windows.zip</code> or
-          <code>mm-freefall-macos.zip</code>. Verify against <code>SHA256SUMS</code>.</li>
+          Android split-per-ABI APKs (no universal APK): <code>mm-freefall-android-arm64-v8a.apk</code>
+          for most phones (try it first), <code>-armeabi-v7a</code> for older 32-bit phones,
+          <code>-x86_64</code> for emulators. Or <code>mm-freefall-windows.zip</code>,
+          <code>mm-freefall-macos.zip</code> or <code>mm-freefall-linux.tar.gz</code>.
+          Verify against <code>SHA256SUMS</code>.</li>
         <li><b>Open the app.</b> It starts in Dry-run. Tap <b>See it work</b> for an offline demo plan.</li>
         <li><b>Try an instant command</b> — <code>scroll down</code>, <code>အောက်ဆင်း</code>,
           <code>type hello</code> — no model, key or network needed.</li>
@@ -158,7 +185,7 @@
       <pre><code>flutter pub get
 flutter analyze --no-fatal-infos
 flutter test
-flutter build apk --release        # Android
+flutter build apk --release --split-per-abi  # Android split APKs
 flutter build windows --release    # Windows (on Windows)
 flutter build macos --release      # macOS (on macOS)
 
@@ -173,8 +200,8 @@ cd core/rust &amp;&amp; cargo test                              # the shared rul
       <div class="grid">
         <div class="card"><h3>Zepa packs (<code>.zp</code>)</h3>
           <p>Instant commands, safety policy, voice/screen, live notes, platform/TTS, stream-privacy,
-            update/voice, history and policy-decision rules, mirroring the enforced Rust core with
-            self-checks. Native zepa runs all 11 packs.</p>
+            update/voice, history, policy-decision and bundled-zepa rules, mirroring the enforced Rust core with
+            self-checks. Native zepa runs all 12 packs.</p>
           <pre><code>zepa run zepa/instant-commands.zp
 zepa run zepa/safety-policy.zp</code></pre></div>
         <div class="card"><h3>Community registry</h3>
@@ -234,12 +261,13 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="limits">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Honest limits (v0.8.0)</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Honest limits (v0.9.0)</h2>
       <div class="grid">
         <div class="card"><h3>Voice</h3><p>Android + macOS native recognizers (Burmese availability depends on the device/OS speech service); Windows has no native recognizer wired yet — typing, or whisper-local via the brain.</p></div>
         <div class="card"><h3>Screen</h3><p>Attach is one-shot; continuous change-gated frames run inside Live sessions. Vision coordinates are rescaled frame→display when dimensions are known, never guessed.</p></div>
         <div class="card"><h3>Builds</h3><p>Unsigned; macOS/Windows executors are CI-built and cross-compiled, real-machine verification is in progress. Android named-target finding and typing shipped in v0.5.0; real-device verification is still owed.</p></div>
         <div class="card"><h3>iOS</h3><p>Guide/Dry-run only — iOS cannot control other apps. That limit is stated plainly, not worked around.</p></div>
+        <div class="card"><h3>Bundled zepa</h3><p>Windows/Linux only: zepa 2.14.0 has no macOS binary, so macOS runs the built-in gate alone by default. The bridge can only escalate, and <code>MM_FREEFALL_ZEPA=off</code> turns it off.</p></div>
       </div>
     </section>
   </div>
@@ -247,14 +275,14 @@ mm-freefall-brain mcp
   <!-- ======================= မြန်မာ ======================= -->
   <div data-lang="mm" hidden>
     <div class="hero">
-      <span class="badge">v0.8.0 · MIT · အခမဲ့ open source</span>
+      <span class="badge">v0.9.0 · MIT · အခမဲ့ open source</span>
       <h1>Mm Freefall</h1>
       <p class="tag">ပြောလိုက်၊ သူ နှိပ်ပေးမယ်။</p>
       <p class="lead"><b>macOS, Windows, Android, Linux</b> အတွက် voice + screen agent —
         model ကြိုက်တာနဲ့ သုံးလို့ရတယ်၊ model မရှိလည်း ရတယ်။
         Dry-run နဲ့ စတယ် — ကိုယ်မပြောမချင်း ဘာမှ မနှိပ်ဘူး၊ ဘာမှ မပို့ဘူး။</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>v0.8.0 Download</a>
+        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>v0.9.0 Download</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
       </div>
@@ -263,6 +291,24 @@ mm-freefall-brain mcp
         <li>မြန်မာ + English</li><li>Offline demo</li><li>Safety gate အမြဲ</li>
       </ul>
     </div>
+
+    <section data-sec="showcase">
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>App ပုံများ</h2>
+      <p class="sub">App အစစ်ရဲ့ Flutter UI ကိုပဲ render လုပ်ထားတာ (golden capture,
+        welcome card ပိတ်ပြီး) — phone layout က Android capability set နဲ့,
+        desktop layout က macOS set နဲ့ brain မစရသေးတဲ့ ပထမအကြိမ် ဖွင့်တဲ့
+        အခြေအနေ။ Light/dark က system အတိုင်း လိုက်တယ်။</p>
+      <div class="shots">
+        <figure class="shot wide"><a href="assets/showcase-desktop-light.png"><img src="assets/showcase-desktop-light.png" width="1920" height="1200" loading="lazy" alt="Mm Freefall desktop, light: dry-run demo step log နဲ့ Desktop brain card"></a>
+          <figcaption>Desktop, light — offline demo plan step log မှာ, step တိုင်း planned ပဲ, ဘာမှ မလုပ်သေး</figcaption></figure>
+        <figure class="shot wide"><a href="assets/showcase-desktop-dark.png"><img src="assets/showcase-desktop-dark.png" width="1920" height="1200" loading="lazy" alt="Mm Freefall desktop, dark: modes, ask box, Talk, Run, live session, instant commands"></a>
+          <figcaption>Desktop, dark — modes, Talk / Run, Attach screen, Live session, instant commands</figcaption></figure>
+        <figure class="shot phone"><a href="assets/showcase-phone-light.png"><img src="assets/showcase-phone-light.png" width="780" height="1688" loading="lazy" alt="Mm Freefall phone, light, English UI: Dry-run mode, ask box, Talk, Run"></a>
+          <figcaption>Phone, light — English UI, Dry-run က default</figcaption></figure>
+        <figure class="shot phone"><a href="assets/showcase-phone-dark.png"><img src="assets/showcase-phone-dark.png" width="780" height="1688" loading="lazy" alt="Mm Freefall phone, dark, မြန်မာ UI: modes, ask box, Talk, Run"></a>
+          <figcaption>Phone, dark — မြန်မာ UI</figcaption></figure>
+      </div>
+    </section>
 
     <section data-sec="modes">
       <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Modes</h2>
@@ -277,7 +323,7 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="features">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>v0.8.0 မှာ ပါတာ</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>v0.9.0 မှာ ပါတာ</h2>
       <p class="sub">Grammar တစ်ခု၊ safety gate တစ်ခု — Dart, Go, Rust, Zepa အားလုံးမှာ စည်းမျဉ်း အတူတူပဲ။</p>
       <div class="grid">
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Instant commands — model မလို</h3>
@@ -311,6 +357,11 @@ mm-freefall-brain mcp
           <p>Brain မှာ opt-in history: မူလ ပိတ်ထား၊ memory ထဲမှာပဲ၊ မသိမ်းခင် လျှို့ဝှက်ချက် ဖျက်ထား၊
             နောက်ဆုံး ၂၀ ခု။ Seed pack ၆ ခု (EN + MM စကားစု ၁၆၃ ခု)။ ရွေးချယ်နိုင်တဲ့ escalate-only
             Zepa bridge: built-in gate အရင် run ပြီး Zepa က ပိုတင်းကျပ်အောင်ပဲ လုပ်နိုင်တယ်။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Zepa ပုံမှန် ဖွင့် + Android ပိုသေး (v0.9)</h3>
+          <p>Windows/Linux package တွေမှာ zepa 2.14.0 ကို brain ဘေး ထည့်ပေးထားလို့ policy bridge က
+            ပုံမှန် ဖွင့်ထားပါတယ် (source bundled/env/off ကို doctor, health, app မှာ ပြတယ်၊
+            <code>MM_FREEFALL_ZEPA=off</code> နဲ့ ပိတ်နိုင်တယ်)။ macOS မှာ zepa ပါမလာသေးပါ။
+            Android က universal APK အစား split-per-ABI APK တွေ ပေးလို့ download ပိုသေးတယ်။</p></div>
       </div>
     </section>
 
@@ -333,8 +384,11 @@ mm-freefall-brain mcp
       <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>ထည့်သွင်းပြီး အမြန် စသုံးရန်</h2>
       <ol class="steps">
         <li><a href="https://github.com/hidecard/mm-freefall/releases">Releases</a> ကနေ <b>download</b> လုပ်ပါ —
-          <code>mm-freefall-android.apk</code> / <code>mm-freefall-windows.zip</code> /
-          <code>mm-freefall-macos.zip</code>။ <code>SHA256SUMS</code> နဲ့ စစ်ပါ။</li>
+          Android split-per-ABI APK (universal APK မရှိတော့ပါ) —
+          ဖုန်းအများစုအတွက် <code>mm-freefall-android-arm64-v8a.apk</code> အရင် စမ်းပါ၊
+          ဖုန်းအဟောင်းအတွက် <code>-armeabi-v7a</code>၊ emulator အတွက် <code>-x86_64</code>။
+          <code>mm-freefall-windows.zip</code> / <code>mm-freefall-macos.zip</code> /
+          <code>mm-freefall-linux.tar.gz</code> လည်း ရတယ်။ <code>SHA256SUMS</code> နဲ့ စစ်ပါ။</li>
         <li><b>App ဖွင့်ပါ။</b> Dry-run နဲ့ စတယ်။ <b>See it work</b> နှိပ်ပြီး offline demo ကြည့်ပါ။</li>
         <li><b>Instant command စမ်းပါ</b> — <code>အောက်ဆင်း</code>, <code>scroll down</code>,
           <code>type hello</code> — model/key/network မလိုဘူး။</li>
@@ -350,7 +404,7 @@ mm-freefall-brain mcp
       <pre><code>flutter pub get
 flutter analyze --no-fatal-infos
 flutter test
-flutter build apk --release        # Android
+flutter build apk --release --split-per-abi  # Android split APKs
 flutter build windows --release    # Windows (on Windows)
 flutter build macos --release      # macOS (on macOS)
 
@@ -427,12 +481,13 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="limits">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>အမှန်အတိုင်း ကန့်သတ်ချက် (v0.8.0)</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>အမှန်အတိုင်း ကန့်သတ်ချက် (v0.9.0)</h2>
       <div class="grid">
         <div class="card"><h3>Voice</h3><p>Android + macOS ပဲ (မြန်မာ ရမရက စက်/OS speech service ပေါ် မူတည်)၊ Windows က native recognizer မပါသေးဘူး — စာရိုက် ဒါမှမဟုတ် whisper-local။</p></div>
         <div class="card"><h3>Screen</h3><p>Attach က တစ်ပုံချင်းပဲ၊ continuous change-gated frame က Live session ထဲမှာ run တယ်။ Vision coordinate ကို အရွယ်အစား သိမှ frame→display ပြန်တွက်တယ်၊ ခန့်မှန်း မလုပ်ဘူး။</p></div>
         <div class="card"><h3>Builds</h3><p>Unsigned ပါ။ macOS/Windows executor က CI build + cross-compile၊ တကယ့်စက်မှာ စစ်တာ လုပ်နေတုန်း။ Android နာမည်နဲ့နှိပ်/ရိုက် v0.5.0 မှာ ပါပြီး၊ တကယ့်ဖုန်းမှာ စစ်ဖို့ ကျန်သေးတယ်။</p></div>
         <div class="card"><h3>iOS</h3><p>Guide/Dry-run ပဲ — iOS က တခြား app ကို ထိန်းလို့ မရဘူး။ အဲဒီ ကန့်သတ်ချက်ကို ရှင်းရှင်း ရေးထားတယ်။</p></div>
+        <div class="card"><h3>Bundled zepa</h3><p>Windows/Linux ပဲ ရတယ် — zepa 2.14.0 အတွက် macOS binary မရှိလို့ macOS မှာ built-in gate တစ်ခုတည်း run ပါတယ်။ Bridge က ပိုတင်းကျပ်အောင်ပဲ လုပ်နိုင်ပြီး <code>MM_FREEFALL_ZEPA=off</code> နဲ့ ပိတ်နိုင်တယ်။</p></div>
       </div>
     </section>
   </div>
@@ -449,8 +504,8 @@ mm-freefall-brain mcp
       <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PRIVACY.md">Privacy</a>
       <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PLATFORMS.md">Platforms</a>
     </nav>
-    <p><span data-lang="en">Mm Freefall v0.8.0 · MIT license. An original implementation inspired by the
-      open-source Freefall project (MIT); no Freefall code is copied. Dark mode follows your system.</span><span data-lang="mm" hidden>Mm Freefall v0.8.0 · MIT license။ Freefall (MIT) ကို ref ယူပြီး
+    <p><span data-lang="en">Mm Freefall v0.9.0 · MIT license. An original implementation inspired by the
+      open-source Freefall project (MIT); no Freefall code is copied. Dark mode follows your system.</span><span data-lang="mm" hidden>Mm Freefall v0.9.0 · MIT license။ Freefall (MIT) ကို ref ယူပြီး
       အစကနေ ကိုယ်ပိုင် ပြန်ဆောက်ထားတာ၊ code copy မယူထားဘူး။ Dark mode က system အတိုင်းပဲ။</span></p>
   </div>
 </footer>

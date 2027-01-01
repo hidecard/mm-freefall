@@ -24,9 +24,11 @@
   Rust core = the shared rules, pure and tested:
   protocol · grammar (EN+MM) · safety gate · decider · timing ·
   history policy. Zepa packs = the same rules as editable .zp
-  files; the optional brain-Zepa bridge (opt-in env) runs one
-  trusted policy pack as an escalate-only second opinion after
-  the built-in gate, never instead of it.
+  files; the brain-Zepa bridge (bundled beside the brain by
+  default in Windows/Linux packages since v0.9.0, explicit env
+  pair wins, MM_FREEFALL_ZEPA=off disables, no bundled zepa on
+  macOS) runs one trusted policy pack as an escalate-only
+  second opinion after the built-in gate, never instead of it.
 ```
 
 ## The one-command-per-line protocol
