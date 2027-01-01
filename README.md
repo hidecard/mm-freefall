@@ -80,7 +80,29 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v1.0.1
+## Features in v1.1.0
+
+- **Routines (v1.1.0)** — named, saved command sequences you can
+  run again with one tap. In the app a routine is instant/Demo
+  command lines (never a provider, never a screen sent), kept in
+  OS secure storage with plain-text import/export. The Go brain
+  mirrors the same validation/safety as a local API
+  (`POST/GET/DELETE /v1/routines`, `POST /v1/routines/validate`
+  judges without saving, `GET /v1/routines/export?format=json|text`):
+  explicit-save only, **brain memory only** (gone when the brain
+  stops; at most 20 routines of at most 20 steps, name ≤60 chars,
+  step text ≤200 — the app caps — a full book refuses instead of
+  evicting one silently, duplicate names conflict). Every step is
+  validated and classified by the safety gate at save time:
+  secret-shaped values and refused steps refuse the whole save
+  (secrets are rejected, never stored or redacted-and-kept), risky
+  steps (send/delete/pay/submit, screenshot) mark the routine
+  `needs_confirmation`. **Saving is not consent and never
+  schedules anything** — running a routine re-enters the normal
+  run/execute path with a fresh mode and confirmation, gate first,
+  every time. Export is data only and contains typed step text, so
+  share it carefully. Same rules in Rust (`routine`,
+  `routine-demo`) and Zepa (`zepa/routines.zp`, 14 packs now).
 
 - **Android voice error-5 root fix (v1.0.1)** — the recognizer
   intent now sends only the standard extras (language model,
@@ -105,8 +127,7 @@ Run anyway; macOS — right-click → Open.
   `ready` / `action_needed` / `optional` / `not_available`, so
   "what is missing" is a list, not a guess. The same ids and
   statuses are mirrored in Rust (`diagnostics` module,
-  `diagnostics-demo`) and Zepa (`zepa/diagnostics.zp`, 13 packs
-  now). The audit also fixed stale platform limits: the Rust
+  `diagnostics-demo`) and Zepa (`zepa/diagnostics.zp`). The audit also fixed stale platform limits: the Rust
   core and Zepa platform matrix now match the app — Linux
   screen/execution via the brain (scrot/xdotool) and
   Windows/Linux voice recorded locally and transcribed by
@@ -206,7 +227,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v1.0.1)
+## Honest limits (v1.1.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows/Linux record
@@ -220,6 +241,11 @@ Run anyway; macOS — right-click → Open.
   cross-compiled, real-machine verification is in progress.
 - Android named-target finding and typing shipped in v0.5.0;
   real-device verification is still owed.
+- App routines persist in OS secure storage; the brain's routine
+  book is memory-only and gone when the brain restarts (export it
+  first if you want the text). There is no schedule/trigger/
+  auto-run anywhere, and the brain API has no import endpoint yet
+  (app import re-validates every step; a brain importer must too).
 - Bundled zepa is Windows/Linux only: zepa 2.14.0 has no macOS
   binary asset, so macOS runs the built-in gate alone by default
   (env pair opt-in still works). The bridge's substring matching
@@ -243,7 +269,10 @@ Endpoints: `GET /health`, `GET /v1/doctor`, `POST /v1/plan`
 (optional vision image), `POST /v1/decide`, `POST /v1/execute`,
 `POST /v1/screen` (consent required), `POST /v1/transcribe`
 (whisper-local, loopback only), `GET /v1/bench`, `GET /v1/packs`,
-`POST/GET/DELETE /v1/history` (opt-in, redacted, memory only). Keys:
+`POST/GET/DELETE /v1/history` (opt-in, redacted, memory only),
+`POST/GET/DELETE /v1/routines` + `POST /v1/routines/validate` +
+`GET /v1/routines/export` (explicit-save, memory only, gated at
+save time, never auto-run). Keys:
 `MM_FREEFALL_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY`
 (environment only, never logged or returned). Details:
 [brain/go/README.md](brain/go/README.md).
@@ -260,6 +289,7 @@ cargo run -- voice-demo    # WAV validation, synthetic (no recording)
 cargo run -- history-demo  # opt-in history ring + redaction, synthetic
 cargo run -- bundled-demo  # bundled-Zepa source + split-APK assets, synthetic
 cargo run -- diagnostics-demo  # v1.0 doctor checklist, synthetic
+cargo run -- routine-demo      # routines validate/save/export, synthetic (nothing runs)
 ```
 
 The core never clicks anything — it is the shared, tested rules:
@@ -277,6 +307,7 @@ zepa run zepa/history-packs.zp
 zepa run zepa/policy-decision.zp   # bridge probe pack (native zepa)
 zepa run zepa/bundled-zepa.zp      # bundled source + split-APK rules
 zepa run zepa/diagnostics.zp       # v1.0 doctor checklist rules
+zepa run zepa/routines.zp          # routine save/run/export rules
 ```
 
 Readable, editable `.zp` rule packs mirroring the enforced rules.

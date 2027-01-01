@@ -72,7 +72,30 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
-## v1.0.1 မှာ ပါတာ
+## v1.1.0 မှာ ပါတာ
+
+- **Routine များ (v1.1.0)** — နာမည်နဲ့ သိမ်းထားတဲ့ command
+  အစီအစဉ်များ၊ တစ်ချက် နှိပ်ပြီး ပြန် run လို့ ရတယ်။ App ထဲမှာ
+  instant/Demo စာကြောင်းများကို OS secure storage ထဲ သိမ်းပြီး
+  plain-text import/export ရတယ် (provider မခေါ်ပါ၊ screen မပို့ပါ)။
+  Go brain က စည်းမျဉ်း အတူတူကို local API အဖြစ် မှန်ထိုးပြတယ်
+  (`POST/GET/DELETE /v1/routines`၊ `POST /v1/routines/validate` က
+  မသိမ်းဘဲ စစ်ပေးတယ်၊ `GET /v1/routines/export?format=json|text`):
+  ကိုယ်တိုင် သိမ်းမှသာ ရှိပြီး brain ဘက်က **memory ထဲမှာပဲ** ရှိတယ်
+  (brain ရပ်ရင် ပျောက်တယ်၊ routine
+  အများဆုံး ၂၀ ခု၊ တစ်ခုကို step အများဆုံး ၂၀၊ book ပြည့်ရင်
+  တစ်ခုကို တိတ်တိတ် မဖျက်ဘဲ ငြင်းတယ်၊ နာမည်တူရင် conflict)။
+  Step တိုင်းကို သိမ်းချိန်မှာ safety gate နဲ့ စစ်တယ်: လျှို့ဝှက်ချက်
+  ပုံစံများနဲ့ gate ငြင်းတဲ့ step ပါရင် သိမ်းတာ တစ်ခုလုံး ငြင်းတယ်
+  (လျှို့ဝှက်ချက်ကို ဘယ်တော့မှ မသိမ်းပါ)၊ အန္တရာယ်ရှိတဲ့ step
+  (ပို့/ဖျက်/ငွေပေး/submit၊ screenshot) ပါရင် `needs_confirmation`
+  လို့ မှတ်ထားတယ်။ **သိမ်းတာက ခွင့်ပြုတာ မဟုတ်ပါ၊ အချိန်သတ်မှတ်လည်း
+  မလုပ်ပါ** — routine endpoint တစ်ခုမှ မ� run ပါ၊ run ရင် `POST
+  /v1/execute` ကနေ mode နဲ့ အတည်ပြုချက်ကို အသစ် ပြန်မေးပြီး gate
+  က အရင် စစ်တယ်။ Export က data သက်သက်ဖြစ်ပြီး ရိုက်ထည့်စာသား
+  ပါလို့ သတိထားပြီး မျှဝေပါ။ Rust (`routine`, `routine-demo`) နဲ့
+  Zepa (`zepa/routines.zp`၊ pack စုစုပေါင်း ၁၄ ခု) မှာလည်း
+  အတူတူပဲ ရှိပါတယ်။
 
 - **Android အသံ error 5 အမြစ်ပြင်ဆင်မှု (v1.0.1)** — recognizer
   intent မှာ standard extras ပဲ ပို့တော့တယ် (language model၊
@@ -154,7 +177,7 @@ macOS: right-click → Open။
 - **Linux execution + Android နာမည်နဲ့နှိပ်/ရိုက် + TTS (v0.5)**
 - **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.0.1)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.1.0)
 
 - Voice က Android + macOS native recognizer (မြန်မာ ရမရက
   စက်ပေါ်မူတည်)၊ Windows/Linux က မိုက်ခရိုဖုန်းကို စက်ထဲမှာ
@@ -163,6 +186,10 @@ macOS: right-click → Open။
 - Screen attach က တစ်ပုံချင်းပဲ၊ continuous change-gated
   frame က Live session ထဲမှာ run တယ်။
 - Update check က စစ်ရုံပဲ (auto download/install မရှိ)၊ build တွေ unsigned ပါ။
+- App routine များက OS secure storage ထဲ ရှိတယ်၊ brain routine
+  book ကတော့ memory ထဲမှာပဲ ရှိလို့ brain restart လုပ်ရင်
+  ပျောက်တယ် (brain import endpoint မရှိသေးပါ)။
+  Schedule/trigger/auto-run ဘယ်မှာမှ မရှိသေးပါ။
 - Bundled zepa က Windows/Linux ပဲ ရတယ်၊ macOS binary မရှိသေးပါ။
   `MM_FREEFALL_ZEPA=off` နဲ့ ပိတ်နိုင်ပြီး bridge က gate ကို
   အားနည်းအောင် ဘယ်တော့မှ မလုပ်ပါ။
