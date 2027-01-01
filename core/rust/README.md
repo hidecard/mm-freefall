@@ -37,6 +37,7 @@ an action after the gate approves it and the mode allows it.
 | `history` | Opt-in history policy + ring (Phase 8): off by default, memory only, secret-shaped values redacted before storage (`redact_history_text`), last 20 entries (`HistoryLog`), text/JSON export, EN + MM policy lines |
 | `bundled` | Bundled-Zepa source precedence + Android split-APK assets (Phase 9): off > env pair (half-set misconfigured) > bundled > off, layouts beside the brain, arm64-v8a first |
 | `diagnostics` | v1.0 diagnostics checklist (Phase 10): pure mirror of the Go doctor `v1_checklist` — ten rows, `ready`/`action_needed`/`optional`/`not_available`, EN + MM labels, loopback check. Probes nothing |
+| `routine` | Routines (Phase 11): named saved step sequences — explicit-save only, memory only, 20 routines × 20 steps, validated + gate-classified at save time (secrets rejected whole, confirm steps mark `needs_confirmation`), full book refuses instead of evicting, text/JSON export, EN + MM policy lines. Never runs or schedules anything |
 
 ## Action protocol
 
@@ -112,6 +113,7 @@ cargo run -- voice-demo             # WAV validation on synthetic audio (no reco
 cargo run -- history-demo           # opt-in history ring + redaction, synthetic entries
 cargo run -- bundled-demo           # bundled-Zepa source + split-APK assets, synthetic
 cargo run -- diagnostics-demo       # v1.0 doctor checklist, synthetic inputs
+cargo run -- routine-demo           # routines validate/save/export, synthetic (nothing runs)
 cargo run -- pack-validate ../../registry/packs/browser-basics.txt  # validate a community pack
 cargo run -- --help
 ```
@@ -360,6 +362,28 @@ cargo test
 cargo clippy --all-targets
 cargo fmt --check
 ```
+
+## Routines (Phase 11, v1.1.0)
+
+`routine::validate_routine(name, description, actions)` judges a
+named step sequence without saving it; `RoutineBook::add` stores
+it in memory only (at most 20 routines × 20 steps; duplicate names
+and a full book are refusals, never silent replacement/eviction).
+Caps: name ≤60 chars, description ≤500, step text ≤200, wait ≤10s per
+step and ≤60s total, coordinates the exact `-1,-1` sentinel or in
+range. Every step is classified by `gate::classify` with the
+routine name/description as context: a refused step or any
+secret-shaped value (history redactor shapes) refuses the whole
+save — secrets are rejected, never redacted-and-kept — while
+confirm steps (send/delete/pay/submit, screenshot) mark the
+routine `needs_confirmation`. `export_text()` / `export_json()`
+(version 1) are explicit and data-only; typed step text is
+included, so share carefully. Saving is not consent: this module
+never runs or schedules a routine (`ROUTINE_AUTO_RUN` is false),
+and running one re-enters the executor path with a fresh mode and
+confirmation. Mirrors the Go brain `/v1/routines` endpoints and
+`zepa/routines.zp`. `routine-demo` shows validate/save/refuse/
+export on synthetic steps.
 
 ## Diagnostics checklist (Phase 10, v1.0.0)
 
