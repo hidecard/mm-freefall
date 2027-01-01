@@ -112,8 +112,9 @@ class HomeScreen extends StatefulWidget {
   /// injectable for tests.
   final ProviderConnectionTester? providerTester;
 
-  /// Android background/companion routes (v1.1.0: auto-minimize,
-  /// overlay permission status/settings); injectable for tests.
+  /// Android background/companion routes (auto-minimize, overlay
+  /// permission, floating companion, routine reminders);
+  /// injectable for tests.
   final AndroidCompanion? androidCompanion;
 
   @override
@@ -215,18 +216,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.accessibilityChecker ?? AccessibilityChecker();
 
   // v1.1.0: routines, Android auto-minimize + overlay status.
+  // v1.2.0: floating companion overlay + routine reminders.
   List<Routine> _routines = const [];
   bool _autoMinimizeInBackground = false;
+  bool _floatingCompanion = false;
+  bool _overlayShowing = false;
   OverlayPermissionState _overlayState = OverlayPermissionState.unknown;
   bool _overlayChecking = false;
+  Timer? _dueTimer;
+
+  // v1.2.0: one-tap voice diagnostics test. While active, voice
+  // events feed the test result only — never the ask box, never
+  // a live turn, nothing runs.
+  bool _voiceTestActive = false;
+  String? _voiceTestResult;
+  String? _voiceTestExportLine;
+  VoiceDiagnostics? _voiceTestDiagnostics;
+  Timer? _voiceTestTimer;
 
   /// This run sent the app to the back (auto-minimize); when the
   /// user returns, a plain note says what happened and where Stop
   /// and the log are. Cleared once shown.
   bool _returnNotePending = false;
 
-  AndroidCompanion get _androidCompanion =>
-      widget.androidCompanion ?? AndroidCompanion();
+  late final AndroidCompanion _companion;
+
+  AndroidCompanion get _androidCompanion => _companion;
 
   bool get _isAndroid => _caps.platform == AppPlatform.android;
 
@@ -267,6 +282,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : SecureRunHistoryStore());
     _brainChecker = widget.brainChecker ?? BrainStatusChecker();
     _brainLauncher = widget.brainLauncher ?? BrainLauncher(capabilities: _caps);
+    _companion = widget.androidCompanion ?? AndroidCompanion();
+    _companion.onOverlayStopRequested = _onOverlayStopRequested;
+    _companion.onOverlayPermissionLost = _onOverlayPermissionLost;
+    if (_isAndroid) _companion.listenForOverlayEvents();
     _continuous = ContinuousScreenCapture(
       capture: () => _screenCapture.captureContinuousFrame(),
       canCapture: _canCaptureContinuous,
@@ -315,6 +334,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _appBackgrounded = backgrounded;
     // Returning from Android Accessibility settings: re-check so
     // the card and mode warning reflect the switch just flipped.
+    if (!backgrounded) _scheduleDueCheck();
     if (!backgrounded && _isAndroid) {
       unawaited(_checkAccessibility());
       unawaited(_checkOverlay());
@@ -382,6 +402,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _dueTimer?.cancel();
+    _voiceTestTimer?.cancel();
+    if (_isAndroid && _overlayShowing) {
+      unawaited(_companion.hideOverlay());
+    }
     _continuous.stop();
     unawaited(_screenCapture.stopContinuousSession());
     unawaited(_tts.stop());
@@ -423,6 +448,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _autoStartBrain = saved.autoStartBrain;
         _routines = saved.routines;
         _autoMinimizeInBackground = saved.autoMinimizeInBackground;
+        _floatingCompanion = saved.floatingCompanion;
         if (_privateMode) _screen.detach();
         _customPackText = saved.customPackText;
         _customPack = null;
@@ -439,6 +465,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           }
         }
       });
+      // Routine reminders (v1.2.0): sync Android alarms to the
+      // saved list and arm the in-app due-banner timer. Neither
+      // runs anything — both only ask.
+      _syncRoutineReminders();
+      _scheduleDueCheck();
+      if (_isAndroid) unawaited(_checkOverlay());
       // Opt-in auto update check (v0.7.0, default OFF): one GitHub
       // request after settings load; only a newer release is shown.
       unawaited(_maybeAutoCheckUpdates());
@@ -473,6 +505,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           autoStartBrain: _autoStartBrain,
           routines: _routines,
           autoMinimizeInBackground: _autoMinimizeInBackground,
+          floatingCompanion: _floatingCompanion,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -646,8 +679,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Overlay ("draw over other apps") permission status (v1.1.0,
-  /// Android). Status only — this version draws no floating
-  /// window; the companion stays in-app.
+  /// Android), then floating-companion sync (v1.2.0): the window
+  /// shows only while the toggle is on AND permission is
+  /// granted; a revoked grant removes it here too (native also
+  /// polls and removes it itself).
   Future<void> _checkOverlay() async {
     if (!_isAndroid || _overlayChecking) return;
     _overlayChecking = true;
@@ -655,6 +690,113 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _overlayChecking = false;
     if (!mounted) return;
     setState(() => _overlayState = state);
+    await _syncFloatingOverlay();
+  }
+
+  String get _overlayStatusText {
+    final base = _paused
+        ? _s.overlayPaused
+        : (_running || _live.active)
+        ? _s.overlayRunning
+        : _s.overlayReady;
+    return (_running || _live.active) ? '$base · ${_mode.label}' : base;
+  }
+
+  /// Shows/updates/hides the floating companion to match the
+  /// toggle + permission + run status. Never draws without both
+  /// the toggle and the grant; native refuses without the grant
+  /// as a second line.
+  Future<void> _syncFloatingOverlay() async {
+    if (!_isAndroid) return;
+    if (!_floatingCompanion ||
+        _overlayState != OverlayPermissionState.granted) {
+      if (_overlayShowing) {
+        await _androidCompanion.hideOverlay();
+        _overlayShowing = false;
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+    final shown = await _androidCompanion.showOverlay(
+      status: _overlayStatusText,
+      stopLabel: _s.stop,
+    );
+    if (!mounted) return;
+    if (shown != _overlayShowing) {
+      setState(() => _overlayShowing = shown);
+    }
+  }
+
+  /// Floating-companion toggle (v1.2.0, default OFF): turning it
+  /// on without the overlay permission keeps it off and says
+  /// exactly where to grant it; turning it off removes the
+  /// window at once.
+  Future<void> _setFloatingCompanion(bool value) async {
+    if (!value) {
+      setState(() => _floatingCompanion = false);
+      await _syncFloatingOverlay();
+      await _persistSettings();
+      return;
+    }
+    await _checkOverlay();
+    if (!mounted) return;
+    if (_overlayState != OverlayPermissionState.granted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_s.floatingNeedsPermission)));
+      return;
+    }
+    setState(() => _floatingCompanion = true);
+    await _persistSettings();
+    await _syncFloatingOverlay();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _overlayShowing ? _s.floatingShown : _s.floatingNeedsPermission,
+        ),
+      ),
+    );
+  }
+
+  /// The floating window's Stop button: stop any run/session/
+  /// listening, turn the toggle off, remove the window. Native
+  /// already removed its view; hide again as a belt-and-braces.
+  void _onOverlayStopRequested() {
+    if (!mounted) return;
+    if (_voiceTestActive) unawaited(_cancelVoiceTest());
+    if (_running || _live.active || _listening) _stopFully();
+    setState(() {
+      _floatingCompanion = false;
+      _overlayShowing = false;
+    });
+    unawaited(_androidCompanion.hideOverlay());
+    unawaited(_persistSettings());
+    _addLog(
+      const AgentAction(kind: ActionKind.note, label: 'Floating companion'),
+      StepStatus.planned,
+      'Stop tapped on the floating companion: the run was '
+      'stopped, the window removed, and the toggle turned off.',
+    );
+  }
+
+  /// Native removed the window because the overlay permission
+  /// was revoked while it showed. The toggle stays on, so
+  /// re-granting + returning shows it again; until then nothing
+  /// is drawn.
+  void _onOverlayPermissionLost() {
+    if (!mounted) return;
+    setState(() {
+      _overlayShowing = false;
+      _overlayState = OverlayPermissionState.denied;
+    });
+    _addLog(
+      const AgentAction(kind: ActionKind.note, label: 'Floating companion'),
+      StepStatus.planned,
+      'Overlay permission was revoked, so the floating '
+      'companion window was removed. Nothing is drawn over '
+      'other apps now.',
+    );
   }
 
   Future<void> _openOverlaySettings() async {
@@ -714,6 +856,66 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _saveRoutines(List<Routine> routines) async {
     setState(() => _routines = routines);
     await _persistSettings();
+    _syncRoutineReminders();
+    _scheduleDueCheck();
+  }
+
+  /// Syncs daily reminder alarms/notifications to Android
+  /// (v1.2.0). Notification text follows the UI language.
+  /// Tapping a notification only opens the app; the due banner
+  /// then asks before anything runs.
+  void _syncRoutineReminders() {
+    if (!_isAndroid) return;
+    final specs = AndroidCompanion.reminderSpecs(
+      _routines,
+      titleFor: (routine) => _s.routineNotificationTitle(routine.name),
+      bodyFor: (_) => _s.routineNotificationBody,
+    );
+    unawaited(_androidCompanion.syncRoutineReminders(specs));
+  }
+
+  /// Arms a one-shot timer for the next reminder instant so the
+  /// due banner appears while the app is open. Due itself is
+  /// computed in build from [Routines.dueRoutines].
+  void _scheduleDueCheck() {
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    final now = DateTime.now();
+    DateTime? next;
+    for (final routine in _routines) {
+      final at = Routines.nextReminderAt(routine, now);
+      if (at != null && (next == null || at.isBefore(next))) next = at;
+    }
+    if (next == null) return;
+    _dueTimer = Timer(next.difference(now) + const Duration(seconds: 1), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleDueCheck();
+    });
+  }
+
+  Future<void> _markReminderShown(Routine routine) async {
+    final today = Routines.dayKey(DateTime.now());
+    await _saveRoutines([
+      for (final r in _routines)
+        if (r.name == routine.name)
+          r.copyWith(reminderLastShownDay: today)
+        else
+          r,
+    ]);
+  }
+
+  /// Due banner Run: the tap is the confirmation. Marks today
+  /// shown first so the banner does not repeat, then runs under
+  /// the normal mode rules + safety gate.
+  Future<void> _runDueRoutine(Routine routine) async {
+    if (_running || _live.active) return;
+    await _markReminderShown(routine);
+    final updated = _routines.firstWhere(
+      (r) => r.name == routine.name,
+      orElse: () => routine,
+    );
+    await _runRoutine(updated);
   }
 
   /// Create/edit dialog: name + one command per line. Validation
@@ -742,6 +944,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       next.add(saved);
     }
     await _saveRoutines(next);
+    if (_isAndroid && saved.reminderMinutes != null) {
+      // Asked only now, when the user just set a reminder. If
+      // denied, the in-app due banner still works.
+      await _androidCompanion.requestNotificationPermission();
+    }
   }
 
   Future<void> _deleteRoutine(Routine routine) async {
@@ -917,6 +1124,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _voiceDiagnosticsLine = diag?.summaryLine;
   }
 
+  String? get _voiceStatusForDiagnostics {
+    final parts = [
+      if (_voiceDiagnosticsLine != null) _voiceDiagnosticsLine!,
+      if (_voiceTestExportLine != null) _voiceTestExportLine!,
+    ];
+    return parts.isEmpty ? null : parts.join('; ');
+  }
+
   /// The copyable diagnostics report (v1.0.0): version, platform,
   /// mode, provider without the key, brain/accessibility/voice
   /// status, last error, redacted log tail.
@@ -929,7 +1144,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     privateMode: _privateMode,
     brainStatus: _brainDiagnosticsLine,
     accessibilityStatus: _accessibilityDiagnosticsLine,
-    voiceStatus: _voiceDiagnosticsLine,
+    voiceStatus: _voiceStatusForDiagnostics,
     lastError: DiagnosticsReport.lastErrorFromLog(_log),
     logTail: _log,
   );
@@ -1068,6 +1283,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _onVoiceEvent(VoiceEvent event) {
     if (!mounted) return;
+    if (_voiceTestActive) {
+      _onVoiceTestEvent(event);
+      return;
+    }
     _transcript.apply(event);
     setState(() {
       _listening = _transcript.listening;
@@ -1122,8 +1341,172 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
+  // ------------------------------------------ voice test (v1.2.0)
+
+  /// One-tap voice diagnostics test: check recognizer/mic/locale,
+  /// listen once in the UI language, show what was heard here
+  /// only. Never fills the ask box, never runs anything.
+  /// Tapping again stops: on the record route that means
+  /// stop-and-transcribe; on the native route it cancels.
+  Future<void> _toggleVoiceTest() async {
+    if (_voiceTestActive) {
+      if (_voice.viaBrainWhisper && _listening) {
+        setState(() => _voiceTestResult = _s.transcribing);
+        // Transcription gets its own window; the 15s listen
+        // timeout must not cancel it mid-whisper.
+        _armVoiceTestTimer(
+          VoiceInput.localeFor(burmese: _burmese),
+          const Duration(seconds: 60),
+        );
+        await _voice.stop();
+      } else {
+        await _cancelVoiceTest();
+      }
+      return;
+    }
+    if (_listening || _transcribing || _running || _live.active) return;
+    final locale = VoiceInput.localeFor(burmese: _burmese);
+    final diagnostics = await _voice.diagnostics();
+    if (!mounted) return;
+    _voiceTestDiagnostics = diagnostics;
+    if (diagnostics != null) {
+      _voiceDiagnosticsLine = diagnostics.summaryLine;
+    }
+    if (!_voice.supported) {
+      _finishVoiceTest(
+        locale: locale,
+        error: VoiceInput.friendlyError(
+          'UNSUPPORTED_PLATFORM',
+          burmese: _burmese,
+          locale: locale,
+        ),
+      );
+      return;
+    }
+    _transcript.reset();
+    setState(() {
+      _voiceTestActive = true;
+      _voiceTestResult = [
+        _s.voiceTestListening(locale),
+        if (diagnostics != null) diagnostics.summaryLine,
+      ].join('\n');
+    });
+    _armVoiceTestTimer(locale, const Duration(seconds: 15));
+    final result = await _voice.start(locale);
+    if (!mounted || !_voiceTestActive) return;
+    if (!result.ok) {
+      _finishVoiceTest(
+        locale: locale,
+        error: VoiceInput.friendlyError(
+          result.code,
+          burmese: _burmese,
+          nativeMessage: result.message,
+          locale: locale,
+        ),
+      );
+      return;
+    }
+    setState(() => _listening = true);
+  }
+
+  void _armVoiceTestTimer(String locale, Duration timeout) {
+    _voiceTestTimer?.cancel();
+    _voiceTestTimer = Timer(timeout, () {
+      if (!_voiceTestActive || !mounted) return;
+      unawaited(_voice.cancel());
+      _finishVoiceTest(locale: locale, error: _s.voiceTestTimedOut);
+    });
+  }
+
+  void _onVoiceTestEvent(VoiceEvent event) {
+    _transcript.apply(event);
+    final locale = VoiceInput.localeFor(burmese: _burmese);
+    switch (event.type) {
+      case VoiceEventType.started:
+        if (event.code == VoiceInput.systemDialogCode) {
+          // The system dialog has its own pacing; give it longer
+          // than the in-process listen window.
+          _armVoiceTestTimer(locale, const Duration(seconds: 60));
+          setState(
+            () => _voiceTestResult = _burmese
+                ? 'System voice dialog ပွင့်လာပါတယ် — အဲဒီမှာ ပြောပါ။'
+                : 'The system voice dialog opened — speak there.',
+          );
+        }
+      case VoiceEventType.partial:
+        setState(() {
+          _listening = true;
+          _voiceTestResult =
+              '${_s.voiceTestListening(locale)}\n"${event.text}"';
+        });
+      case VoiceEventType.transcribing:
+        setState(() {
+          _listening = false;
+          _transcribing = true;
+          _voiceTestResult = _s.transcribing;
+        });
+      case VoiceEventType.finalResult:
+        final heard = event.text.trim().isNotEmpty
+            ? event.text
+            : _transcript.finalText;
+        _finishVoiceTest(
+          locale: locale,
+          transcript: heard,
+          error: heard.trim().isEmpty ? _s.voiceTestNoSpeech : null,
+        );
+      case VoiceEventType.error:
+        _finishVoiceTest(
+          locale: locale,
+          error: VoiceInput.friendlyError(
+            event.code,
+            burmese: _burmese,
+            nativeMessage: event.message,
+            locale: locale,
+          ),
+        );
+      case VoiceEventType.stopped:
+        break;
+    }
+  }
+
+  void _finishVoiceTest({
+    required String locale,
+    String? transcript,
+    String? error,
+  }) {
+    _voiceTestTimer?.cancel();
+    _voiceTestTimer = null;
+    final report = VoiceTestReport(
+      locale: locale,
+      diagnostics: _voiceTestDiagnostics,
+      transcript: transcript,
+      error: error,
+    );
+    if (!mounted) return;
+    setState(() {
+      _voiceTestActive = false;
+      _listening = false;
+      _transcribing = false;
+      _voiceTestResult = report.summary(burmese: _burmese);
+      _voiceTestExportLine = report.exportLine;
+    });
+  }
+
+  Future<void> _cancelVoiceTest() async {
+    _voiceTestTimer?.cancel();
+    _voiceTestTimer = null;
+    await _voice.cancel();
+    if (!mounted) return;
+    setState(() {
+      _voiceTestActive = false;
+      _listening = false;
+      _transcribing = false;
+      _voiceTestResult = _s.voiceTestCancelled;
+    });
+  }
+
   Future<void> _startVoice() async {
-    if (_listening || _transcribing || _running) return;
+    if (_listening || _transcribing || _running || _voiceTestActive) return;
     _transcript.reset();
     final result = await _voice.start(VoiceInput.localeFor(burmese: _burmese));
     if (!mounted) return;
@@ -1228,6 +1611,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _pauseReason = reason;
       if (_live.active) _live.phase = LivePhase.paused;
     });
+    unawaited(_syncFloatingOverlay());
     _addLog(
       const AgentAction(kind: ActionKind.note, label: 'Paused'),
       StepStatus.planned,
@@ -1244,6 +1628,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _paused = false;
       if (_live.active) _live.phase = LivePhase.idle;
     });
+    unawaited(_syncFloatingOverlay());
   }
 
   /// Esc: first press pauses a run/session, a second press within
@@ -1546,6 +1931,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _stopRequested = false;
       _paused = false;
     });
+    unawaited(_syncFloatingOverlay());
     final runModeLabel = _mode.label;
     final isDemoPlan = _settings.kind == ProviderKind.demo || _seeItWorkDemo;
     final planSettings = _seeItWorkDemo ? const ProviderSettings() : _settings;
@@ -1816,6 +2202,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _lastBench = bench.finish();
             _previewAction = null;
           });
+          unawaited(_syncFloatingOverlay());
         }
         if (!_stopRequested) {
           _speakSummary(
@@ -2042,6 +2429,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         // Companion dot returns to its corner after the run.
         _previewAction = null;
       });
+      unawaited(_syncFloatingOverlay());
     }
     if (!stoppedByUser) {
       _speakSummary(
@@ -2707,7 +3095,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               title: Text(s.appName),
               actions: [
                 TextButton(
-                  onPressed: () => setState(() => _burmese = !_burmese),
+                  onPressed: () {
+                    setState(() => _burmese = !_burmese);
+                    _syncRoutineReminders();
+                    unawaited(_syncFloatingOverlay());
+                  },
                   child: Text(_burmese ? 'EN' : 'မြန်မာ'),
                 ),
                 IconButton(
@@ -3441,8 +3833,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         minimumSize: const Size(0, 48),
                       ),
                     ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('voice-test'),
+                      onPressed: (_running || _live.active)
+                          ? null
+                          : _toggleVoiceTest,
+                      icon: Icon(
+                        _voiceTestActive
+                            ? Icons.stop_circle_outlined
+                            : Icons.mic_outlined,
+                      ),
+                      label: Text(
+                        _voiceTestActive ? s.stopVoiceTest : s.testVoice,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                    ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  s.voiceTestHint,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_voiceTestResult != null) ...[
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    _voiceTestResult!,
+                    key: const ValueKey('voice-test-result'),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ],
               ],
             ),
           ),
@@ -3560,7 +3982,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'Drive/Background (Settings > Accessibility), and the '
                     'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
                     'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New in v1.1.0: Routines — save a named list of instant/Demo commands (English or Burmese, one per line), run it with one tap under the current mode rules with the safety gate on every step (risky steps still ask, password steps are rejected and never saved), kept in secure storage, import/export as plain text; routines never call a provider or send a screen. Android Background mode can auto-minimize (off by default, consent first; it stays in front when a step needs your confirmation, and a note greets you when you return), and the overlay (draw over other apps) permission status is shown with a button to its system settings — this version draws no floating window, the companion stays in-app and now flags risky steps. Earlier (v1.0.1): Android voice error 5 root fix — standard recognizer extras only, and if the speech service still fails, the system voice dialog opens automatically with the same language and its text fills the box; diagnostics now show the recognizer/dialog component and microphone permission. Earlier (v1.0.0): a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'New in v1.2.0: Android floating companion — an optional small parachute/status window over other apps (off by default, only with the overlay permission; tap opens the app, Stop stops the run and removes it, revoking the permission removes it). Routines can have a daily reminder time: an Android notification and an in-app due banner ask you to tap Run — nothing ever runs by itself. Diagnostics has a one-tap Test voice button (checks recognizer, microphone and language, listens once, shows what it heard; nothing runs). Earlier (v1.1.0): Routines — save a named list of instant/Demo commands (English or Burmese, one per line), run it with one tap under the current mode rules with the safety gate on every step (risky steps still ask, password steps are rejected and never saved), kept in secure storage, import/export as plain text; routines never call a provider or send a screen. Android Background mode can auto-minimize (off by default, consent first; it stays in front when a step needs your confirmation, and a note greets you when you return), and the overlay (draw over other apps) permission status is shown with a button to its system settings; the in-app companion flags risky steps. Earlier (v1.0.1): Android voice error 5 root fix — standard recognizer extras only, and if the speech service still fails, the system voice dialog opens automatically with the same language and its text fills the box; diagnostics now show the recognizer/dialog component and microphone permission. Earlier (v1.0.0): a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -3596,7 +4018,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
                     'Drive/Background အတွက် accessibility service '
                     '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.1.0 အသစ်: Routine များ — အမြန်/Demo အမိန့်စာရင်းကို နာမည်ပေးပြီး သိမ်းပါ (အင်္ဂလိပ် သို့မဟုတ် မြန်မာ၊ တစ်ကြောင်းတစ်ခု)၊ လက်ရှိပုံစံ စည်းမျဉ်းနဲ့ အဆင့်တိုင်း လုံခြုံရေး စစ်ဆေးမှုဖြတ်ပြီး တစ်ချက်နှိပ် လုပ်ပါ (အန္တရာယ်ရှိတဲ့ အဆင့် မေးဆဲ၊ စကားဝှက် အဆင့် ငြင်းပြီး မသိမ်းပါ)၊ လုံခြုံသိမ်းဆည်းမှုမှာ ထားပြီး စာသားအဖြစ် ထည့်/ထုတ် ရပါတယ်၊ routine က provider မခေါ်ပါ၊ မျက်နှာပြင် မပို့ပါ။ Android Background ပုံစံက အလိုအလျောက် ချုံ့နိုင်ပါတယ် (ပုံမှန် ပိတ်၊ အရင် ခွင့်ပြုရပါတယ်၊ အတည်ပြုချက် လိုတဲ့ အဆင့်ပါရင် ရှေ့မှာပဲ နေပြီး ပြန်လာရင် မှတ်ချက် ပြပါတယ်)၊ overlay (တခြား app ပေါ် ဆွဲပါ) ခွင့်ပြုချက် အခြေအနေကို စနစ် settings ခလုတ်နဲ့ ပြပါတယ် — ဒီဗားရှင်းက floating window မဆွဲပါ၊ အဖော်က app ထဲမှာပဲ နေပြီး အန္တရာယ်ရှိတဲ့ အဆင့်ကို အမှတ်အသား ပြပါတယ်။ အရင်က (v1.0.1): Android အသံ error 5 အမြစ်ပြင်ဆင်မှု — standard recognizer extras ပဲ ပို့ပြီး speech service က ထပ်ပျက်ရင် system voice dialog က အဲဒီဘာသာနဲ့ပဲ အလိုအလျောက် ပွင့်ကာ စာသားက box ထဲ ဝင်ပါတယ်၊ diagnostics မှာ recognizer/dialog component နဲ့ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပြပါတယ်။ အရင်က (v1.0.0): Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
+                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.2.0 အသစ်: Android floating companion — တခြား app ပေါ်မှာ parachute/အခြေအနေ window သေးသေးလေး (ပုံမှန် ပိတ်၊ overlay ခွင့်ပြုချက် ရမှ ပြပါတယ်၊ နှိပ်ရင် app ပွင့်ပြီး Stop က run ရပ်ပြီး ဖယ်ပါတယ်၊ ခွင့်ပြုချက် ရုပ်သိမ်းရင် ပျောက်ပါတယ်)။ Routine မှာ နေ့တိုင်း သတိပေးချိန် ထားနိုင်ပါတယ်: Android notification နဲ့ app ထဲ due banner က Run နှိပ်ဖို့ မေးပါတယ် — အလိုအလျောက် ဘာမှ မလုပ်ပါ။ Diagnostics မှာ အသံ စမ်းပါ ခလုတ် တစ်ချက်နှိပ်ရုံနဲ့ recognizer၊ မိုက်ခရိုဖုန်းနဲ့ ဘာသာကို စစ်ပြီး တစ်ခါ နားထောင်၊ ကြားတာ ပြပါတယ်၊ ဘာမှ မလုပ်ပါ။ အရင်က (v1.1.0): Routine များ — အမြန်/Demo အမိန့်စာရင်းကို နာမည်ပေးပြီး သိမ်းပါ (အင်္ဂလိပ် သို့မဟုတ် မြန်မာ၊ တစ်ကြောင်းတစ်ခု)၊ လက်ရှိပုံစံ စည်းမျဉ်းနဲ့ အဆင့်တိုင်း လုံခြုံရေး စစ်ဆေးမှုဖြတ်ပြီး တစ်ချက်နှိပ် လုပ်ပါ (အန္တရာယ်ရှိတဲ့ အဆင့် မေးဆဲ၊ စကားဝှက် အဆင့် ငြင်းပြီး မသိမ်းပါ)၊ လုံခြုံသိမ်းဆည်းမှုမှာ ထားပြီး စာသားအဖြစ် ထည့်/ထုတ် ရပါတယ်၊ routine က provider မခေါ်ပါ၊ မျက်နှာပြင် မပို့ပါ။ Android Background ပုံစံက အလိုအလျောက် ချုံ့နိုင်ပါတယ် (ပုံမှန် ပိတ်၊ အရင် ခွင့်ပြုရပါတယ်၊ အတည်ပြုချက် လိုတဲ့ အဆင့်ပါရင် ရှေ့မှာပဲ နေပြီး ပြန်လာရင် မှတ်ချက် ပြပါတယ်)၊ overlay (တခြား app ပေါ် ဆွဲပါ) ခွင့်ပြုချက် အခြေအနေကို စနစ် settings ခလုတ်နဲ့ ပြပါတယ်၊ app ထဲက အဖော်က အန္တရာယ်ရှိတဲ့ အဆင့်ကို အမှတ်အသား ပြပါတယ်။ အရင်က (v1.0.1): Android အသံ error 5 အမြစ်ပြင်ဆင်မှု — standard recognizer extras ပဲ ပို့ပြီး speech service က ထပ်ပျက်ရင် system voice dialog က အဲဒီဘာသာနဲ့ပဲ အလိုအလျောက် ပွင့်ကာ စာသားက box ထဲ ဝင်ပါတယ်၊ diagnostics မှာ recognizer/dialog component နဲ့ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပြပါတယ်။ အရင်က (v1.0.0): Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
               ),
             ),
           ],
@@ -3740,6 +4162,71 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 8),
             Text(s.routinesHint, style: Theme.of(context).textTheme.bodySmall),
+            for (final due in Routines.dueRoutines(
+              _routines,
+              DateTime.now(),
+            )) ...[
+              const SizedBox(height: 12),
+              Container(
+                key: ValueKey('routine-due-${due.name}'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.alarm_outlined),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.routineDueTitle(due.name),
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      s.routineDueBody(
+                        Routines.formatReminderTime(due.reminderMinutes!),
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          key: ValueKey('routine-due-run-${due.name}'),
+                          onPressed: busy ? null : () => _runDueRoutine(due),
+                          icon: const Icon(Icons.play_arrow),
+                          label: Text(s.runRoutine),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          key: ValueKey('routine-due-dismiss-${due.name}'),
+                          onPressed: busy
+                              ? null
+                              : () => _markReminderShown(due),
+                          icon: const Icon(Icons.close),
+                          label: Text(s.dismissForToday),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             if (_routines.isEmpty)
               Text(s.noRoutines)
@@ -3758,6 +4245,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           const SizedBox(height: 4),
+                          if (routine.reminderMinutes != null)
+                            Text(
+                              s.routineReminderAt(
+                                Routines.formatReminderTime(
+                                  routine.reminderMinutes!,
+                                ),
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                           Text(
                             '${s.routineStepsCount(routine.steps.length)}'
                             ' · ${routine.steps.join(' · ')}',
@@ -3839,10 +4335,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// Android background/companion card (v1.1.0): opt-in
-  /// auto-minimize for Background runs, and the overlay
-  /// ("draw over other apps") permission status + settings route.
-  /// Honest scope: no floating window is drawn in this version.
+  /// Android background/companion card (v1.1.0, floating
+  /// companion v1.2.0): opt-in auto-minimize for Background
+  /// runs, overlay permission status + settings route, and the
+  /// default-OFF floating parachute window toggle.
   Widget _backgroundCard(AppStrings s) {
     final overlayText = switch (_overlayState) {
       OverlayPermissionState.granted => s.overlayGranted,
@@ -3918,6 +4414,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
                 ),
               ],
+            ),
+            const Divider(),
+            SwitchListTile(
+              key: const ValueKey('floating-companion-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(s.floatingCompanion),
+              subtitle: Text(
+                _overlayShowing
+                    ? '${s.floatingCompanionHint}\n${s.floatingShown}'
+                    : s.floatingCompanionHint,
+              ),
+              value: _floatingCompanion,
+              onChanged: _setFloatingCompanion,
             ),
           ],
         ),
@@ -4447,6 +4956,8 @@ class _RoutineEditorDialogState extends State<_RoutineEditorDialog> {
     text: widget.existing?.steps.join('\n') ?? '',
   );
   List<String> _errors = const [];
+  late bool _reminderOn = widget.existing?.reminderMinutes != null;
+  late int _reminderMinutes = widget.existing?.reminderMinutes ?? 7 * 60;
 
   @override
   void dispose() {
@@ -4462,14 +4973,27 @@ class _RoutineEditorDialogState extends State<_RoutineEditorDialog> {
       steps,
       existingNames: widget.existingNames,
       replacingName: widget.existing?.name,
+      reminderMinutes: _reminderOn ? _reminderMinutes : null,
     );
     if (problems.isNotEmpty) {
       setState(() => _errors = problems);
       return;
     }
-    Navigator.of(
-      context,
-    ).pop(Routine(name: _nameController.text.trim(), steps: steps));
+    final sameReminder =
+        widget.existing?.reminderMinutes ==
+        (_reminderOn ? _reminderMinutes : null);
+    Navigator.of(context).pop(
+      Routine(
+        name: _nameController.text.trim(),
+        steps: steps,
+        reminderMinutes: _reminderOn ? _reminderMinutes : null,
+        // Changing the time re-arms today's banner; keeping it
+        // keeps today's dismissed/run state.
+        reminderLastShownDay: sameReminder
+            ? widget.existing?.reminderLastShownDay
+            : null,
+      ),
+    );
   }
 
   @override
@@ -4505,6 +5029,38 @@ class _RoutineEditorDialogState extends State<_RoutineEditorDialog> {
                 border: const OutlineInputBorder(),
               ),
             ),
+            SwitchListTile(
+              key: const ValueKey('routine-reminder-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(s.routineReminder),
+              subtitle: Text(s.routineReminderHint),
+              value: _reminderOn,
+              onChanged: (value) => setState(() => _reminderOn = value),
+            ),
+            if (_reminderOn)
+              OutlinedButton.icon(
+                key: const ValueKey('routine-reminder-time'),
+                onPressed: () async {
+                  final picked = await showTimePicker(
+                    context: context,
+                    initialTime: TimeOfDay(
+                      hour: _reminderMinutes ~/ 60,
+                      minute: _reminderMinutes % 60,
+                    ),
+                  );
+                  if (picked != null && mounted) {
+                    setState(
+                      () => _reminderMinutes = picked.hour * 60 + picked.minute,
+                    );
+                  }
+                },
+                icon: const Icon(Icons.schedule_outlined),
+                label: Text(
+                  '${s.routineReminderTime}: '
+                  '${Routines.formatReminderTime(_reminderMinutes)}',
+                ),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+              ),
             if (_errors.isNotEmpty) ...[
               const SizedBox(height: 12),
               for (final error in _errors)
