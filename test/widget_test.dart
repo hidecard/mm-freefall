@@ -93,7 +93,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: MemorySettingsStore(),
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
         ),
       ),
     );
@@ -116,7 +116,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: MemorySettingsStore(),
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
         ),
       ),
     );
@@ -311,7 +311,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: MemorySettingsStore(),
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
         ),
       ),
     );
@@ -342,7 +342,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: MemorySettingsStore(),
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
         ),
       ),
     );
@@ -377,7 +377,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: MemorySettingsStore(),
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
         ),
       ),
     );

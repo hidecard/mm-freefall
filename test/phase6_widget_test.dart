@@ -201,7 +201,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: store,
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
           capabilities: PlatformCapabilities.forPlatform(AppPlatform.windows),
         ),
       ),
@@ -301,7 +301,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: store,
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
           screenCapture: capture,
           plannerOverride: planner,
           capabilities: PlatformCapabilities.forPlatform(AppPlatform.windows),
@@ -420,7 +420,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: store,
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
           screenCapture: capture,
           plannerOverride: planner,
           capabilities: PlatformCapabilities.forPlatform(AppPlatform.windows),

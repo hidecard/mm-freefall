@@ -63,14 +63,14 @@ void main() {
     test('newer release -> updateAvailable with release link', () async {
       final result = await checkerReturning(
         200,
-        '{"tag_name":"v0.8.0","name":"Mm Freefall 0.8.0",'
-        '"html_url":"https://github.com/hidecard/mm-freefall/releases/tag/v0.8.0"}',
+        '{"tag_name":"v0.9.0","name":"Mm Freefall 0.9.0",'
+        '"html_url":"https://github.com/hidecard/mm-freefall/releases/tag/v0.9.0"}',
       ).check();
       expect(result.status, UpdateStatus.updateAvailable);
-      expect(result.latestVersion, '0.8.0');
+      expect(result.latestVersion, '0.9.0');
       expect(result.currentVersion, UpdateChecker.currentAppVersion);
-      expect(result.releaseUrl, contains('/releases/tag/v0.8.0'));
-      expect(result.releaseName, 'Mm Freefall 0.8.0');
+      expect(result.releaseUrl, contains('/releases/tag/v0.9.0'));
+      expect(result.releaseName, 'Mm Freefall 0.9.0');
     });
 
     test(
@@ -133,7 +133,7 @@ void main() {
       ).firstMatch(pubspec);
       expect(match, isNotNull);
       expect(match!.group(1), UpdateChecker.currentAppVersion);
-      expect(UpdateChecker.currentAppVersion, '0.7.0');
+      expect(UpdateChecker.currentAppVersion, '0.8.0');
     });
   });
 
@@ -182,16 +182,16 @@ void main() {
         checker: UpdateChecker(
           fetch: (_) async => (
             200,
-            '{"tag_name":"v0.8.0","html_url":'
-                '"https://github.com/hidecard/mm-freefall/releases/tag/v0.8.0"}',
+            '{"tag_name":"v0.9.0","html_url":'
+                '"https://github.com/hidecard/mm-freefall/releases/tag/v0.9.0"}',
           ),
         ),
       );
       expect(find.text('Check for updates on start'), findsOneWidget);
-      expect(find.textContaining('This version: 0.7.0'), findsOneWidget);
+      expect(find.textContaining('This version: 0.8.0'), findsOneWidget);
       await tester.tap(find.text('Check for updates'));
       await tester.pumpAndSettle();
-      expect(find.text('Update available: 0.8.0'), findsOneWidget);
+      expect(find.text('Update available: 0.9.0'), findsOneWidget);
       expect(
         find.textContaining('Nothing is downloaded or installed'),
         findsOneWidget,
@@ -208,7 +208,7 @@ void main() {
       await pumpSettings(
         tester,
         checker: UpdateChecker(
-          fetch: (_) async => (200, '{"tag_name":"v0.7.0"}'),
+          fetch: (_) async => (200, '{"tag_name":"v0.8.0"}'),
         ),
       );
       await tester.tap(find.text('Check for updates'));

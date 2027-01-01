@@ -141,7 +141,10 @@ void main() {
       'open gmail => open_app Gmail\nmail ဖွင့် => open_app Gmail',
     );
     await tester.ensureVisible(find.text('Import pack'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    // ensureVisible parks it under the app bar; nudge it into view.
+    await tester.drag(find.byType(ListView), const Offset(0, 200));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Import pack'));
     await tester.pump();
     expect(find.textContaining('Imported 2 phrases'), findsOneWidget);

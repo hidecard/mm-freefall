@@ -90,7 +90,7 @@ void main() {
     });
 
     test('unsupported platform explains plainly and records nothing', () async {
-      final voice = VoiceInput(nativeSupported: false);
+      final voice = VoiceInput(nativeSupported: false, viaBrainWhisper: false);
       final result = await voice.start('en-US');
       expect(result.ok, isFalse);
       expect(result.code, 'UNSUPPORTED_PLATFORM');

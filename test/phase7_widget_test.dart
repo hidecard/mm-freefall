@@ -102,8 +102,8 @@ void main() {
         fetches++;
         return (
           200,
-          '{"tag_name":"v0.8.0","html_url":'
-              '"https://github.com/hidecard/mm-freefall/releases/tag/v0.8.0"}',
+          '{"tag_name":"v0.9.0","html_url":'
+              '"https://github.com/hidecard/mm-freefall/releases/tag/v0.9.0"}',
         );
       },
     );
@@ -113,7 +113,7 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           store: MemorySettingsStore(),
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
           updateChecker: countingChecker(),
         ),
       ),
@@ -136,7 +136,7 @@ void main() {
         home: HomeScreen(
           key: UniqueKey(),
           store: store,
-          voice: VoiceInput(nativeSupported: false),
+          voice: VoiceInput(nativeSupported: false, viaBrainWhisper: false),
           updateChecker: countingChecker(),
         ),
       ),
@@ -145,7 +145,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(fetches, 1);
-    expect(find.text('Update available: 0.8.0'), findsOneWidget);
+    expect(find.text('Update available: 0.9.0'), findsOneWidget);
     expect(find.text('Copy link'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

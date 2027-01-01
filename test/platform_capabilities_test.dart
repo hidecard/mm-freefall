@@ -34,11 +34,13 @@ void main() {
       expect(caps.guideOnly, isFalse);
     });
 
-    test('linux: screen/exec via brain (scrot/xdotool), voice plain', () {
+    test('linux: screen/exec via brain, voice via brain whisper', () {
       final caps = PlatformCapabilities.forPlatform(AppPlatform.linux);
+      // v0.8.0: no native recognizer, but Talk records with
+      // arecord/parecord and local whisper transcribes via brain.
       expect(caps.voiceNativeWired, isFalse);
-      expect(caps.voiceViaBrainWhisper, isFalse);
-      expect(caps.voiceSupported, isFalse);
+      expect(caps.voiceViaBrainWhisper, isTrue);
+      expect(caps.voiceSupported, isTrue);
       // v0.5.0 flip: the brain now has a Linux capturer (scrot) and
       // executor (xdotool), so both are supported through it.
       expect(caps.screenAttachSupported, isTrue);
@@ -48,7 +50,9 @@ void main() {
       expect(caps.guideOnly, isFalse);
       expect(caps.allowedModes, AgentMode.values);
       expect(caps.ttsWired, isTrue); // espeak-ng / spd-say if installed
-      expect(caps.voiceUnavailableMessage(burmese: false), contains('Linux'));
+      expect(caps.voiceUnavailableMessage(burmese: false), contains('arecord'));
+      expect(caps.voiceUnavailableMessage(burmese: false), contains('whisper'));
+      expect(caps.voiceUnavailableMessage(burmese: true), contains('arecord'));
       expect(caps.screenUnavailableMessage(burmese: false), contains('scrot'));
       expect(
         caps.executionUnavailableMessage(burmese: false),
@@ -56,6 +60,7 @@ void main() {
       );
       expect(caps.platformLimitNote(burmese: false), contains('Dry-run'));
       expect(caps.platformLimitNote(burmese: false), contains('xdotool'));
+      expect(caps.platformLimitNote(burmese: false), contains('arecord'));
       expect(caps.platformLimitNote(burmese: true), contains('Linux'));
       expect(caps.ttsUnavailableMessage(burmese: false), contains('espeak-ng'));
     });
@@ -121,17 +126,16 @@ void main() {
     });
   });
 
-  group('voice on linux/ios explains plainly, records nothing', () {
-    test('linux', () async {
+  group('voice route per platform', () {
+    test('linux records via arecord/parecord process, no channel', () {
       final voice = VoiceInput(
         capabilities: PlatformCapabilities.forPlatform(AppPlatform.linux),
       );
       expect(voice.nativeSupported, isFalse);
-      final result = await voice.start('en-US');
-      expect(result.ok, isFalse);
-      expect(result.code, 'UNSUPPORTED_PLATFORM');
-      expect(result.message, contains('Linux'));
-      expect(result.message, contains('Nothing was recorded'));
+      expect(voice.viaBrainWhisper, isTrue);
+      expect(voice.linuxProcessRecorder, isTrue);
+      expect(voice.supported, isTrue);
+      expect(VoiceInput.linuxRecorderTools, ['arecord', 'parecord']);
     });
 
     test('ios', () async {
