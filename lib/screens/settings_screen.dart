@@ -25,6 +25,7 @@ class SettingsResult {
     this.privateMode = false,
     this.excludedApps = const [],
     this.autoCheckUpdates = false,
+    this.saveRunHistory = false,
   });
 
   final ProviderSettings provider;
@@ -57,6 +58,9 @@ class SettingsResult {
 
   /// "Check for updates on start" toggle (v0.7.0), default OFF.
   final bool autoCheckUpdates;
+
+  /// "Save run history" toggle (v0.8.0), default OFF (opt-in).
+  final bool saveRunHistory;
 }
 
 /// Provider settings: Demo / OpenAI-compatible / Ollama local, plus the
@@ -82,6 +86,7 @@ class SettingsScreen extends StatefulWidget {
     this.initialPrivateMode = false,
     this.initialExcludedApps = const [],
     this.initialAutoCheckUpdates = false,
+    this.initialSaveRunHistory = false,
     this.updateChecker,
     this.store,
   });
@@ -113,6 +118,9 @@ class SettingsScreen extends StatefulWidget {
   /// Current "Check for updates on start" toggle (v0.7.0), OFF.
   final bool initialAutoCheckUpdates;
 
+  /// Current "Save run history" toggle (v0.8.0), default OFF.
+  final bool initialSaveRunHistory;
+
   /// Injectable for tests; defaults to the real GitHub check.
   final UpdateChecker? updateChecker;
 
@@ -137,6 +145,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _privateMode;
   late List<String> _excludedApps;
   late bool _autoCheckUpdates;
+  late bool _saveRunHistory;
   bool _checkingUpdates = false;
   late final TextEditingController _excludedAppText;
   late final TextEditingController _packText;
@@ -167,6 +176,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScreenPrivacy.sanitizeList(widget.initialExcludedApps),
     );
     _autoCheckUpdates = widget.initialAutoCheckUpdates;
+    _saveRunHistory = widget.initialSaveRunHistory;
     _excludedAppText = TextEditingController();
     _packText = TextEditingController(text: widget.initialCustomPackText);
     if (widget.initialCustomPackText.trim().isNotEmpty) {
@@ -240,6 +250,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         privateMode: _privateMode,
         excludedApps: List.unmodifiable(_excludedApps),
         autoCheckUpdates: _autoCheckUpdates,
+        saveRunHistory: _saveRunHistory,
       ),
     );
   }
@@ -884,6 +895,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 16),
             _packsCard(s),
+            const SizedBox(height: 16),
+            Card(
+              child: SwitchListTile(
+                value: _saveRunHistory,
+                onChanged: (v) => setState(() => _saveRunHistory = v),
+                secondary: const Icon(Icons.history_outlined),
+                title: Text(s.saveRunHistory),
+                subtitle: Text(s.saveRunHistoryHint),
+              ),
+            ),
             const SizedBox(height: 16),
             _updatesCard(s),
             const SizedBox(height: 24),

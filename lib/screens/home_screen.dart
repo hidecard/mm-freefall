@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../engine/app_notes.dart';
+import '../engine/brain_status.dart';
 import '../engine/bench.dart';
 import '../engine/continuous_screen.dart';
 import '../engine/coordinate_scaler.dart';
@@ -15,6 +16,7 @@ import '../engine/packs.dart';
 import '../engine/platform_capabilities.dart';
 import '../engine/instant_commands.dart';
 import '../engine/provider_planner.dart';
+import '../engine/run_history.dart';
 import '../engine/safety_gate.dart';
 import '../engine/screen_privacy.dart';
 import '../engine/screen_capture.dart';
@@ -27,6 +29,7 @@ import '../models/screen_frame.dart';
 import '../models/strings.dart';
 import '../widgets/companion_overlay.dart';
 import '../widgets/update_dialog.dart';
+import 'history_screen.dart';
 import 'settings_screen.dart';
 
 /// Planner call shape (ProviderPlanner.plan), injectable for tests
@@ -52,6 +55,9 @@ class HomeScreen extends StatefulWidget {
     this.capabilities,
     this.tts,
     this.updateChecker,
+    this.historyStore,
+    this.brainChecker,
+    this.brainLauncher,
   });
 
   /// Injectable for tests; defaults are the real secure store, native
@@ -78,6 +84,15 @@ class HomeScreen extends StatefulWidget {
   /// Update checker for the opt-in auto-check on start (v0.7.0,
   /// default OFF); injectable for tests.
   final UpdateChecker? updateChecker;
+
+  /// Run-history store (v0.8.0); injectable for tests. Defaults to
+  /// secure storage (memory when the settings store is memory).
+  final RunHistoryStore? historyStore;
+
+  /// Desktop brain health checker / launcher (v0.8.0); injectable
+  /// for tests so no real brain or binary is needed.
+  final BrainStatusChecker? brainChecker;
+  final BrainLauncher? brainLauncher;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -144,6 +159,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<String> _excludedApps = const [];
   bool _autoCheckUpdates = false;
   bool _autoUpdateChecked = false;
+
+  // v0.8.0: run history (opt-in, default OFF) + desktop brain status.
+  bool _saveRunHistory = false;
+  bool _autoStartBrain = false;
+  List<RunHistoryEntry> _historyEntries = const [];
+  late RunHistoryStore _historyStore;
+  late final BrainStatusChecker _brainChecker;
+  late final BrainLauncher _brainLauncher;
+  BrainHealth _brainHealth = const BrainHealth(BrainHealthStatus.checking);
+  bool _brainChecking = false;
+  bool _brainStarting = false;
+  String? _brainLaunchDetail;
   bool _appBackgrounded = false;
 
   /// Continuous capture was started (or attempted) for the current
@@ -173,6 +200,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _executor = AgentExecutor(capabilities: _caps);
     _tts = widget.tts ?? SpeechOutput(capabilities: _caps);
     _store = widget.store ?? SecureSettingsStore();
+    _historyStore =
+        widget.historyStore ??
+        (widget.store is MemorySettingsStore
+            ? MemoryRunHistoryStore()
+            : SecureRunHistoryStore());
+    _brainChecker = widget.brainChecker ?? BrainStatusChecker();
+    _brainLauncher = widget.brainLauncher ?? BrainLauncher(capabilities: _caps);
     _continuous = ContinuousScreenCapture(
       capture: () => _screenCapture.captureContinuousFrame(),
       canCapture: _canCaptureContinuous,
@@ -192,13 +226,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
     );
     WidgetsBinding.instance.addObserver(this);
-    // Platforms with a voice route (native recognizer, or Windows
-    // record + local whisper via the brain) deliver events;
-    // elsewhere Talk explains plainly when tapped.
+    // Platforms with a voice route (native recognizer, or
+    // Windows/Linux record + local whisper via the brain) deliver
+    // events; elsewhere Talk explains plainly when tapped.
     if (_voice.supported) {
       _voiceSub = _voice.events.listen(_onVoiceEvent);
     }
     _loadSettings();
+    unawaited(_loadHistory());
   }
 
   @override
@@ -265,6 +300,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _continuous.stop();
     unawaited(_screenCapture.stopContinuousSession());
     unawaited(_tts.stop());
+    // Stop only a brain this app started; a brain the user started
+    // themselves keeps running.
+    unawaited(_brainLauncher.stop());
+    unawaited(_voice.dispose());
     _voiceSub?.cancel();
     _askController.dispose();
     _askFocus.dispose();
@@ -276,7 +315,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadSettings() async {
     try {
       final saved = await _store.load();
-      if (saved == null || !mounted) return;
+      if (saved == null || !mounted) {
+        // Still check the desktop brain on start (v0.8.0), with
+        // auto-start off until a saved toggle says otherwise.
+        unawaited(_checkBrain());
+        return;
+      }
       setState(() {
         _settings = saved.provider;
         _screen.sendEnabled = saved.sendScreenToModel;
@@ -290,6 +334,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _screen.privateMode = saved.privateMode;
         _excludedApps = saved.excludedApps;
         _autoCheckUpdates = saved.autoCheckUpdates;
+        _saveRunHistory = saved.saveRunHistory;
+        _autoStartBrain = saved.autoStartBrain;
         if (_privateMode) _screen.detach();
         _customPackText = saved.customPackText;
         _customPack = null;
@@ -309,10 +355,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // Opt-in auto update check (v0.7.0, default OFF): one GitHub
       // request after settings load; only a newer release is shown.
       unawaited(_maybeAutoCheckUpdates());
+      // Desktop brain status on start (v0.8.0): check /health, and
+      // launch a bundled brain only when the opt-in toggle is on.
+      unawaited(_checkBrain(autoStart: _autoStartBrain));
     } on SettingsStoreException catch (e) {
       // Secure storage unavailable: fall back to memory, say so plainly.
       _store = MemorySettingsStore();
       if (mounted) setState(() => _storageNote = e.message);
+      unawaited(_checkBrain());
     }
   }
 
@@ -332,6 +382,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           privateMode: _privateMode,
           excludedApps: _excludedApps,
           autoCheckUpdates: _autoCheckUpdates,
+          saveRunHistory: _saveRunHistory,
+          autoStartBrain: _autoStartBrain,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -352,6 +404,145 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final result = await (widget.updateChecker ?? UpdateChecker()).check();
     if (!mounted || !result.updateAvailable) return;
     await showUpdateCheckDialog(context, _s, result);
+  }
+
+  // ------------------------------------------------- brain status (v0.8.0)
+
+  /// Desktop platforms route screen/execution/voice through the
+  /// local Go brain; Android/iOS have no brain card.
+  bool get _brainRelevant => _caps.screenViaBrain;
+
+  /// Checks `GET /health` and updates the brain card. With
+  /// [autoStart] (the opt-in toggle, default OFF) a not-running
+  /// brain is launched from beside the executable when found.
+  /// A wrong response never launches a second brain.
+  Future<void> _checkBrain({bool autoStart = false}) async {
+    if (!_brainRelevant || _brainChecking || _brainStarting) return;
+    _brainChecking = true;
+    if (mounted) {
+      setState(
+        () => _brainHealth = const BrainHealth(BrainHealthStatus.checking),
+      );
+    }
+    final health = await _brainChecker.check();
+    _brainChecking = false;
+    if (!mounted) return;
+    setState(() => _brainHealth = health);
+    if (autoStart &&
+        _autoStartBrain &&
+        health.status == BrainHealthStatus.notRunning) {
+      await _startBrain();
+    }
+  }
+
+  /// Launches the bundled brain beside the app, then polls /health
+  /// until it answers or a few seconds pass. Plain failure detail
+  /// stays on the card; nothing is downloaded.
+  Future<void> _startBrain() async {
+    if (!_brainRelevant || _brainStarting) return;
+    _brainStarting = true;
+    if (mounted) setState(() => _brainLaunchDetail = null);
+    final result = await _brainLauncher.startIfBundled();
+    if (!mounted) {
+      _brainStarting = false;
+      return;
+    }
+    if (!result.ok) {
+      _brainStarting = false;
+      setState(() {
+        _brainLaunchDetail = result.outcome == BrainLaunchOutcome.notFound
+            ? _s.brainBundledMissing
+            : _s.brainLaunchFailed(result.detail);
+      });
+      return;
+    }
+    // Poll briefly: the brain needs a moment to bind the port.
+    for (var i = 0; i < 12; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) break;
+      final health = await _brainChecker.check();
+      if (!mounted) break;
+      setState(() => _brainHealth = health);
+      if (health.isOk) break;
+    }
+    _brainStarting = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _setAutoStartBrain(bool value) async {
+    setState(() => _autoStartBrain = value);
+    await _persistSettings();
+    if (!mounted) return;
+    if (value) {
+      if (_brainHealth.status == BrainHealthStatus.notRunning) {
+        await _startBrain();
+      } else if (_brainHealth.status == BrainHealthStatus.checking) {
+        await _checkBrain(autoStart: true);
+      }
+    } else if (_brainLauncher.launchedByUs) {
+      // Turning the toggle off stops a brain this app started.
+      await _brainLauncher.stop();
+      await _checkBrain();
+    }
+  }
+
+  // ------------------------------------------------ run history (v0.8.0)
+
+  Future<void> _loadHistory() async {
+    try {
+      final entries = await _historyStore.load();
+      if (mounted) setState(() => _historyEntries = entries);
+    } on RunHistoryStoreException catch (e) {
+      _historyStore = MemoryRunHistoryStore();
+      if (mounted) setState(() => _storageNote = e.message);
+    }
+  }
+
+  /// Records one finished run, only when the user opted in.
+  /// Redaction/capping happen in [RunHistoryEntry.fromRun]; no
+  /// screen image or API key is ever passed in.
+  Future<void> _recordHistory({
+    required String request,
+    required String modeLabel,
+    required String resultSummary,
+    required int stepsCount,
+  }) async {
+    if (!_saveRunHistory) return;
+    final entry = RunHistoryEntry.fromRun(
+      request: request,
+      modeLabel: modeLabel,
+      resultSummary: resultSummary,
+      stepsCount: stepsCount,
+    );
+    final entries = RunHistoryEntry.addTo(_historyEntries, entry);
+    if (mounted) setState(() => _historyEntries = entries);
+    try {
+      await _historyStore.save(entries);
+    } on RunHistoryStoreException catch (e) {
+      if (mounted) setState(() => _storageNote = e.message);
+    }
+  }
+
+  Future<void> _clearHistory() async {
+    try {
+      await _historyStore.clear();
+    } on RunHistoryStoreException catch (e) {
+      if (mounted) setState(() => _storageNote = e.message);
+    }
+    if (mounted) setState(() => _historyEntries = const []);
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => HistoryScreen(
+          strings: _s,
+          entries: _historyEntries,
+          savingEnabled: _saveRunHistory,
+          onClear: _clearHistory,
+        ),
+      ),
+    );
   }
 
   Future<void> _selectMode(AgentMode mode) async {
@@ -466,7 +657,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _stopVoice() async {
     if (!_listening) return;
-    // Windows: stop() records-out, transcribes via local whisper and
+    // Record route: stop() records-out, transcribes via local whisper and
     // emits transcribing/final; _listening clears on those events,
     // so only clear it here for the native route's best-effort stop.
     await _voice.stop();
@@ -839,8 +1030,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _stopRequested = false;
       _paused = false;
     });
+    final runModeLabel = _mode.label;
     final bench = BenchRecorder(clock: _clock)
-      ..startRun(request: request, modeLabel: _mode.label);
+      ..startRun(request: request, modeLabel: runModeLabel);
     _lastRequest = request;
     var executed = 0;
     var planned = 0;
@@ -1104,7 +1296,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         );
       }
-      return 'planning failed: ${e.message}';
+      final outcome = 'planning failed: ${e.message}';
+      await _recordHistory(
+        request: request,
+        modeLabel: runModeLabel,
+        resultSummary: outcome,
+        stepsCount: 0,
+      );
+      return outcome;
     }
     bench.recordPlan(_clock.nowMs() - planStart);
 
@@ -1277,10 +1476,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       );
     }
-    return _mode.executes
+    final outcome = _mode.executes
         ? '$executed executed, $skipped skipped, $failed failed'
-        : '$planned planned (${_mode.label}, nothing executed), '
+        : '$planned planned ($runModeLabel, nothing executed), '
               '$skipped skipped';
+    await _recordHistory(
+      request: request,
+      modeLabel: runModeLabel,
+      resultSummary: outcome,
+      stepsCount: plan.length,
+    );
+    return outcome;
   }
 
   // ---------------------------------------------------------- live session
@@ -1714,6 +1920,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           initialPrivateMode: _privateMode,
           initialExcludedApps: _excludedApps,
           initialAutoCheckUpdates: _autoCheckUpdates,
+          initialSaveRunHistory: _saveRunHistory,
           updateChecker: widget.updateChecker,
           store: _store,
         ),
@@ -1741,6 +1948,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _screen.privateMode = result.privateMode;
         _excludedApps = result.excludedApps;
         _autoCheckUpdates = result.autoCheckUpdates;
+        _saveRunHistory = result.saveRunHistory;
       });
       // Apply privacy changes immediately, mid-session included:
       // private mode drops any attached/pending frame and pauses
@@ -1851,6 +2059,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 TextButton(
                   onPressed: () => setState(() => _burmese = !_burmese),
                   child: Text(_burmese ? 'EN' : 'မြန်မာ'),
+                ),
+                IconButton(
+                  tooltip: s.runHistory,
+                  icon: const Icon(Icons.history_outlined),
+                  onPressed: _openHistory,
                 ),
                 IconButton(
                   tooltip: s.settings,
@@ -2283,6 +2496,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_brainRelevant) ...[_brainCard(s), const SizedBox(height: 16)],
         _companionCard(s),
         if (_lastBench != null) ...[const SizedBox(height: 16), _benchCard(s)],
         const SizedBox(height: 16),
@@ -2549,11 +2763,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'never capture or send the screen.\n\n'
                     'Voice: hold Talk on Android/macOS (English UI listens '
                     'in English, မြန်မာ UI in Burmese); the system speech '
-                    'service may process the audio. On Windows, Talk records '
-                    'the microphone and a local whisper server transcribes it '
-                    'through the Go brain on this machine (no partials; the '
-                    'brain and whisper must be running). On Linux and iOS voice '
-                    'is not available yet — typing always works. Heard words fill '
+                    'service may process the audio. On Windows and Linux, Talk '
+                    'records the microphone (Linux: arecord or parecord) and a '
+                    'local whisper server transcribes it through the Go brain '
+                    'on this machine (no partials; the brain and whisper must '
+                    'be running — the Desktop brain card shows whether the '
+                    'brain is up). On iOS voice is not available yet — typing '
+                    'always works. Heard words fill '
                     'the box; you check them and tap Run. Nothing runs by itself.\n\n'
                     'Settings and your API key are saved in this device\'s '
                     'secure storage. Permissions: microphone for Talk, '
@@ -2562,7 +2778,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'Drive/Background (Settings > Accessibility), and the '
                     'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
                     'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New: Windows voice (record + local whisper via the brain, final text only), a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'New: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo cannot), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -2587,7 +2803,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'စီမံနိုင်ပါတယ်။ Windows မှာ Talk က မိုက်ခရိုဖုန်းကို '
                     'မှတ်တမ်းတင်ပြီး ဒီစက်ထဲက whisper server က Go brain ကနေ '
                     'စာသားပြောင်းပါတယ် (ကြားစာ မပြပါ၊ brain နဲ့ whisper '
-                    'run ထားရပါမယ်)။ Linux/iOS မှာ အသံ မရသေးပါ — ရိုက်တာက '
+                    'run ထားရပါမယ်)။ Linux မှာလည်း arecord သို့မဟုတ် '
+                    'parecord နဲ့ မှတ်တမ်းတင်ပြီး အဲဒီလိုပဲ စာသားပြောင်းပါတယ် '
+                    '(Desktop brain ကတ်က brain run နေလား ပြပါတယ်)။ '
+                    'iOS မှာ အသံ မရသေးပါ — ရိုက်တာက '
                     'အမြဲ ရပါတယ်။ ကြားတဲ့စာက ကွက်ထဲ ဝင်ပြီး စစ်ပြီး Run '
                     'နှိပ်ရပါတယ်။ အလိုအလျောက် မလုပ်ပါ။\n\n'
                     'ဆက်တင်နဲ့ API key ကို စက်ရဲ့ လုံခြုံသိမ်းဆည်းမှုမှာ '
@@ -2595,7 +2814,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
                     'Drive/Background အတွက် accessibility service '
                     '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nအသစ်: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo မရပါ)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
+                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nအသစ်: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo မရပါ)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
               ),
             ),
             const SizedBox(height: 12),
@@ -2829,6 +3048,163 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Desktop brain status card (v0.8.0): /health result in plain
+  /// words, start instructions with a copyable command, a Start
+  /// button when a bundled brain sits beside the app, and the
+  /// auto-start toggle (default OFF).
+  Widget _brainCard(AppStrings s) {
+    final scheme = Theme.of(context).colorScheme;
+    final health = _brainHealth;
+    final bundled = _brainLauncher.findBundled();
+    final command = BrainStatusChecker.startCommand(_caps.platform);
+    final (icon, color, message) = switch (health.status) {
+      BrainHealthStatus.checking => (
+        Icons.hourglass_top_outlined,
+        scheme.primary,
+        s.brainChecking,
+      ),
+      BrainHealthStatus.ok => (
+        Icons.check_circle_outline,
+        Colors.green,
+        s.brainOk(health.version),
+      ),
+      BrainHealthStatus.notRunning => (
+        Icons.cloud_off_outlined,
+        scheme.error,
+        s.brainNotRunning,
+      ),
+      BrainHealthStatus.wrongResponse => (
+        Icons.warning_amber_outlined,
+        scheme.error,
+        s.brainWrongResponse(health.detail),
+      ),
+      BrainHealthStatus.timeout => (
+        Icons.timer_off_outlined,
+        scheme.error,
+        s.brainTimeout,
+      ),
+    };
+    final showStartHelp =
+        health.status != BrainHealthStatus.ok &&
+        health.status != BrainHealthStatus.checking;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.hub_outlined, color: color),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.brainTitle,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (_brainChecking || _brainStarting)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: color, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text(message)),
+              ],
+            ),
+            if (_brainLaunchDetail != null) ...[
+              const SizedBox(height: 8),
+              Text(_brainLaunchDetail!, style: TextStyle(color: scheme.error)),
+            ],
+            if (showStartHelp) ...[
+              const SizedBox(height: 8),
+              Text(
+                bundled != null ? s.brainBundledFound : s.brainBundledMissing,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Text(s.brainStartInstructions),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: SelectableText(
+                  command,
+                  style: const TextStyle(fontFamily: 'monospace'),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: (_brainChecking || _brainStarting)
+                      ? null
+                      : () => _checkBrain(),
+                  icon: const Icon(Icons.refresh_outlined),
+                  label: Text(s.brainCheckAgain),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                ),
+                if (showStartHelp)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: command));
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(s.brainCommandCopied)),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_outlined),
+                    label: Text(s.brainCopyCommand),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
+                  ),
+                if (health.status == BrainHealthStatus.notRunning &&
+                    bundled != null)
+                  FilledButton.icon(
+                    onPressed: _brainStarting ? null : _startBrain,
+                    icon: const Icon(Icons.play_arrow_outlined),
+                    label: Text(s.brainStartNow),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                    ),
+                  ),
+              ],
+            ),
+            const Divider(height: 32),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _autoStartBrain,
+              onChanged: _brainStarting ? null : _setAutoStartBrain,
+              secondary: const Icon(Icons.rocket_launch_outlined),
+              title: Text(s.autoStartBrain),
+              subtitle: Text(s.autoStartBrainHint),
+            ),
           ],
         ),
       ),
