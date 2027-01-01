@@ -235,6 +235,165 @@ void main() {
       expect(VoiceInput.initialBurmeseForLocale(null), isFalse);
     });
 
+    group('system voice-dialog fallback (v1.0.1)', () {
+      test('only CLIENT_ERROR / RECOGNIZER_BUSY fall back to dialog', () {
+        expect(
+          VoiceInput.shouldUseSystemDialogFallback('CLIENT_ERROR'),
+          isTrue,
+        );
+        expect(
+          VoiceInput.shouldUseSystemDialogFallback('RECOGNIZER_BUSY'),
+          isTrue,
+        );
+        for (final code in [
+          'PERMISSION_DENIED',
+          'NO_SPEECH',
+          'LANGUAGE_UNAVAILABLE',
+          'NETWORK',
+          'AUDIO_ERROR',
+          'VOICE_DIALOG_CANCELLED',
+          null,
+        ]) {
+          expect(
+            VoiceInput.shouldUseSystemDialogFallback(code),
+            isFalse,
+            reason: '$code must not open the dialog',
+          );
+        }
+      });
+
+      test('SYSTEM_DIALOG started keeps partial, dialog final settles', () {
+        final started = VoiceEvent.parse({
+          'type': 'started',
+          'code': 'SYSTEM_DIALOG',
+          'message': 'The system voice dialog opened — speak there.',
+        });
+        expect(started.type, VoiceEventType.started);
+        expect(started.code, VoiceInput.systemDialogCode);
+        expect(started.message, contains('system voice dialog'));
+
+        final t = VoiceTranscript();
+        t.apply(const VoiceEvent(VoiceEventType.started));
+        t.apply(const VoiceEvent(VoiceEventType.partial, text: 'open chrom'));
+        // Error-5 takeover must not wipe what was already heard.
+        t.apply(started);
+        expect(t.listening, isTrue);
+        expect(t.liveText, 'open chrom');
+        final fin = VoiceEvent.parse({'type': 'final', 'text': 'open chrome'});
+        t.apply(fin);
+        expect(t.listening, isFalse);
+        expect(t.finalText, 'open chrome');
+      });
+
+      test('dialog cancel / no-dialog errors are plain in EN and MM', () {
+        final cancel = VoiceEvent.parse({
+          'type': 'error',
+          'code': 'VOICE_DIALOG_CANCELLED',
+          'message': 'closed',
+        });
+        expect(cancel.code, 'VOICE_DIALOG_CANCELLED');
+        expect(
+          VoiceInput.friendlyError(cancel.code, burmese: false),
+          contains('nothing was recorded'),
+        );
+        expect(
+          VoiceInput.friendlyError(cancel.code, burmese: true),
+          contains('System voice dialog'),
+        );
+        final noDialog = VoiceInput.friendlyError(
+          'VOICE_DIALOG_UNAVAILABLE',
+          burmese: false,
+          locale: 'my-MM',
+        );
+        expect(noDialog, contains('error 5'));
+        expect(noDialog, contains('no system voice dialog'));
+        expect(noDialog, contains('microphone permission'));
+        expect(noDialog, contains('no Burmese voice'));
+        expect(
+          VoiceInput.friendlyError(
+            'VOICE_DIALOG_UNAVAILABLE',
+            burmese: true,
+            locale: 'my-MM',
+          ),
+          contains('မိုက်ခရိုဖုန်း'),
+        );
+        // Error 5 that reaches the user says the dialog was tried.
+        expect(
+          VoiceInput.friendlyError('CLIENT_ERROR', burmese: false),
+          contains('system voice dialog was tried'),
+        );
+      });
+
+      test('diagnostics parse + summary name component and mic state', () {
+        final diag = VoiceDiagnostics.parse({
+          'recognizerAvailable': true,
+          'recognizerComponent':
+              'com.google.android.googlequicksearchbox/'
+              'com.google.android.voicesearch.serviceapi.GoogleRecognitionService',
+          'dialogComponent':
+              'com.google.android.googlequicksearchbox/'
+              'com.google.android.voicesearch.intentapi.IntentApiActivity',
+          'micPermission': 'granted',
+          'micPermissionRationale': false,
+        });
+        expect(diag, isNotNull);
+        expect(diag!.recognizerAvailable, isTrue);
+        expect(diag.summaryLine, contains('recognizer available'));
+        expect(diag.summaryLine, contains('GoogleRecognitionService'));
+        expect(diag.summaryLine, contains('system voice dialog'));
+        expect(diag.summaryLine, contains('microphone permission granted'));
+
+        final broken = VoiceDiagnostics.parse({
+          'recognizerAvailable': false,
+          'micPermission': 'denied',
+        })!;
+        expect(broken.summaryLine, contains('recognizer not available'));
+        expect(broken.summaryLine, contains('none found'));
+        expect(broken.summaryLine, contains('microphone permission denied'));
+        expect(VoiceDiagnostics.parse(null), isNull);
+        expect(VoiceDiagnostics.parse('nope'), isNull);
+      });
+
+      test('diagnostics() goes through the voice channel', () async {
+        const channel = MethodChannel('mm_freefall/voice');
+        final calls = <MethodCall>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              calls.add(call);
+              return {
+                'recognizerAvailable': false,
+                'recognizerComponent': null,
+                'dialogComponent': 'com.example.voice/.DialogActivity',
+                'micPermission': 'denied',
+                'micPermissionRationale': true,
+              };
+            });
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null),
+        );
+        final voice = VoiceInput(channel: channel, nativeSupported: true);
+        final diag = await voice.diagnostics();
+        expect(calls.map((c) => c.method), ['diagnostics']);
+        expect(diag!.recognizerAvailable, isFalse);
+        expect(diag.dialogComponent, 'com.example.voice/.DialogActivity');
+        expect(diag.micPermission, 'denied');
+      });
+
+      test('diagnostics() is null without a native handler', () async {
+        const channel = MethodChannel('mm_freefall/voice_unwired_test');
+        final voice = VoiceInput(channel: channel, nativeSupported: true);
+        expect(await voice.diagnostics(), isNull);
+        final recordRoute = VoiceInput(
+          nativeSupported: false,
+          viaBrainWhisper: true,
+        );
+        expect(await recordRoute.diagnostics(), isNull);
+      });
+    });
+
     test('native cancel discards via the cancel channel method', () async {
       const channel = MethodChannel('mm_freefall/voice');
       final calls = <MethodCall>[];

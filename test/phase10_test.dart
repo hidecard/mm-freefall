@@ -425,6 +425,9 @@ void main() {
         sendScreenToModel: false,
         privateMode: true,
         accessibilityStatus: 'disabled (Drive/Background will fail)',
+        voiceStatus:
+            'recognizer not available; system voice dialog '
+            'com.example.voice/.DialogActivity; microphone permission denied',
         lastError: 'Plan — provider said api_key=sk-secret-key-123 wrong',
         logTail: [
           entry('Newest', StepStatus.failed, 'Bearer sk-secret-key-123 boom'),
@@ -439,6 +442,8 @@ void main() {
       expect(report, contains('Provider model: gpt-4o-mini'));
       expect(report, contains('API key: set (not shown)'));
       expect(report, contains('Android accessibility service: disabled'));
+      expect(report, contains('Voice: recognizer not available'));
+      expect(report, contains('microphone permission denied'));
       expect(report, contains('Last error:'));
       expect(report, isNot(contains('sk-secret-key-123')));
       expect(report, isNot(contains('hunter2')));
@@ -788,7 +793,7 @@ void main() {
       await tester.pump();
       expect(copied, isNotNull);
       expect(copied, contains('Mm Freefall diagnostics'));
-      expect(copied, contains('App version: 1.0.0'));
+      expect(copied, contains('App version: 1.0.1'));
       expect(copied, contains('Platform: Linux'));
       expect(copied, contains('Desktop brain:'));
       expect(copied, isNot(contains('sk-secret-key-123')));
@@ -842,11 +847,11 @@ void main() {
     });
   });
 
-  group('v1.0.0 version', () {
-    test('app version is 1.0.0 and pubspec build is +11', () {
-      expect(UpdateChecker.currentAppVersion, '1.0.0');
+  group('v1.0.1 version', () {
+    test('app version is 1.0.1 and pubspec build is +12', () {
+      expect(UpdateChecker.currentAppVersion, '1.0.1');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.0.0+11'));
+      expect(pubspec, contains('version: 1.0.1+12'));
     });
   });
 
