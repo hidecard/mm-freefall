@@ -4,7 +4,8 @@ import 'dart:io';
 
 import 'platform_capabilities.dart';
 
-/// Desktop Go brain status + optional launch (v0.8.0).
+/// Desktop Go brain status + optional launch (v0.8.0; Zepa bridge
+/// status in the card since v0.9.0).
 ///
 /// On desktop, screen attach, Background/Drive execution and
 /// Windows/Linux voice transcription all go through the local Go
@@ -34,12 +35,28 @@ import 'platform_capabilities.dart';
 enum BrainHealthStatus { checking, ok, notRunning, wrongResponse, timeout }
 
 class BrainHealth {
-  const BrainHealth(this.status, {this.version, this.detail});
+  const BrainHealth(
+    this.status, {
+    this.version,
+    this.detail,
+    this.zepaBridgeStatus,
+    this.zepaBridgeSource,
+  });
 
   final BrainHealthStatus status;
 
   /// Brain version from `/health`, when it reported one.
   final String? version;
+
+  /// Zepa policy bridge status from `/health` (v0.9.0):
+  /// `ready` | `misconfigured` | `disabled`, or null when an
+  /// older brain did not report it (unknown, never guessed).
+  final String? zepaBridgeStatus;
+
+  /// Where the bridge pair came from: `bundled` (auto-detected
+  /// beside the brain, the desktop-package default) | `env`
+  /// (explicit MM_FREEFALL_ZEPA_BIN/PACK) | `off`.
+  final String? zepaBridgeSource;
 
   /// Plain technical detail for wrong-response/timeout, e.g.
   /// `HTTP 404` or the body's own error text (shortened).
@@ -119,11 +136,19 @@ class BrainStatusChecker {
       );
     }
     final version = decoded['version'];
+    final map = decoded;
+    String? field(String key) {
+      final value = map[key];
+      return value is String && value.trim().isNotEmpty ? value.trim() : null;
+    }
+
     return BrainHealth(
       BrainHealthStatus.ok,
       version: version is String && version.trim().isNotEmpty
           ? version.trim()
           : null,
+      zepaBridgeStatus: field('zepa_bridge_status'),
+      zepaBridgeSource: field('zepa_bridge_source'),
     );
   }
 
