@@ -813,6 +813,195 @@ class AppStrings {
   );
   String get viewDiagnostics => pick('View', 'ကြည့်ပါ');
 
+  // Routines + background/companion (v1.1.0).
+  String get routines => pick('Routines', 'Routine များ');
+  String get routinesHint => pick(
+    'Save a named list of commands (English or Burmese, one per '
+        'line) and run it again with one tap. Each line is an '
+        'instant command or an offline Demo request — routines '
+        'never call a provider and never send a screen. A run '
+        'follows the current mode: Dry-run/Guide only plan, '
+        'Background/Drive act after your consent, and every step '
+        'passes the safety gate — send, delete, pay, submit and '
+        'screenshot still ask first, every run. Password steps '
+        'are rejected and never saved. Routines are kept in this '
+        "device's secure storage.",
+    'အမိန့်စာရင်းကို နာမည်ပေးပြီး သိမ်းထားပါ (အင်္ဂလိပ် သို့မဟုတ် '
+        'မြန်မာ၊ တစ်ကြောင်းတစ်ခု)၊ တစ်ချက်နှိပ်ရုံနဲ့ ပြန် '
+        'လုပ်နိုင်ပါတယ်။ တစ်ကြောင်းချင်းက အမြန်အမိန့် သို့မဟုတ် '
+        'offline Demo တောင်းဆိုချက်ပါ — routine တွေက provider ကို '
+        'ဘယ်တော့မှ မခေါ်ပါ၊ မျက်နှာပြင်ကိုလည်း မပို့ပါ။ '
+        'လုပ်တဲ့အခါ လက်ရှိပုံစံကို လိုက်ပါတယ်: Dry-run/Guide က '
+        'အစီအစဉ်ပဲ ပြတယ်၊ Background/Drive က ခွင့်ပြုပြီးမှ '
+        'လုပ်တယ်၊ အဆင့်တိုင်း လုံခြုံရေး စစ်ဆေးမှုကို '
+        'ဖြတ်ပါတယ် — send, delete, pay, submit, screenshot က '
+        'အကြိမ်တိုင်း အရင် မေးဆဲပါ။ စကားဝှက် အဆင့်တွေကို '
+        'ငြင်းပြီး ဘယ်တော့မှ မသိမ်းပါ။ Routine တွေကို ဒီစက်ရဲ့ '
+        'လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်။',
+  );
+  String get noRoutines => pick(
+    'No routines yet. Tap "New routine" and write one command '
+        'per line, for example "open Chrome" then "အောက်ဆင်း".',
+    'Routine မရှိသေးပါ။ "Routine အသစ်" နှိပ်ပြီး တစ်ကြောင်း '
+        'အမိန့်တစ်ခု ရေးပါ၊ ဥပမာ "open Chrome" ပြီးရင် '
+        '"အောက်ဆင်း"။',
+  );
+  String get newRoutine => pick('New routine', 'Routine အသစ်');
+  String get editRoutine => pick('Edit routine', 'Routine ပြင်ပါ');
+  String get routineName => pick('Routine name', 'Routine နာမည်');
+  String get routineSteps => pick(
+    'Steps (one command per line)',
+    'အဆင့်များ (တစ်ကြောင်း အမိန့်တစ်ခု)',
+  );
+  String get routineStepsHint => pick(
+    'scroll down\nအောက်ဆင်း\nopen Chrome and search for weather',
+    'scroll down\nအောက်ဆင်း\nopen Chrome and search for weather',
+  );
+  String get saveRoutine => pick('Save routine', 'Routine သိမ်းပါ');
+  String get runRoutine => pick('Run', 'လုပ်ပါ');
+  String get deleteRoutine => pick('Delete routine', 'Routine ဖျက်ပါ');
+  String deleteRoutineBody(String name) => pick(
+    'Delete the routine "$name"? This cannot be undone.',
+    '"$name" routine ကို ဖျက်မလား? ပြန်ယူလို့ မရပါ။',
+  );
+  String routineStepsCount(int count) =>
+      pick('$count step${count == 1 ? '' : 's'}', 'အဆင့် $count ခု');
+  String get importRoutines => pick('Import', 'ထည့်ပါ');
+  String get exportRoutines => pick('Export', 'ထုတ်ပါ');
+  String get importRoutinesHint => pick(
+    'Paste exported routine text. Imported routines are checked '
+        'like saved ones (limits, no password steps) and added to '
+        'your list; a name that already exists is renamed with a '
+        'number. Nothing runs on import.',
+    'ထုတ်ထားတဲ့ routine စာသားကို ကူးထည့်ပါ။ ထည့်တဲ့ routine '
+        'တွေကို သိမ်းထားတာတွေလိုပဲ စစ်ပါတယ် (ကန့်သတ်ချက်၊ '
+        'စကားဝှက် အဆင့် မပါ)၊ စာရင်းထဲ ထည့်ပါတယ်၊ ရှိပြီးသား '
+        'နာမည်ဆိုရင် နံပါတ်တပ်ပြီး ပြောင်းပါတယ်။ ထည့်ရုံနဲ့ '
+        'ဘာမှ မလုပ်ပါ။',
+  );
+  String get exportRoutinesHint => pick(
+    'Copy this text to keep or share your routines. Anyone '
+        'pasting it into Mm Freefall gets the same steps — risky '
+        'steps still ask before they run.',
+    'Routine တွေ သိမ်းဖို့ သို့မဟုတ် မျှဝေဖို့ ဒီစာသားကို '
+        'ကူးပါ။ Mm Freefall ထဲ ကူးထည့်သူက အဆင့်တွေ အတူတူ '
+        'ရပါမယ် — အန္တရာယ်ရှိတဲ့ အဆင့်က မလုပ်ခင် မေးဆဲပါ။',
+  );
+  String get copyRoutines => pick('Copy routines', 'Routine တွေ ကူးပါ');
+  String get routinesCopied => pick(
+    'Routines copied to clipboard.',
+    'Routine တွေ clipboard ဆီ ကူးပြီးပါပြီ။',
+  );
+  String routinesImported(int count) => pick(
+    'Imported $count routine${count == 1 ? '' : 's'}. Nothing was run.',
+    'Routine $count ခု ထည့်ပြီးပါပြီ။ ဘာမှ မလုပ်ပါ။',
+  );
+  String get routinesFull => pick(
+    'Routine list is full (20). Delete one before adding another.',
+    'Routine စာရင်း ပြည့်နေပါတယ် (၂၀)။ နောက်တစ်ခု မထည့်ခင် တစ်ခု ဖျက်ပါ။',
+  );
+
+  String get backgroundTitle =>
+      pick('Background mode on Android', 'Android မှာ Background ပုံစံ');
+  String get autoMinimize => pick(
+    'Auto-minimize in Background mode',
+    'Background ပုံစံမှာ အလိုအလျောက် ချုံ့ပါ',
+  );
+  String get autoMinimizeHint => pick(
+    'Off by default. When on (Android only), starting a '
+        'Background-mode run sends Mm Freefall to the back so it '
+        'does not cover the app it is acting in. It stays in '
+        'front when a step needs your confirmation (send, '
+        'delete, pay, submit, screenshot), so that dialog is '
+        'always reachable, and it never minimizes for Dry-run, '
+        'Guide, Drive or a live session. Come back from Recents '
+        'or the app icon to see the log and Stop.',
+    'ပုံမှန် ပိတ်ထားပါတယ်။ ဖွင့်ထားရင် (Android ပဲ) '
+        'Background ပုံစံ run စတဲ့အခါ Mm Freefall က နောက်ကို '
+        'သွားပြီး လုပ်နေတဲ့ app ကို မဖုံးပါ။ အဆင့်တစ်ခုက '
+        'အတည်ပြုချက် လိုရင် (send, delete, pay, submit, '
+        'screenshot) ရှေ့မှာပဲ နေပါတယ်၊ အဲဒီ dialog ကို '
+        'အမြဲ ရောက်နိုင်အောင်ပါ။ Dry-run, Guide, Drive သို့မဟုတ် '
+        'live session အတွက် ဘယ်တော့မှ မချုံ့ပါ။ မှတ်တမ်းနဲ့ '
+        'Stop ကြည့်ဖို့ Recents သို့မဟုတ် app icon ကနေ '
+        'ပြန်လာပါ။',
+  );
+  String get autoMinimizeConsentTitle => pick(
+    'Auto-minimize — please confirm',
+    'အလိုအလျောက် ချုံ့မယ် — အတည်ပြုပါ',
+  );
+  String get autoMinimizeConsentBody => pick(
+    'In Background mode, Mm Freefall will move itself to the '
+        'back when a run starts, and carry out the consented '
+        'steps in other apps through the accessibility service. '
+        'Risky steps still ask first — and when a plan contains '
+        'one, the app stays in front so you can answer. '
+        'Passwords are always refused.\n\n'
+        'While minimized you will not see the step log or the '
+        'Stop button. Return from Recents or the app icon any '
+        'time; the log shows what ran, and Stop works there. '
+        'You can turn this off here at any time.',
+    'Background ပုံစံမှာ run စရင် Mm Freefall က နောက်ကို '
+        'သွားပြီး ခွင့်ပြုထားတဲ့ အဆင့်တွေကို တခြား app တွေမှာ '
+        'accessibility service ကနေ လုပ်ပေးပါမယ်။ '
+        'အန္တရာယ်ရှိတဲ့ အဆင့်က အရင် မေးဆဲပါ — အစီအစဉ်မှာ '
+        'ပါရင် app က ရှေ့မှာပဲ နေပြီး ဖြေနိုင်ပါတယ်။ '
+        'စကားဝှက်ကို အမြဲ ငြင်းပါတယ်။\n\n'
+        'ချုံ့ထားချိန်မှာ အဆင့် မှတ်တမ်းနဲ့ Stop ခလုတ်ကို '
+        'မမြင်ရပါ။ Recents သို့မဟုတ် app icon ကနေ အချိန်မရွေး '
+        'ပြန်လာပါ၊ ဘာလုပ်ခဲ့လဲ မှတ်တမ်းမှာ ပြပြီး Stop က '
+        'အဲဒီမှာ အလုပ်လုပ်ပါတယ်။ ဒါကို ဒီမှာပဲ အချိန်မရွေး '
+        'ပိတ်နိုင်ပါတယ်။',
+  );
+  String get autoMinimizeConsentYes =>
+      pick('I understand, turn it on', 'နားလည်ပါတယ်၊ ဖွင့်ပါ');
+  String get overlayTitle => pick(
+    'Overlay permission (draw over other apps)',
+    'Overlay ခွင့်ပြုချက် (တခြား app ပေါ် ဆွဲပါ)',
+  );
+  String get overlayGranted => pick(
+    'Allowed — Android says Mm Freefall may draw over other '
+        'apps. This version still does not draw a floating '
+        'window; the companion stays in this app.',
+    'ခွင့်ပြုထားပါတယ် — Android က Mm Freefall ကို တခြား app '
+        'ပေါ် ဆွဲခွင့်ရှိတယ်လို့ ပြောပါတယ်။ ဒီဗားရှင်းက '
+        'floating window မဆွဲသေးပါ၊ အဖော်က ဒီ app ထဲမှာပဲ '
+        'နေပါတယ်။',
+  );
+  String get overlayDenied => pick(
+    'Not allowed — Mm Freefall cannot draw over other apps. '
+        'That changes nothing today: the companion preview '
+        'stays in this app, and Background/Drive use the '
+        'accessibility service, not an overlay.',
+    'ခွင့်မပြုပါ — Mm Freefall က တခြား app ပေါ် ဆွဲလို့ '
+        'မရပါ။ ဒီနေ့ ဘာမှ မပြောင်းပါ: အဖော် အကြိုမြင်ကွင်းက '
+        'ဒီ app ထဲမှာပဲ နေပြီး Background/Drive က overlay '
+        'မဟုတ်ဘဲ accessibility service ကို သုံးပါတယ်။',
+  );
+  String get overlayUnknown => pick(
+    'Could not check the overlay permission on this device. '
+        'The companion preview stays in this app either way.',
+    'ဒီစက်မှာ overlay ခွင့်ပြုချက် စစ်လို့ မရပါ။ အဖော် '
+        'အကြိုမြင်ကွင်းက ဒီ app ထဲမှာပဲ နေပါတယ်။',
+  );
+  String get openOverlaySettings =>
+      pick('Open overlay settings', 'Overlay settings ဖွင့်ပါ');
+  String get overlayOpenFailed => pick(
+    'Android would not open the overlay settings from here. '
+        'Open them yourself: Settings > Apps > Mm Freefall > '
+        'Draw over other apps (wording varies by phone).',
+    'Android က ဒီကနေ overlay settings ဖွင့်မပေးပါ။ '
+        'ကိုယ်တိုင် ဖွင့်ပါ: Settings > Apps > Mm Freefall > '
+        'Draw over other apps (ဖုန်းအလိုက် စာသား ကွာနိုင်ပါတယ်)။',
+  );
+  String get companionInAppNote => pick(
+    'In-app companion: it shows the current step and where it '
+        'would act. It does not float over other apps in this '
+        'version.',
+    'App ထဲက အဖော်: လက်ရှိ အဆင့်နဲ့ ဘယ်မှာ လုပ်မလဲ '
+        'ပြပါတယ်။ ဒီဗားရှင်းမှာ တခြား app ပေါ် မပေါ်ပါ။',
+  );
+
   String modeExplanation(String modeName) => switch (modeName) {
     'dryRun' => pick(
       'Dry-run: plans the steps and shows them. Nothing on your device is touched.',
