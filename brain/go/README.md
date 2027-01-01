@@ -33,6 +33,23 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 12 (1.2.0) adds the **overlay + schedule policy** and
+**routine import**. The overlay is opt-in display/control only
+and needs the OS overlay permission (denied/unknown = in-app
+companion only, never a guessed grant); showing, hiding or
+timing it out is not consent and never confirms a risky step. A
+schedule is a reminder only, never a trigger: at its time it may
+only prompt, a missed/ignored prompt does nothing and never
+catches up, and creating one is not consent. The brain serves
+this read-only at `GET /v1/policy/overlay-schedule` — it stores
+no schedule and draws no overlay. `POST /v1/routines/import`
+takes a version-1 export and re-validates/re-gates every routine
+(exported ids/risks/counts/`needs_confirmation` ignored and
+recomputed); one secret/refused step, duplicate name or over-cap
+import stores nothing (atomic), and importing runs/schedules
+nothing. Same decisions in Rust (`overlay_schedule`, `routine`
+import) and Zepa (`overlay-schedule.zp`, `routines.zp`).
+
 Phase 11 (1.1.0) adds **routines**: named saved step sequences
 (`POST/GET/DELETE /v1/routines`, `POST /v1/routines/validate`,
 `GET /v1/routines/export?format=json|text`). Explicit-save only,
@@ -288,7 +305,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "1.1.0",
+{"ok": true, "service": "mm-freefall-brain", "version": "1.2.0",
  "zepa_bridge_status": "ready", "zepa_bridge_source": "bundled"}
 ```
 
@@ -590,7 +607,7 @@ Kinds are `plan|execute|manual`; unknown kinds, empty or
 over-long text are `400`. Bench records stay separate and
 metadata-only.
 
-### `POST/GET/DELETE /v1/routines` (+ validate, export)
+### `POST/GET/DELETE /v1/routines` (+ validate, export, import)
 
 Routines (Phase 11): named step sequences a person explicitly
 saves to re-use. Memory only — gone when the process stops, never
@@ -615,7 +632,8 @@ steps (send/delete/pay/submit wording, screenshot) may be saved;
 the routine then carries `"needs_confirmation": true`.
 
 **Saving is not consent.** No routine endpoint executes, schedules
-or triggers anything, and there is no auto-run. Running a routine
+or triggers anything, and there is no auto-run (a schedule is a
+reminder only — see the overlay/schedule policy below). Running a routine
 means sending its `actions` to `POST /v1/execute`, where mode and
 `confirmed_risky` are decided fresh and every step passes the
 gate (and the escalate-only Zepa bridge) again.
@@ -635,11 +653,31 @@ POST /v1/routines {"name": "Morning setup",
 POST /v1/routines/validate  -> {"valid": true, "routine": {...}, "policy": {...}}
 GET  /v1/routines/export             -> {"version": 1, "routines": [...], ...}
 GET  /v1/routines/export?format=text -> plain text, steps as protocol lines
+POST /v1/routines/import             -> 201 {"routines": [...], "imported": n, ...}
 ```
 
 Export is data only; it contains the typed text of steps (secrets
-were rejected at save time), so share it carefully. There is no
-import yet — an importer must re-validate and re-gate every step.
+were rejected at save time), so share it carefully. Import
+(Phase 12) accepts that version-1 JSON export only (256KB cap)
+and trusts none of it: every routine is judged again through the
+same validation + gate, exported ids/risks/counts/policy are
+ignored and recomputed, and the import is atomic — a
+secret/refused step (`400`), a duplicate name in the file or
+against the book (`409`), exceeding the 20-routine cap (`409`)
+or an unknown export version (`400`) stores nothing. Imported
+routines get fresh ids/timestamps and still run only through
+`POST /v1/execute` with fresh confirmation.
+
+### `GET /v1/policy/overlay-schedule`
+
+Read-only Phase 12 policy (EN + MM) for clients to display: the
+overlay is opt-in display/control only and needs the OS overlay
+permission (denied/unknown = no floating window, in-app
+companion only; visibility/timeout never confirms), and a
+schedule is a reminder only, never a trigger or auto-run (a
+missed prompt never catches up). Running still needs explicit
+confirmation now, a fresh mode and the gate on every step. The
+brain stores no schedule and draws no overlay.
 
 ### `GET /v1/bench`
 
