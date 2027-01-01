@@ -152,6 +152,32 @@ Known limits of v0.1.0 (stated plainly, not hidden):
   + `voice-demo`. `doctor` whisper status:
   listening / not_running / invalid_url + expected format.
 
+### Phase 8 — History, seed packs, Zepa bridge (v0.8.0)
+
+- [x] Opt-in history ring in the Go brain: `save_history: true`
+  on plan/execute or explicit `POST /v1/history`; off by default,
+  memory only, redacted before storage, last 20, `GET` serves
+  entries + policy (EN/MM), `DELETE` clears. Rust `history`
+  module + `history-demo`, Zepa `history-packs.zp` mirror the
+  same rules.
+- [x] Three new seed packs (`developer-tools` 40, `study-focus`
+  30, `accessibility-basics` 30 entries; registry now 6 packs /
+  163 entries), SHA-256 index over LF bytes, both validators
+  (Go + Rust) pass on every pack.
+- [x] Brain-Zepa bridge (design: docs/ZEPA_RUNTIME_TEST.md):
+  opt-in `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK`,
+  built-in gate first, escalate-only `max()` combination, 2s
+  timeout, scrubbed env (only `FREEFALL_WORDING` probe input;
+  no typed/screen text, no secrets), fallback to the built-in
+  gate on any error, `doctor` reports bridge status. Trusted
+  `zepa/policy-decision.zp` probe pack; word lists pinned to
+  `safety-policy.zp` by test. Native zepa 2.14.0 runs all
+  11 packs; WASM runs 10/11 (policy-decision needs native env
+  access, blocked in WASM untrusted mode — stated, not hidden).
+  Honest limits: no macOS zepa binary yet, substring matching
+  can add false-positive confirmations, history is memory-only
+  by design.
+
 ### Phase 6 — Screen streaming + privacy (v0.6.0, shipped)
 
 - [x] Continuous screen in Live, change-gated, never sent alone.

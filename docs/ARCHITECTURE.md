@@ -22,8 +22,11 @@
   (click / swipe / back / home / recents), user-enabled in Settings.
 
   Rust core = the shared rules, pure and tested:
-  protocol · grammar (EN+MM) · safety gate · decider · timing.
-  Zepa packs = the same rules as editable .zp files.
+  protocol · grammar (EN+MM) · safety gate · decider · timing ·
+  history policy. Zepa packs = the same rules as editable .zp
+  files; the optional brain-Zepa bridge (opt-in env) runs one
+  trusted policy pack as an escalate-only second opinion after
+  the built-in gate, never instead of it.
 ```
 
 ## The one-command-per-line protocol

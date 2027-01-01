@@ -15,6 +15,9 @@ tells you that before the first send.
 | Voice (Android/macOS) | Audio to the OS speech service you enabled | Your device OS speech service |
 | Screen attach (v0.2) | One frame, only when you attached it and send-screen is ON | Your chosen provider |
 | Whisper-local transcribe | Audio to 127.0.0.1 only, redirects/proxies refused | Your own machine |
+| Update check (v0.7) | One metadata request, no key/token | GitHub releases API |
+| History (v0.8) | Nothing sent; saved only if you opt in (`save_history`), redacted, memory only, last 20 | Your own machine |
+| Zepa bridge (v0.8, opt-in) | One step's wording (label/chord only; never typed/screen text or secrets) to a local process you configured | Your own machine |
 
 Details:
 
@@ -27,7 +30,11 @@ Details:
 - **The Go brain** logs method/path/status only — not request text,
   not keys. It binds localhost by default; binding elsewhere is your
   explicit choice and your responsibility.
-- **No account, no analytics, no tracking** in v0.1.0.
+- **History (v0.8)** is off by default. Only an explicit opt-in
+  stores an entry, secret-shaped values are redacted before
+  storage, entries live in brain memory only (gone on restart),
+  and `DELETE /v1/history` clears them.
+- **No account, no analytics, no tracking**.
 - **Android AccessibilityService** can see screen content when you
   enable it — that is how Android automation works. Mm Freefall uses
   it only to perform the actions you approved, and you can disable it

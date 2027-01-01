@@ -32,6 +32,16 @@ Rules that never bend:
 - **A model cannot widen its own permission.** Mode + gate decide,
   not the planner's wording.
 - **Unknown command lines are reported, not guessed.**
+- **The Zepa bridge can only escalate (v0.8, opt-in).** With
+  `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK` set, a trusted
+  Zepa policy pack gives a second opinion after the built-in gate:
+  it may raise a step to Confirm or Refuse, never lower a verdict.
+  It sees one step's wording only (never typed/screen text or
+  secrets), in a scrubbed environment with a 2s timeout, and any
+  failure falls back to the built-in gate alone.
+- **History is opt-in and redacted (v0.8).** Nothing is saved by
+  default; opted-in entries are redacted, memory-only, capped at
+  20, and clearable at any time.
 
 ## Permissions are yours to grant
 

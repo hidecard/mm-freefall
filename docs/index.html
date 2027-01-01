@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mm Freefall — Talk, it clicks | ပြောလိုက်၊ သူ နှိပ်ပေးမယ်</title>
-<meta name="description" content="Mm Freefall v0.7.0: a voice + screen agent for macOS, Windows, Android and Linux that works with any model — or no model at all. English and Burmese.">
+<meta name="description" content="Mm Freefall v0.8.0: a voice + screen agent for macOS, Windows, Android and Linux that works with any model — or no model at all. English and Burmese.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b7a5c'/%3E%3Cpath d='M12 5a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0V8a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v3' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/style.css">
@@ -57,14 +57,14 @@
   <!-- ======================= ENGLISH ======================= -->
   <div data-lang="en">
     <div class="hero">
-      <span class="badge">v0.7.0 · MIT · free &amp; open source</span>
+      <span class="badge">v0.8.0 · MIT · free &amp; open source</span>
       <h1>Mm Freefall</h1>
       <p class="tag">Talk, it clicks.</p>
       <p class="lead">A voice + screen agent for <b>macOS, Windows, Android and Linux</b> that works
         with any model — or no model at all. It starts in Dry-run: nothing is clicked,
         nothing is sent, until you say so.</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download v0.7.0</a>
+        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Download v0.8.0</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
       </div>
@@ -87,7 +87,7 @@
     </section>
 
     <section data-sec="features">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Features in v0.7.0</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Features in v0.8.0</h2>
       <p class="sub">One grammar, one safety gate, the same rules in Dart, Go, Rust and Zepa.</p>
       <div class="grid">
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Instant commands, no model</h3>
@@ -116,6 +116,10 @@
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Secure keys &amp; notes</h3>
           <p>Provider settings + API key in OS secure storage, with a clear-key button. Per-app notes
             guide the planner but can never disable confirmations. Optional spoken results (TTS, v0.5).</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>History, packs, Zepa bridge (v0.8)</h3>
+          <p>Opt-in history in the brain: off by default, memory only, redacted before storage, last 20.
+            Six seed packs (163 phrases EN + MM). Optional escalate-only Zepa bridge: the built-in gate
+            runs first and Zepa can only make a step stricter, never weaker.</p></div>
       </div>
     </section>
 
@@ -168,8 +172,9 @@ cd core/rust &amp;&amp; cargo test                              # the shared rul
         by itself, and every action it suggests still passes the same safety gate.</p>
       <div class="grid">
         <div class="card"><h3>Zepa packs (<code>.zp</code>)</h3>
-          <p>Instant commands, safety policy, voice/screen, live notes, platform/TTS and stream-privacy
-            rules, mirroring the enforced Rust core with self-checks.</p>
+          <p>Instant commands, safety policy, voice/screen, live notes, platform/TTS, stream-privacy,
+            update/voice, history and policy-decision rules, mirroring the enforced Rust core with
+            self-checks. Native zepa runs all 11 packs.</p>
           <pre><code>zepa run zepa/instant-commands.zp
 zepa run zepa/safety-policy.zp</code></pre></div>
         <div class="card"><h3>Community registry</h3>
@@ -177,6 +182,9 @@ zepa run zepa/safety-policy.zp</code></pre></div>
             <li><code>browser-basics</code> — browser phrases EN + MM</li>
             <li><code>media-controls</code> — video-player phrases EN + MM</li>
             <li><code>office-notes</code> — per-app guidance for office apps</li>
+            <li><code>developer-tools</code> — editor phrases EN + MM</li>
+            <li><code>study-focus</code> — study phrases EN + MM</li>
+            <li><code>accessibility-basics</code> — easier-reading phrases EN + MM</li>
           </ul>
           <p style="margin-top:10px">SHA-256 index, validate CLI, custom pack import.
             Instant packs carry low-risk actions only; no pack can disable confirmations
@@ -226,7 +234,7 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="limits">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Honest limits (v0.7.0)</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Honest limits (v0.8.0)</h2>
       <div class="grid">
         <div class="card"><h3>Voice</h3><p>Android + macOS native recognizers (Burmese availability depends on the device/OS speech service); Windows has no native recognizer wired yet — typing, or whisper-local via the brain.</p></div>
         <div class="card"><h3>Screen</h3><p>Attach is one-shot; continuous change-gated frames run inside Live sessions. Vision coordinates are rescaled frame→display when dimensions are known, never guessed.</p></div>
@@ -239,14 +247,14 @@ mm-freefall-brain mcp
   <!-- ======================= မြန်မာ ======================= -->
   <div data-lang="mm" hidden>
     <div class="hero">
-      <span class="badge">v0.7.0 · MIT · အခမဲ့ open source</span>
+      <span class="badge">v0.8.0 · MIT · အခမဲ့ open source</span>
       <h1>Mm Freefall</h1>
       <p class="tag">ပြောလိုက်၊ သူ နှိပ်ပေးမယ်။</p>
       <p class="lead"><b>macOS, Windows, Android, Linux</b> အတွက် voice + screen agent —
         model ကြိုက်တာနဲ့ သုံးလို့ရတယ်၊ model မရှိလည်း ရတယ်။
         Dry-run နဲ့ စတယ် — ကိုယ်မပြောမချင်း ဘာမှ မနှိပ်ဘူး၊ ဘာမှ မပို့ဘူး။</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>v0.7.0 Download</a>
+        <a class="btn primary" href="https://github.com/hidecard/mm-freefall/releases"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>v0.8.0 Download</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
         <a class="btn ghost" href="https://github.com/hidecard/mm-freefall/discussions"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>Discussions</a>
       </div>
@@ -269,7 +277,7 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="features">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>v0.7.0 မှာ ပါတာ</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>v0.8.0 မှာ ပါတာ</h2>
       <p class="sub">Grammar တစ်ခု၊ safety gate တစ်ခု — Dart, Go, Rust, Zepa အားလုံးမှာ စည်းမျဉ်း အတူတူပဲ။</p>
       <div class="grid">
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Instant commands — model မလို</h3>
@@ -299,6 +307,10 @@ mm-freefall-brain mcp
         <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Key လုံခြုံစွာ သိမ်း + notes</h3>
           <p>API key က OS secure storage ထဲမှာ၊ clear-key ခလုတ် ပါတယ်။ App note က planner ကို
             လမ်းညွှန်ပေမယ့် confirm ကို ပိတ်လို့ မရဘူး။ ရလဒ်ကို အသံထွက် ဖတ်ပြတာလည်း ရတယ် (TTS, v0.5)။</p></div>
+        <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>History, pack, Zepa bridge (v0.8)</h3>
+          <p>Brain မှာ opt-in history: မူလ ပိတ်ထား၊ memory ထဲမှာပဲ၊ မသိမ်းခင် လျှို့ဝှက်ချက် ဖျက်ထား၊
+            နောက်ဆုံး ၂၀ ခု။ Seed pack ၆ ခု (EN + MM စကားစု ၁၆၃ ခု)။ ရွေးချယ်နိုင်တဲ့ escalate-only
+            Zepa bridge: built-in gate အရင် run ပြီး Zepa က ပိုတင်းကျပ်အောင်ပဲ လုပ်နိုင်တယ်။</p></div>
       </div>
     </section>
 
@@ -361,6 +373,9 @@ zepa run zepa/safety-policy.zp</code></pre></div>
             <li><code>browser-basics</code> — browser စကားစု EN + MM</li>
             <li><code>media-controls</code> — video-player စကားစု EN + MM</li>
             <li><code>office-notes</code> — office app များအတွက် လမ်းညွှန်</li>
+            <li><code>developer-tools</code> — editor စကားစု EN + MM</li>
+            <li><code>study-focus</code> — စာကျက်ချိန် စကားစု EN + MM</li>
+            <li><code>accessibility-basics</code> — ဖတ်ရလွယ်တဲ့ စကားစု EN + MM</li>
           </ul>
           <p style="margin-top:10px">SHA-256 index, validate CLI, ကိုယ်ပိုင် pack import ရတယ်။
             Instant pack မှာ low-risk action ပဲ ပါလို့ရတယ်၊ pack တစ်ခုမှ confirm/consent ကို
@@ -412,7 +427,7 @@ mm-freefall-brain mcp
     </section>
 
     <section data-sec="limits">
-      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>အမှန်အတိုင်း ကန့်သတ်ချက် (v0.7.0)</h2>
+      <h2 class="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>အမှန်အတိုင်း ကန့်သတ်ချက် (v0.8.0)</h2>
       <div class="grid">
         <div class="card"><h3>Voice</h3><p>Android + macOS ပဲ (မြန်မာ ရမရက စက်/OS speech service ပေါ် မူတည်)၊ Windows က native recognizer မပါသေးဘူး — စာရိုက် ဒါမှမဟုတ် whisper-local။</p></div>
         <div class="card"><h3>Screen</h3><p>Attach က တစ်ပုံချင်းပဲ၊ continuous change-gated frame က Live session ထဲမှာ run တယ်။ Vision coordinate ကို အရွယ်အစား သိမှ frame→display ပြန်တွက်တယ်၊ ခန့်မှန်း မလုပ်ဘူး။</p></div>
@@ -434,8 +449,8 @@ mm-freefall-brain mcp
       <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PRIVACY.md">Privacy</a>
       <a href="https://github.com/hidecard/mm-freefall/blob/main/docs/PLATFORMS.md">Platforms</a>
     </nav>
-    <p><span data-lang="en">Mm Freefall v0.7.0 · MIT license. An original implementation inspired by the
-      open-source Freefall project (MIT); no Freefall code is copied. Dark mode follows your system.</span><span data-lang="mm" hidden>Mm Freefall v0.7.0 · MIT license။ Freefall (MIT) ကို ref ယူပြီး
+    <p><span data-lang="en">Mm Freefall v0.8.0 · MIT license. An original implementation inspired by the
+      open-source Freefall project (MIT); no Freefall code is copied. Dark mode follows your system.</span><span data-lang="mm" hidden>Mm Freefall v0.8.0 · MIT license။ Freefall (MIT) ကို ref ယူပြီး
       အစကနေ ကိုယ်ပိုင် ပြန်ဆောက်ထားတာ၊ code copy မယူထားဘူး။ Dark mode က system အတိုင်းပဲ။</span></p>
   </div>
 </footer>

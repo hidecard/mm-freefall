@@ -30,6 +30,9 @@ verification of the desktop executors is still in progress.
 | v0.3.0 | Smarter + safer | Decision wiring (for-me/done/risky/stale, gate always wins), opt-in Live turn-based voice+screen sessions, MCP server in the Go brain behind the same gate, per-app notes (can never disable confirms), replay + bench timing, companion overlay |
 | v0.4.0 | Ecosystem | Community pack registry (SHA-256 index, validators in Go+Rust, custom pack import with risky content rejected), Linux build, iOS Guide/Dry-run-only mode with the limit stated in-app |
 | v0.5.0 | Deeper execution | Linux executor + screen via the brain (xdotool/scrot, Wayland limits stated), Android named-target click + typing (password fields refused, labels stay on-device), optional speak-results (TTS, default OFF) |
+| v0.6.0 | Screen streaming + privacy | Continuous change-gated frames in Live, private mode + per-app exclusion, vision coordinate rescaling, community files |
+| v0.7.0 | Update check + voice hardening | Check-only update check (semver, asset named, downloads nothing), WAV validation before whisper with sample-rate reporting, doctor whisper status |
+| v0.8.0 | History, packs, Zepa bridge | Opt-in redacted history ring (memory only, last 20), three new seed packs (6 packs / 163 entries), escalate-only brain-Zepa bridge (opt-in env, built-in gate first, 2s timeout, scrubbed env, doctor status) |
 
 ## Next
 
@@ -58,8 +61,8 @@ finds something more important.
    click coordinates are in the downscaled image's pixel space.
    Realtime streaming is a later step, only with the same consent and
    gate rules.
-7. **More community packs.** Browser, media, and office packs seed the
-   registry. New packs are welcome through the pack submission
+7. **More community packs.** Six packs seed the registry (browser,
+   media, office, developer-tools, study-focus, accessibility-basics). New packs are welcome through the pack submission
    template — data only, low-risk instant actions, EN+MM descriptions.
 
 ## Not planned
