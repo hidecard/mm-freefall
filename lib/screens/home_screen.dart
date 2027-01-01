@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../engine/accessibility_status.dart';
+import '../engine/android_companion.dart';
 import '../engine/app_notes.dart';
 import '../engine/brain_status.dart';
 import '../engine/bench.dart';
@@ -19,6 +20,7 @@ import '../engine/platform_capabilities.dart';
 import '../engine/instant_commands.dart';
 import '../engine/provider_planner.dart';
 import '../engine/provider_setup.dart';
+import '../engine/routines.dart';
 import '../engine/run_history.dart';
 import '../engine/safety_gate.dart';
 import '../engine/screen_privacy.dart';
@@ -65,6 +67,7 @@ class HomeScreen extends StatefulWidget {
     this.brainLauncher,
     this.accessibilityChecker,
     this.providerTester,
+    this.androidCompanion,
   });
 
   /// Injectable for tests; defaults are the real secure store, native
@@ -108,6 +111,10 @@ class HomeScreen extends StatefulWidget {
   /// Provider connection tester for the setup wizard (v1.0.0);
   /// injectable for tests.
   final ProviderConnectionTester? providerTester;
+
+  /// Android background/companion routes (v1.1.0: auto-minimize,
+  /// overlay permission status/settings); injectable for tests.
+  final AndroidCompanion? androidCompanion;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -207,6 +214,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   AccessibilityChecker get _accessibilityChecker =>
       widget.accessibilityChecker ?? AccessibilityChecker();
 
+  // v1.1.0: routines, Android auto-minimize + overlay status.
+  List<Routine> _routines = const [];
+  bool _autoMinimizeInBackground = false;
+  OverlayPermissionState _overlayState = OverlayPermissionState.unknown;
+  bool _overlayChecking = false;
+
+  /// This run sent the app to the back (auto-minimize); when the
+  /// user returns, a plain note says what happened and where Stop
+  /// and the log are. Cleared once shown.
+  bool _returnNotePending = false;
+
+  AndroidCompanion get _androidCompanion =>
+      widget.androidCompanion ?? AndroidCompanion();
+
   bool get _isAndroid => _caps.platform == AppPlatform.android;
 
   /// Continuous capture was started (or attempted) for the current
@@ -275,7 +296,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_loadHistory());
     // Android accessibility onboarding (v1.0.0): know on start
     // whether Drive/Background can work at all.
-    if (_isAndroid) unawaited(_checkAccessibility());
+    if (_isAndroid) {
+      unawaited(_checkAccessibility());
+      unawaited(_checkOverlay());
+    }
   }
 
   @override
@@ -291,7 +315,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _appBackgrounded = backgrounded;
     // Returning from Android Accessibility settings: re-check so
     // the card and mode warning reflect the switch just flipped.
-    if (!backgrounded && _isAndroid) unawaited(_checkAccessibility());
+    if (!backgrounded && _isAndroid) {
+      unawaited(_checkAccessibility());
+      unawaited(_checkOverlay());
+      if (_returnNotePending) {
+        _returnNotePending = false;
+        _addLog(
+          const AgentAction(kind: ActionKind.note, label: 'Background mode'),
+          StepStatus.planned,
+          _running
+              ? 'Welcome back. The Background run is still going — '
+                    'the log below shows each step, and Stop ends it.'
+              : 'Welcome back. The Background run finished while '
+                    'Mm Freefall was minimized — the log below shows '
+                    'what ran.',
+        );
+      }
+    }
     if (_live.active && _continuousForSession) {
       _addLog(
         const AgentAction(kind: ActionKind.note, label: 'Continuous screen'),
@@ -381,6 +421,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _autoCheckUpdates = saved.autoCheckUpdates;
         _saveRunHistory = saved.saveRunHistory;
         _autoStartBrain = saved.autoStartBrain;
+        _routines = saved.routines;
+        _autoMinimizeInBackground = saved.autoMinimizeInBackground;
         if (_privateMode) _screen.detach();
         _customPackText = saved.customPackText;
         _customPack = null;
@@ -429,6 +471,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           autoCheckUpdates: _autoCheckUpdates,
           saveRunHistory: _saveRunHistory,
           autoStartBrain: _autoStartBrain,
+          routines: _routines,
+          autoMinimizeInBackground: _autoMinimizeInBackground,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -599,6 +643,208 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _accessibilityChecking = false;
     if (!mounted) return;
     setState(() => _accessibilityStatus = status);
+  }
+
+  /// Overlay ("draw over other apps") permission status (v1.1.0,
+  /// Android). Status only — this version draws no floating
+  /// window; the companion stays in-app.
+  Future<void> _checkOverlay() async {
+    if (!_isAndroid || _overlayChecking) return;
+    _overlayChecking = true;
+    final state = await _androidCompanion.overlayStatus();
+    _overlayChecking = false;
+    if (!mounted) return;
+    setState(() => _overlayState = state);
+  }
+
+  Future<void> _openOverlaySettings() async {
+    final opened = await _androidCompanion.openOverlaySettings();
+    if (!mounted) return;
+    if (!opened) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_s.overlayOpenFailed)));
+    }
+  }
+
+  /// Auto-minimize toggle (v1.1.0, Android, default OFF): turning
+  /// it on asks for consent every time, with exactly what will
+  /// happen; turning it off is immediate.
+  Future<void> _setAutoMinimize(bool value) async {
+    if (!value) {
+      setState(() => _autoMinimizeInBackground = false);
+      await _persistSettings();
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.layers_outlined),
+        title: Text(_s.autoMinimizeConsentTitle),
+        content: SingleChildScrollView(child: Text(_s.autoMinimizeConsentBody)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(_s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(_s.autoMinimizeConsentYes),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _autoMinimizeInBackground = true);
+    await _persistSettings();
+  }
+
+  // ------------------------------------------------------- routines
+
+  /// Runs a saved routine through the same mode rules, safety gate
+  /// (every expanded step), decider and Stop/pause as a typed
+  /// request. Instant/Demo expansion only: no provider call (the
+  /// model decider is disabled for routines) and no screen sent.
+  Future<void> _runRoutine(Routine routine) async {
+    if (_running || _live.active) return;
+    final plan = Routines.plan(routine, last: _lastAction);
+    await _runRequest('Routine: ${routine.name}', preplannedPlan: plan);
+  }
+
+  Future<void> _saveRoutines(List<Routine> routines) async {
+    setState(() => _routines = routines);
+    await _persistSettings();
+  }
+
+  /// Create/edit dialog: name + one command per line. Validation
+  /// errors stay in the dialog; nothing is saved until valid.
+  Future<void> _editRoutine([Routine? existing]) async {
+    if (existing == null && _routines.length >= Routines.maxRoutines) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_s.routinesFull)));
+      return;
+    }
+    final saved = await showDialog<Routine>(
+      context: context,
+      builder: (context) => _RoutineEditorDialog(
+        strings: _s,
+        existing: existing,
+        existingNames: _routines.map((r) => r.name).toList(),
+      ),
+    );
+    if (saved == null || !mounted) return;
+    final next = [..._routines];
+    final index = existing == null ? -1 : next.indexOf(existing);
+    if (index >= 0) {
+      next[index] = saved;
+    } else {
+      next.add(saved);
+    }
+    await _saveRoutines(next);
+  }
+
+  Future<void> _deleteRoutine(Routine routine) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.delete_outline),
+        title: Text(_s.deleteRoutine),
+        content: Text(_s.deleteRoutineBody(routine.name)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(_s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(_s.deleteRoutine),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _saveRoutines([..._routines]..remove(routine));
+  }
+
+  /// Import: paste exported text; validated like a save, added to
+  /// the list (existing names get a number suffix), nothing runs.
+  Future<void> _importRoutines() async {
+    final imported = await showDialog<List<Routine>>(
+      context: context,
+      builder: (context) => _RoutineImportDialog(strings: _s),
+    );
+    if (imported == null || !mounted) return;
+    final next = [..._routines];
+    var added = 0;
+    for (final routine in imported) {
+      if (next.length >= Routines.maxRoutines) break;
+      var name = routine.name;
+      var suffix = 2;
+      while (next.any(
+        (r) =>
+            InstantCommands.normalize(r.name) ==
+            InstantCommands.normalize(name),
+      )) {
+        name = '${routine.name} ($suffix)';
+        suffix++;
+      }
+      next.add(routine.copyWith(name: name));
+      added++;
+    }
+    await _saveRoutines(next);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          added < imported.length
+              ? '${_s.routinesImported(added)} ${_s.routinesFull}'
+              : _s.routinesImported(added),
+        ),
+      ),
+    );
+  }
+
+  /// Export: the plain text for every saved routine, copyable.
+  Future<void> _exportRoutines() async {
+    final text = Routines.exportText(_routines);
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.file_upload_outlined),
+        title: Text('${_s.exportRoutines} · ${_s.routines}'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(_s.exportRoutinesHint),
+              const SizedBox(height: 12),
+              SelectableText(text, key: const ValueKey('routine-export-text')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(_s.cancel),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('routine-export-copy'),
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              await Clipboard.setData(ClipboardData(text: text));
+              if (context.mounted) Navigator.of(context).pop();
+              messenger.showSnackBar(
+                SnackBar(content: Text(_s.routinesCopied)),
+              );
+            },
+            icon: const Icon(Icons.copy_outlined),
+            label: Text(_s.copyRoutines),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Provider setup wizard (v1.0.0) from home: on finish the
@@ -1243,13 +1489,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _runRequest(request);
   }
 
-  StepDecider _buildDecider() {
+  StepDecider _buildDecider({bool allowModel = true}) {
     final configured =
         _settings.kind != ProviderKind.demo &&
         _settings.baseUrl.trim().isNotEmpty &&
         _settings.model.trim().isNotEmpty;
     return StepDecider(
-      askModel: _askModelToDecide,
+      askModel: allowModel && _askModelToDecide,
       providerConfigured: configured,
       providerDecide:
           widget.providerDecideOverride ??
@@ -1287,6 +1533,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ScreenFrame? liveFrame,
     DateTime? screenCapturedAt,
     bool liveTurn = false,
+
+    /// A routine's pre-expanded instant/Demo plan (v1.1.0). When
+    /// set, planning is skipped entirely: no provider call, no
+    /// screen sent, model decider disabled — but mode rules, the
+    /// safety gate on every step, Stop/pause and history apply
+    /// exactly as for a typed request.
+    List<AgentAction>? preplannedPlan,
   }) async {
     setState(() {
       _running = true;
@@ -1298,7 +1551,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final planSettings = _seeItWorkDemo ? const ProviderSettings() : _settings;
     final bench = BenchRecorder(clock: _clock)
       ..startRun(request: request, modeLabel: runModeLabel);
-    _lastRequest = request;
+    if (preplannedPlan == null) _lastRequest = request;
     var executed = 0;
     var planned = 0;
     var skipped = 0;
@@ -1307,164 +1560,200 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     List<AgentAction> plan;
     DateTime? planScreenCapturedAt = screenCapturedAt;
     final planStart = _clock.nowMs();
-    try {
-      // Custom pack phrases match first, before built-in instant
-      // commands and before the planner. The matched step still goes
-      // through the safety gate below like every other step.
-      final packMatch = _customPack?.match(request);
-      final instant = packMatch == null
-          ? _instant.parse(request, last: _lastAction)
-          : [packMatch.action];
-      if (packMatch != null) {
+    if (preplannedPlan != null) {
+      plan = preplannedPlan;
+      if (_screen.hasFrame && !liveTurn) {
         _addLog(
           AgentAction(kind: ActionKind.note, label: request),
           StepStatus.planned,
-          'pack phrase matched: "${packMatch.entry.phrase}" => '
-          '${packMatch.entry.actionLine}',
+          'Routine — the attached screen was not sent anywhere.',
         );
       }
-      // Screen-privacy gate (v0.6.0): private mode and per-app
-      // exclusions block attaching a screen to this turn. They
-      // never block the instant/Demo/planner work itself.
-      final excludedMatch = ScreenPrivacy.matchingExcludedApp(
-        _excludedApps,
-        request: request,
-        actions: instant ?? const [],
-      );
-      void logScreenBlocked(String detail) => _addLog(
-        AgentAction(kind: ActionKind.note, label: request),
-        StepStatus.planned,
-        detail,
-      );
-      if (instant != null) {
-        if (liveFrame != null) {
-          // A pending continuous frame is never sent alone, and
-          // instant commands never send it: keep it for a later
-          // turn by resetting the change-gate baseline.
-          _continuous.noteFrameNotSent();
-          logScreenBlocked(
-            'Instant command — the pending continuous screen frame '
-            'was not sent anywhere.',
-          );
-        } else if (_screen.hasFrame && !liveTurn) {
-          logScreenBlocked(
-            _privateMode
-                ? 'Private mode is ON — the attached screen was not '
-                      'sent anywhere and has been removed.'
-                : excludedMatch != null
-                ? '"$excludedMatch" is on your never-attach list, so '
-                      'the attached screen was not sent anywhere and '
-                      'has been removed for this turn.'
-                : packMatch != null
-                ? 'Pack phrase — the attached screen was not sent anywhere.'
-                : 'Instant command — the attached screen was not sent anywhere.',
-          );
-          if ((_privateMode || excludedMatch != null) && mounted) {
-            setState(() {
-              _screen.detach();
-              _frameCapturedAt = null;
-            });
-          }
-        }
-        for (final note in AppNotes.matching(_notes, request: request)) {
+    } else {
+      try {
+        // Custom pack phrases match first, before built-in instant
+        // commands and before the planner. The matched step still goes
+        // through the safety gate below like every other step.
+        final packMatch = _customPack?.match(request);
+        final instant = packMatch == null
+            ? _instant.parse(request, last: _lastAction)
+            : [packMatch.action];
+        if (packMatch != null) {
           _addLog(
             AgentAction(kind: ActionKind.note, label: request),
             StepStatus.planned,
-            'Instant command — the note for ${note.app} was not applied.',
+            'pack phrase matched: "${packMatch.entry.phrase}" => '
+            '${packMatch.entry.actionLine}',
           );
         }
-        plan = instant;
-      } else {
-        var frameToSend = isDemoPlan
-            ? null // Demo is offline: a screen is never sent.
-            : liveTurn
-            ? liveFrame
-            : (_screen.willSend ? _screen.frame : null);
-        // Private mode / excluded app: no planner screen, plainly
-        // logged, frame dropped so it cannot ride a later turn.
-        if (_privateMode) {
-          if (frameToSend != null || _screen.hasFrame) {
-            logScreenBlocked(
-              'Private mode is ON — no screen was attached to the '
-              'planner for this turn.',
-            );
-          }
-          if (liveFrame != null) _continuous.noteFrameNotSent();
-          frameToSend = null;
-          if (!liveTurn && _screen.hasFrame && mounted) {
-            setState(() {
-              _screen.detach();
-              _frameCapturedAt = null;
-            });
-          }
-        } else if (excludedMatch != null) {
-          if (frameToSend != null || _screen.hasFrame) {
-            logScreenBlocked(
-              '"$excludedMatch" is on your never-attach list, so no '
-              'screen was attached to the planner for this turn.',
-            );
-          }
-          if (liveFrame != null) _continuous.noteFrameNotSent();
-          frameToSend = null;
-          if (!liveTurn && _screen.hasFrame && mounted) {
-            setState(() {
-              _screen.detach();
-              _frameCapturedAt = null;
-            });
-          }
-        } else if (!liveTurn && _screen.hasFrame && frameToSend == null) {
-          logScreenBlocked(
-            isDemoPlan
-                ? 'Demo plan — the attached screen was not sent anywhere.'
-                : 'Screen attached but not sent: "Send screen to model" '
-                      'is off in Provider settings.',
-          );
-        }
-        if (frameToSend != null && !liveTurn) {
-          planScreenCapturedAt = _frameCapturedAt;
-        }
-        void plannerNote(String note) => _addLog(
+        // Screen-privacy gate (v0.6.0): private mode and per-app
+        // exclusions block attaching a screen to this turn. They
+        // never block the instant/Demo/planner work itself.
+        final excludedMatch = ScreenPrivacy.matchingExcludedApp(
+          _excludedApps,
+          request: request,
+          actions: instant ?? const [],
+        );
+        void logScreenBlocked(String detail) => _addLog(
           AgentAction(kind: ActionKind.note, label: request),
           StepStatus.planned,
-          note,
+          detail,
         );
-        if (frameToSend != null && _excludedApps.isNotEmpty) {
-          // The plan itself might open an excluded app even when
-          // the request never named it. The only way to guarantee
-          // "screen never attached for that turn" is to check a
-          // text-only first plan before any image is sent. This
-          // extra provider call happens only when exclusions are
-          // set and a screen would otherwise be sent.
-          logScreenBlocked(
-            'Never-attach list is set, so this turn was planned '
-            'first without the screen to check for an excluded '
-            'open-app step before sending any image.',
-          );
-          final textOnlyPlan = await (widget.plannerOverride ?? _planner.plan)(
-            request,
-            planSettings,
-            notes: _notes,
-            onNote: plannerNote,
-          );
-          final openMatch = ScreenPrivacy.matchingExcludedApp(
-            _excludedApps,
-            actions: textOnlyPlan,
-          );
-          if (openMatch != null) {
+        if (instant != null) {
+          if (liveFrame != null) {
+            // A pending continuous frame is never sent alone, and
+            // instant commands never send it: keep it for a later
+            // turn by resetting the change-gate baseline.
+            _continuous.noteFrameNotSent();
             logScreenBlocked(
-              'The plan opens "$openMatch", which is on your '
-              'never-attach list, so no screen was attached to '
-              'this turn. The text-only plan is used.',
+              'Instant command — the pending continuous screen frame '
+              'was not sent anywhere.',
             );
-            if (liveFrame != null) _continuous.noteFrameNotSent();
-            frameToSend = null;
-            if (!liveTurn && mounted) {
+          } else if (_screen.hasFrame && !liveTurn) {
+            logScreenBlocked(
+              _privateMode
+                  ? 'Private mode is ON — the attached screen was not '
+                        'sent anywhere and has been removed.'
+                  : excludedMatch != null
+                  ? '"$excludedMatch" is on your never-attach list, so '
+                        'the attached screen was not sent anywhere and '
+                        'has been removed for this turn.'
+                  : packMatch != null
+                  ? 'Pack phrase — the attached screen was not sent anywhere.'
+                  : 'Instant command — the attached screen was not sent anywhere.',
+            );
+            if ((_privateMode || excludedMatch != null) && mounted) {
               setState(() {
                 _screen.detach();
                 _frameCapturedAt = null;
               });
             }
-            plan = textOnlyPlan;
+          }
+          for (final note in AppNotes.matching(_notes, request: request)) {
+            _addLog(
+              AgentAction(kind: ActionKind.note, label: request),
+              StepStatus.planned,
+              'Instant command — the note for ${note.app} was not applied.',
+            );
+          }
+          plan = instant;
+        } else {
+          var frameToSend = isDemoPlan
+              ? null // Demo is offline: a screen is never sent.
+              : liveTurn
+              ? liveFrame
+              : (_screen.willSend ? _screen.frame : null);
+          // Private mode / excluded app: no planner screen, plainly
+          // logged, frame dropped so it cannot ride a later turn.
+          if (_privateMode) {
+            if (frameToSend != null || _screen.hasFrame) {
+              logScreenBlocked(
+                'Private mode is ON — no screen was attached to the '
+                'planner for this turn.',
+              );
+            }
+            if (liveFrame != null) _continuous.noteFrameNotSent();
+            frameToSend = null;
+            if (!liveTurn && _screen.hasFrame && mounted) {
+              setState(() {
+                _screen.detach();
+                _frameCapturedAt = null;
+              });
+            }
+          } else if (excludedMatch != null) {
+            if (frameToSend != null || _screen.hasFrame) {
+              logScreenBlocked(
+                '"$excludedMatch" is on your never-attach list, so no '
+                'screen was attached to the planner for this turn.',
+              );
+            }
+            if (liveFrame != null) _continuous.noteFrameNotSent();
+            frameToSend = null;
+            if (!liveTurn && _screen.hasFrame && mounted) {
+              setState(() {
+                _screen.detach();
+                _frameCapturedAt = null;
+              });
+            }
+          } else if (!liveTurn && _screen.hasFrame && frameToSend == null) {
+            logScreenBlocked(
+              isDemoPlan
+                  ? 'Demo plan — the attached screen was not sent anywhere.'
+                  : 'Screen attached but not sent: "Send screen to model" '
+                        'is off in Provider settings.',
+            );
+          }
+          if (frameToSend != null && !liveTurn) {
+            planScreenCapturedAt = _frameCapturedAt;
+          }
+          void plannerNote(String note) => _addLog(
+            AgentAction(kind: ActionKind.note, label: request),
+            StepStatus.planned,
+            note,
+          );
+          if (frameToSend != null && _excludedApps.isNotEmpty) {
+            // The plan itself might open an excluded app even when
+            // the request never named it. The only way to guarantee
+            // "screen never attached for that turn" is to check a
+            // text-only first plan before any image is sent. This
+            // extra provider call happens only when exclusions are
+            // set and a screen would otherwise be sent.
+            logScreenBlocked(
+              'Never-attach list is set, so this turn was planned '
+              'first without the screen to check for an excluded '
+              'open-app step before sending any image.',
+            );
+            final textOnlyPlan =
+                await (widget.plannerOverride ?? _planner.plan)(
+                  request,
+                  planSettings,
+                  notes: _notes,
+                  onNote: plannerNote,
+                );
+            final openMatch = ScreenPrivacy.matchingExcludedApp(
+              _excludedApps,
+              actions: textOnlyPlan,
+            );
+            if (openMatch != null) {
+              logScreenBlocked(
+                'The plan opens "$openMatch", which is on your '
+                'never-attach list, so no screen was attached to '
+                'this turn. The text-only plan is used.',
+              );
+              if (liveFrame != null) _continuous.noteFrameNotSent();
+              frameToSend = null;
+              if (!liveTurn && mounted) {
+                setState(() {
+                  _screen.detach();
+                  _frameCapturedAt = null;
+                });
+              }
+              plan = textOnlyPlan;
+            } else {
+              plan = await (widget.plannerOverride ?? _planner.plan)(
+                request,
+                planSettings,
+                screen: frameToSend,
+                notes: _notes,
+                onNote: plannerNote,
+              );
+              // Honest limit: the screen plan can differ from the
+              // text-only check. If it opens an excluded app, the
+              // image has already been sent for this turn and cannot
+              // be unsent — say so plainly instead of hiding it.
+              final lateMatch = ScreenPrivacy.matchingExcludedApp(
+                _excludedApps,
+                actions: plan,
+              );
+              if (lateMatch != null) {
+                logScreenBlocked(
+                  'Warning: the screen plan opens "$lateMatch" '
+                  '(never-attach list) even though the text-only '
+                  'check did not. The screen image was already sent '
+                  'for this turn and cannot be unsent.',
+                );
+              }
+            }
           } else {
             plan = await (widget.plannerOverride ?? _planner.plan)(
               request,
@@ -1473,106 +1762,132 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               notes: _notes,
               onNote: plannerNote,
             );
-            // Honest limit: the screen plan can differ from the
-            // text-only check. If it opens an excluded app, the
-            // image has already been sent for this turn and cannot
-            // be unsent — say so plainly instead of hiding it.
-            final lateMatch = ScreenPrivacy.matchingExcludedApp(
-              _excludedApps,
-              actions: plan,
-            );
-            if (lateMatch != null) {
-              logScreenBlocked(
-                'Warning: the screen plan opens "$lateMatch" '
-                '(never-attach list) even though the text-only '
-                'check did not. The screen image was already sent '
-                'for this turn and cannot be unsent.',
-              );
-            }
           }
-        } else {
-          plan = await (widget.plannerOverride ?? _planner.plan)(
-            request,
-            planSettings,
-            screen: frameToSend,
-            notes: _notes,
-            onNote: plannerNote,
-          );
-        }
-        if (frameToSend != null) {
-          _addLog(
-            AgentAction(kind: ActionKind.note, label: request),
-            StepStatus.planned,
-            'One screen image (${frameToSend.sizeLabel}) was sent to '
-            '${_settings.kind.label} with this request.',
-          );
-          // Rescale planner click/drag coordinates from frame
-          // space to display space (v0.6.0); log every scaled or
-          // deliberately unscaled coordinate. No guessing when a
-          // size is unknown.
-          final scaled = CoordinateScaler.scalePlan(plan, frameToSend);
-          plan = scaled.plan;
-          for (final line in scaled.logLines) {
+          if (frameToSend != null) {
             _addLog(
               AgentAction(kind: ActionKind.note, label: request),
               StepStatus.planned,
-              line,
+              'One screen image (${frameToSend.sizeLabel}) was sent to '
+              '${_settings.kind.label} with this request.',
             );
+            // Rescale planner click/drag coordinates from frame
+            // space to display space (v0.6.0); log every scaled or
+            // deliberately unscaled coordinate. No guessing when a
+            // size is unknown.
+            final scaled = CoordinateScaler.scalePlan(plan, frameToSend);
+            plan = scaled.plan;
+            for (final line in scaled.logLines) {
+              _addLog(
+                AgentAction(kind: ActionKind.note, label: request),
+                StepStatus.planned,
+                line,
+              );
+            }
+            final display = CoordinateScaler.knownDisplaySize(frameToSend);
+            _previewReferenceWidth =
+                (display?.width ?? frameToSend.effectiveWidth).toDouble();
+            _previewReferenceHeight =
+                (display?.height ?? frameToSend.effectiveHeight).toDouble();
+            if (_previewReferenceWidth == 0) _previewReferenceWidth = null;
+            if (_previewReferenceHeight == 0) _previewReferenceHeight = null;
+            if (!liveTurn && mounted) {
+              // One-shot: the next request starts with no screen attached.
+              setState(() {
+                _screen.consumeSentFrame();
+                _frameCapturedAt = null;
+              });
+            }
+          } else {
+            _previewReferenceWidth = null;
+            _previewReferenceHeight = null;
           }
-          final display = CoordinateScaler.knownDisplaySize(frameToSend);
-          _previewReferenceWidth =
-              (display?.width ?? frameToSend.effectiveWidth).toDouble();
-          _previewReferenceHeight =
-              (display?.height ?? frameToSend.effectiveHeight).toDouble();
-          if (_previewReferenceWidth == 0) _previewReferenceWidth = null;
-          if (_previewReferenceHeight == 0) _previewReferenceHeight = null;
-          if (!liveTurn && mounted) {
-            // One-shot: the next request starts with no screen attached.
-            setState(() {
-              _screen.consumeSentFrame();
-              _frameCapturedAt = null;
-            });
-          }
-        } else {
-          _previewReferenceWidth = null;
-          _previewReferenceHeight = null;
         }
-      }
-    } on ProviderException catch (e) {
-      bench.recordPlan(_clock.nowMs() - planStart);
-      _addLog(
-        AgentAction(kind: ActionKind.note, label: request),
-        StepStatus.failed,
-        e.message,
-      );
-      if (mounted) {
-        setState(() {
-          _running = false;
-          _paused = false;
-          _lastBench = bench.finish();
-          _previewAction = null;
-        });
-      }
-      if (!_stopRequested) {
-        _speakSummary(
-          SpeechOutput.planningFailedSummary(
-            message: e.message,
-            burmese: _burmese,
-          ),
+      } on ProviderException catch (e) {
+        bench.recordPlan(_clock.nowMs() - planStart);
+        _addLog(
+          AgentAction(kind: ActionKind.note, label: request),
+          StepStatus.failed,
+          e.message,
         );
+        if (mounted) {
+          setState(() {
+            _running = false;
+            _paused = false;
+            _lastBench = bench.finish();
+            _previewAction = null;
+          });
+        }
+        if (!_stopRequested) {
+          _speakSummary(
+            SpeechOutput.planningFailedSummary(
+              message: e.message,
+              burmese: _burmese,
+            ),
+          );
+        }
+        final outcome = 'planning failed: ${e.message}';
+        await _recordHistory(
+          request: request,
+          modeLabel: runModeLabel,
+          resultSummary: outcome,
+          stepsCount: 0,
+        );
+        return outcome;
       }
-      final outcome = 'planning failed: ${e.message}';
-      await _recordHistory(
-        request: request,
-        modeLabel: runModeLabel,
-        resultSummary: outcome,
-        stepsCount: 0,
-      );
-      return outcome;
     }
     bench.recordPlan(_clock.nowMs() - planStart);
 
-    final decider = _buildDecider();
+    // Auto-minimize (v1.1.0, Android, opt-in + consented): a
+    // Background run moves Mm Freefall to the back before its
+    // steps so it does not cover the app being acted in — unless
+    // a step needs a confirmation dialog (gate) or the model
+    // decider could ask for one, because that dialog must stay
+    // reachable. Never for live turns (voice/typing need the app).
+    if (!liveTurn &&
+        _mode == AgentMode.background &&
+        _isAndroid &&
+        _autoMinimizeInBackground) {
+      if (Routines.planNeedsConfirmation(plan)) {
+        _addLog(
+          AgentAction(kind: ActionKind.note, label: request),
+          StepStatus.planned,
+          'Auto-minimize skipped: a step in this plan needs your '
+          'confirmation, so Mm Freefall stays in front where you '
+          'can answer it.',
+        );
+      } else if (_askModelToDecide &&
+          _settings.kind != ProviderKind.demo &&
+          preplannedPlan == null) {
+        _addLog(
+          AgentAction(kind: ActionKind.note, label: request),
+          StepStatus.planned,
+          'Auto-minimize skipped: "Ask model to decide" is on and '
+          'a model verdict could need your confirmation, so '
+          'Mm Freefall stays in front.',
+        );
+      } else {
+        final moved = await _androidCompanion.moveToBack();
+        if (moved) {
+          _returnNotePending = true;
+          _addLog(
+            AgentAction(kind: ActionKind.note, label: request),
+            StepStatus.planned,
+            'Auto-minimize: Mm Freefall moved to the back for this '
+            'Background run. Return from Recents or the app icon '
+            'to see the log and Stop.',
+          );
+        } else {
+          _addLog(
+            AgentAction(kind: ActionKind.note, label: request),
+            StepStatus.planned,
+            'Auto-minimize: Android would not move Mm Freefall to '
+            'the back, so it stays in front for this run.',
+          );
+        }
+      }
+    }
+
+    final decider = _buildDecider(allowModel: preplannedPlan == null);
     for (final action in plan) {
       await _waitWhilePaused();
       if (_stopRequested) {
@@ -2729,6 +3044,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Text(s.focusAskHint, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 16),
         _liveCard(s),
+        const SizedBox(height: 16),
+        _routinesCard(s),
         if (_running && !_live.active) ...[
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -2867,6 +3184,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       children: [
         if (_brainRelevant) ...[_brainCard(s), const SizedBox(height: 16)],
         _companionCard(s),
+        if (_isAndroid) ...[const SizedBox(height: 16), _backgroundCard(s)],
         if (_lastBench != null) ...[const SizedBox(height: 16), _benchCard(s)],
         const SizedBox(height: 16),
         Card(
@@ -3242,7 +3560,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'Drive/Background (Settings > Accessibility), and the '
                     'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
                     'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New in v1.0.1: Android voice error 5 root fix — standard recognizer extras only, and if the speech service still fails, the system voice dialog opens automatically with the same language and its text fills the box; diagnostics now show the recognizer/dialog component and microphone permission. Earlier (v1.0.0): a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'New in v1.1.0: Routines — save a named list of instant/Demo commands (English or Burmese, one per line), run it with one tap under the current mode rules with the safety gate on every step (risky steps still ask, password steps are rejected and never saved), kept in secure storage, import/export as plain text; routines never call a provider or send a screen. Android Background mode can auto-minimize (off by default, consent first; it stays in front when a step needs your confirmation, and a note greets you when you return), and the overlay (draw over other apps) permission status is shown with a button to its system settings — this version draws no floating window, the companion stays in-app and now flags risky steps. Earlier (v1.0.1): Android voice error 5 root fix — standard recognizer extras only, and if the speech service still fails, the system voice dialog opens automatically with the same language and its text fills the box; diagnostics now show the recognizer/dialog component and microphone permission. Earlier (v1.0.0): a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
                 'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
                     'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
                     'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
@@ -3278,7 +3596,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
                     'Drive/Background အတွက် accessibility service '
                     '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.0.1 အသစ်: Android အသံ error 5 အမြစ်ပြင်ဆင်မှု — standard recognizer extras ပဲ ပို့ပြီး speech service က ထပ်ပျက်ရင် system voice dialog က အဲဒီဘာသာနဲ့ပဲ အလိုအလျောက် ပွင့်ကာ စာသားက box ထဲ ဝင်ပါတယ်၊ diagnostics မှာ recognizer/dialog component နဲ့ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပြပါတယ်။ အရင်က (v1.0.0): Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
+                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.1.0 အသစ်: Routine များ — အမြန်/Demo အမိန့်စာရင်းကို နာမည်ပေးပြီး သိမ်းပါ (အင်္ဂလိပ် သို့မဟုတ် မြန်မာ၊ တစ်ကြောင်းတစ်ခု)၊ လက်ရှိပုံစံ စည်းမျဉ်းနဲ့ အဆင့်တိုင်း လုံခြုံရေး စစ်ဆေးမှုဖြတ်ပြီး တစ်ချက်နှိပ် လုပ်ပါ (အန္တရာယ်ရှိတဲ့ အဆင့် မေးဆဲ၊ စကားဝှက် အဆင့် ငြင်းပြီး မသိမ်းပါ)၊ လုံခြုံသိမ်းဆည်းမှုမှာ ထားပြီး စာသားအဖြစ် ထည့်/ထုတ် ရပါတယ်၊ routine က provider မခေါ်ပါ၊ မျက်နှာပြင် မပို့ပါ။ Android Background ပုံစံက အလိုအလျောက် ချုံ့နိုင်ပါတယ် (ပုံမှန် ပိတ်၊ အရင် ခွင့်ပြုရပါတယ်၊ အတည်ပြုချက် လိုတဲ့ အဆင့်ပါရင် ရှေ့မှာပဲ နေပြီး ပြန်လာရင် မှတ်ချက် ပြပါတယ်)၊ overlay (တခြား app ပေါ် ဆွဲပါ) ခွင့်ပြုချက် အခြေအနေကို စနစ် settings ခလုတ်နဲ့ ပြပါတယ် — ဒီဗားရှင်းက floating window မဆွဲပါ၊ အဖော်က app ထဲမှာပဲ နေပြီး အန္တရာယ်ရှိတဲ့ အဆင့်ကို အမှတ်အသား ပြပါတယ်။ အရင်က (v1.0.1): Android အသံ error 5 အမြစ်ပြင်ဆင်မှု — standard recognizer extras ပဲ ပို့ပြီး speech service က ထပ်ပျက်ရင် system voice dialog က အဲဒီဘာသာနဲ့ပဲ အလိုအလျောက် ပွင့်ကာ စာသားက box ထဲ ဝင်ပါတယ်၊ diagnostics မှာ recognizer/dialog component နဲ့ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပြပါတယ်။ အရင်က (v1.0.0): Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
               ),
             ),
           ],
@@ -3359,6 +3677,247 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     )
                   : '${_mode.executes ? '' : 'Would: '}${action.label}',
               style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            if (action != null && _gate.evaluate(action).needsConfirm) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.shield_outlined,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.pick(
+                        'Risky step — it asks for your confirmation '
+                            'before it runs, in every mode.',
+                        'အန္တရာယ်ရှိတဲ့ အဆင့် — ပုံစံတိုင်းမှာ '
+                            'မလုပ်ခင် အတည်ပြုချက် မေးပါတယ်။',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              s.companionInAppNote,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Routines card (v1.1.0): saved named instant/Demo command
+  /// lists, run/edit/delete, import/export as plain text.
+  Widget _routinesCard(AppStrings s) {
+    final busy = _running || _live.active;
+    return Card(
+      key: const ValueKey('routines-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.playlist_play_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.routines,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Chip(label: Text('${_routines.length}')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(s.routinesHint, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 12),
+            if (_routines.isEmpty)
+              Text(s.noRoutines)
+            else
+              for (final routine in _routines) ...[
+                const Divider(),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            routine.name,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${s.routineStepsCount(routine.steps.length)}'
+                            ' · ${routine.steps.join(' · ')}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      key: ValueKey('routine-run-${routine.name}'),
+                      onPressed: busy ? null : () => _runRoutine(routine),
+                      icon: const Icon(Icons.play_arrow),
+                      label: Text(s.runRoutine),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  children: [
+                    TextButton.icon(
+                      onPressed: busy ? null : () => _editRoutine(routine),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: Text(s.editRoutine),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: busy ? null : () => _deleteRoutine(routine),
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: Text(s.deleteRoutine),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('routine-new'),
+                  onPressed: busy ? null : () => _editRoutine(),
+                  icon: const Icon(Icons.add),
+                  label: Text(s.newRoutine),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('routine-import'),
+                  onPressed: busy ? null : _importRoutines,
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: Text(s.importRoutines),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('routine-export'),
+                  onPressed: _routines.isEmpty ? null : _exportRoutines,
+                  icon: const Icon(Icons.file_upload_outlined),
+                  label: Text(s.exportRoutines),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Android background/companion card (v1.1.0): opt-in
+  /// auto-minimize for Background runs, and the overlay
+  /// ("draw over other apps") permission status + settings route.
+  /// Honest scope: no floating window is drawn in this version.
+  Widget _backgroundCard(AppStrings s) {
+    final overlayText = switch (_overlayState) {
+      OverlayPermissionState.granted => s.overlayGranted,
+      OverlayPermissionState.denied => s.overlayDenied,
+      _ => s.overlayUnknown,
+    };
+    return Card(
+      key: const ValueKey('background-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.layers_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.backgroundTitle,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
+            SwitchListTile(
+              key: const ValueKey('auto-minimize-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(s.autoMinimize),
+              subtitle: Text(s.autoMinimizeHint),
+              value: _autoMinimizeInBackground,
+              onChanged: _running ? null : _setAutoMinimize,
+            ),
+            const Divider(),
+            Row(
+              children: [
+                const Icon(Icons.picture_in_picture_alt_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.overlayTitle,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _overlayChecking
+                  ? s.pick('Checking…', 'စစ်နေပါတယ်…')
+                  : overlayText,
+              key: const ValueKey('overlay-status'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const ValueKey('open-overlay-settings'),
+                  onPressed: _openOverlaySettings,
+                  icon: const Icon(Icons.open_in_new_outlined),
+                  label: Text(s.openOverlaySettings),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _overlayChecking ? null : _checkOverlay,
+                  icon: const Icon(Icons.refresh_outlined),
+                  label: Text(s.checkAgain),
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                ),
+              ],
             ),
           ],
         ),
@@ -3859,4 +4418,194 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     AgentMode.background => Icons.layers_outlined,
     AgentMode.drive => Icons.directions_car_outlined,
   };
+}
+
+/// Routine create/edit dialog (v1.1.0). Owns its text controllers
+/// so they live exactly as long as the dialog (including its exit
+/// animation). Validation errors stay in the dialog; nothing is
+/// saved until valid.
+class _RoutineEditorDialog extends StatefulWidget {
+  const _RoutineEditorDialog({
+    required this.strings,
+    required this.existing,
+    required this.existingNames,
+  });
+
+  final AppStrings strings;
+  final Routine? existing;
+  final List<String> existingNames;
+
+  @override
+  State<_RoutineEditorDialog> createState() => _RoutineEditorDialogState();
+}
+
+class _RoutineEditorDialogState extends State<_RoutineEditorDialog> {
+  late final _nameController = TextEditingController(
+    text: widget.existing?.name ?? '',
+  );
+  late final _stepsController = TextEditingController(
+    text: widget.existing?.steps.join('\n') ?? '',
+  );
+  List<String> _errors = const [];
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _stepsController.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final steps = Routines.cleanSteps(_stepsController.text.split('\n'));
+    final problems = Routines.validate(
+      _nameController.text,
+      steps,
+      existingNames: widget.existingNames,
+      replacingName: widget.existing?.name,
+    );
+    if (problems.isNotEmpty) {
+      setState(() => _errors = problems);
+      return;
+    }
+    Navigator.of(
+      context,
+    ).pop(Routine(name: _nameController.text.trim(), steps: steps));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.strings;
+    return AlertDialog(
+      icon: const Icon(Icons.playlist_play_outlined),
+      title: Text(widget.existing == null ? s.newRoutine : s.editRoutine),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const ValueKey('routine-name'),
+              controller: _nameController,
+              maxLength: Routines.maxNameChars,
+              decoration: InputDecoration(
+                labelText: s.routineName,
+                hintText: s.pick('Morning / မနက်', 'မနက် / Morning'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('routine-steps'),
+              controller: _stepsController,
+              minLines: 3,
+              maxLines: 8,
+              decoration: InputDecoration(
+                labelText: s.routineSteps,
+                hintText: s.routineStepsHint,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            if (_errors.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              for (final error in _errors)
+                Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('routine-save'),
+          onPressed: _save,
+          child: Text(s.saveRoutine),
+        ),
+      ],
+    );
+  }
+}
+
+/// Routine import dialog (v1.1.0): paste exported text, validated
+/// like a save. Owns its controller for the dialog's lifetime.
+class _RoutineImportDialog extends StatefulWidget {
+  const _RoutineImportDialog({required this.strings});
+
+  final AppStrings strings;
+
+  @override
+  State<_RoutineImportDialog> createState() => _RoutineImportDialogState();
+}
+
+class _RoutineImportDialogState extends State<_RoutineImportDialog> {
+  final _controller = TextEditingController();
+  List<String> _errors = const [];
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _import() {
+    final result = Routines.importText(_controller.text);
+    if (!result.isOk) {
+      setState(() => _errors = result.errors);
+      return;
+    }
+    Navigator.of(context).pop(result.routines);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.strings;
+    return AlertDialog(
+      icon: const Icon(Icons.file_download_outlined),
+      title: Text('${s.importRoutines} · ${s.routines}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(s.importRoutinesHint),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('routine-import-text'),
+              controller: _controller,
+              minLines: 4,
+              maxLines: 10,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: 'name: Morning\n- open Chrome\n- scroll down',
+              ),
+            ),
+            if (_errors.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              for (final error in _errors)
+                Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('routine-import-confirm'),
+          onPressed: _import,
+          child: Text(s.importRoutines),
+        ),
+      ],
+    );
+  }
 }
