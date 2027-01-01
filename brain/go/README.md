@@ -33,6 +33,20 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 10 (1.0.0) adds the **doctor v1.0 checklist**: `doctor`,
+`GET /v1/doctor` and the MCP doctor tool end with `v1_checklist` —
+version / planner / listen_address / executor / screen_capture /
+whisper / zepa_bridge / safety_gate / history / update_check, each
+`ready` / `action_needed` / `optional` / `not_available` with a
+plain detail. It is derived from the doctor report only: no new
+probing, nothing run, nothing captured, no key value ever. A
+non-loopback listen address, a hosted planner with no key, a
+half-set Zepa bridge, an invalid whisper URL and a missing Linux
+xdotool are `action_needed`; no whisper, bridge off, history off
+and manual update check are `optional` supported setups. Same ids
+and statuses in Rust (`diagnostics`) and `zepa/diagnostics.zp`.
+No new acting power in 1.0.0.
+
 Phase 9 (0.9.0) makes **Zepa primary by default in desktop
 packages**: Windows/Linux releases bundle pinned zepa 2.14.0
 (SHA-256 verified in the release workflow) as `zepa/zepa[.exe]` +
@@ -259,7 +273,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "0.9.0",
+{"ok": true, "service": "mm-freefall-brain", "version": "1.0.0",
  "zepa_bridge_status": "ready", "zepa_bridge_source": "bundled"}
 ```
 
@@ -276,8 +290,10 @@ server is listening (dial only — no audio is sent), as
 is whisper / `not_running` — `/v1/transcribe` will answer 502
 until you start one / `invalid_url` — fix
 `MM_FREEFALL_WHISPER_URL` to loopback) with
-`whisper_expected_format` and a hint naming the exact next step.
-Doctor never captures the screen.
+`whisper_expected_format` and a hint naming the exact next step,
+plus `v1_checklist` (Phase 10, above): ten rows of
+`{id, label, status, detail}` a first-time user can act on.
+Doctor never captures the screen and never runs the zepa binary.
 
 ### `POST /v1/plan`
 
