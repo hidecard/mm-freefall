@@ -5,7 +5,7 @@ import 'demo_planner.dart';
 import 'instant_commands.dart';
 import 'safety_gate.dart';
 
-/// Routines (v1.1.0; daily reminder v1.2.0): a named, saved list
+/// Routines (v1.1.0; daily reminder v1.2.0; templates v1.3.0): a named, saved list
 /// of command lines the user can run again with one tap.
 ///
 /// Each line is an instant command (English or Burmese) or a Demo
@@ -119,6 +119,61 @@ class RoutineImportResult {
   bool get isOk => errors.isEmpty && routines.isNotEmpty;
 }
 
+/// One ready-made routine template (v1.3.0), in English and
+/// Burmese. Every step in both languages is an instant command,
+/// so a template routine runs fully offline and no step needs a
+/// safety confirmation. Adding a template only saves it — it
+/// never runs, and it carries no reminder until the user edits
+/// one in.
+class RoutineTemplate {
+  const RoutineTemplate({
+    required this.id,
+    required this.nameEn,
+    required this.nameMm,
+    required this.descriptionEn,
+    required this.descriptionMm,
+    required this.stepsEn,
+    required this.stepsMm,
+  });
+
+  final String id;
+  final String nameEn;
+  final String nameMm;
+  final String descriptionEn;
+  final String descriptionMm;
+  final List<String> stepsEn;
+  final List<String> stepsMm;
+
+  String name({required bool burmese}) => burmese ? nameMm : nameEn;
+  String description({required bool burmese}) =>
+      burmese ? descriptionMm : descriptionEn;
+  List<String> steps({required bool burmese}) => burmese ? stepsMm : stepsEn;
+
+  /// The routine this template adds, in the UI language. When the
+  /// name is already saved it gets a number suffix (same rule as
+  /// import), so tapping a template twice never overwrites or
+  /// duplicates a name.
+  Routine toRoutine({
+    required bool burmese,
+    Iterable<String> existingNames = const [],
+  }) {
+    final base = name(burmese: burmese);
+    var candidate = base;
+    var suffix = 2;
+    while (existingNames.any(
+      (n) =>
+          InstantCommands.normalize(n) == InstantCommands.normalize(candidate),
+    )) {
+      candidate = '$base ($suffix)';
+      suffix++;
+    }
+    return Routine(
+      name: candidate,
+      steps: steps(burmese: burmese),
+    );
+  }
+}
+
 class Routines {
   const Routines();
 
@@ -127,6 +182,67 @@ class Routines {
   static const maxNameChars = 60;
   static const maxStepChars = 200;
   static const exportHeader = '# Mm Freefall routines v1';
+
+  /// Ready-made templates (v1.3.0), shown in the routines card.
+  /// EN and MM steps are the same instant commands in each
+  /// language; both forms are validated by the phase-13 tests
+  /// (parse as instant, no confirmation step, no password word).
+  static const templates = <RoutineTemplate>[
+    RoutineTemplate(
+      id: 'morning',
+      nameEn: 'Morning start',
+      nameMm: 'မနက် စတင်ပါ',
+      descriptionEn: 'Open Chrome and scroll down',
+      descriptionMm: 'Chrome ဖွင့်ပြီး အောက်ဆင်းပါ',
+      stepsEn: ['open Chrome', 'scroll down'],
+      stepsMm: ['Chrome ဖွင့်', 'အောက်ဆင်း'],
+    ),
+    RoutineTemplate(
+      id: 'reading',
+      nameEn: 'Reading',
+      nameMm: 'ဖတ်ပါ',
+      descriptionEn: 'Scroll down twice, then zoom in',
+      descriptionMm: 'အောက်နှစ်ခါဆင်းပြီး ကြီးအောင်လုပ်ပါ',
+      stepsEn: ['scroll down', 'scroll down', 'zoom in'],
+      stepsMm: ['အောက်ဆင်း', 'အောက်ဆင်း', 'ကြီးအောင်လုပ်'],
+    ),
+    RoutineTemplate(
+      id: 'browsing',
+      nameEn: 'Browsing',
+      nameMm: 'ဝက်ဘ်ကြည့်ပါ',
+      descriptionEn: 'Next tab, scroll down, go back',
+      descriptionMm: 'နောက် tab၊ အောက်ဆင်း၊ နောက်ပြန်',
+      stepsEn: ['next tab', 'scroll down', 'go back'],
+      stepsMm: ['နောက် tab', 'အောက်ဆင်း', 'နောက်ပြန်'],
+    ),
+    RoutineTemplate(
+      id: 'study',
+      nameEn: 'Study',
+      nameMm: 'စာကျက်ပါ',
+      descriptionEn: 'Zoom in for larger text, then scroll down',
+      descriptionMm: 'စာကြီးအောင်လုပ်ပြီး အောက်ဆင်းပါ',
+      stepsEn: ['zoom in', 'scroll down'],
+      stepsMm: ['ကြီးအောင်လုပ်', 'အောက်ဆင်း'],
+    ),
+    RoutineTemplate(
+      id: 'reset',
+      nameEn: 'Back home',
+      nameMm: 'ပင်မသို့ ပြန်ပါ',
+      descriptionEn: 'Go back, then go home',
+      descriptionMm: 'နောက်ပြန်ပြီး ပင်မစာမျက်နှာသို့ သွားပါ',
+      stepsEn: ['go back', 'go home'],
+      stepsMm: ['နောက်ပြန်', 'ပင်မစာမျက်နှာ'],
+    ),
+    RoutineTemplate(
+      id: 'top',
+      nameEn: 'Back to top',
+      nameMm: 'အပေါ်သို့ ပြန်ပါ',
+      descriptionEn: 'Scroll up twice and zoom out',
+      descriptionMm: 'အပေါ်နှစ်ခါတက်ပြီး သေးအောင်လုပ်ပါ',
+      stepsEn: ['scroll up', 'scroll up', 'zoom out'],
+      stepsMm: ['အပေါ်တက်', 'အပေါ်တက်', 'သေးအောင်လုပ်'],
+    ),
+  ];
 
   static const _passwordWords = ['password', 'passcode', 'စကားဝှက်'];
 

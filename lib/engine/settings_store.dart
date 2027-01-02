@@ -27,6 +27,10 @@ class PersistedSettings {
     this.routines = const [],
     this.autoMinimizeInBackground = false,
     this.floatingCompanion = false,
+    this.firstRunDemoTried = false,
+    this.firstRunProviderSetupDone = false,
+    this.firstRunVoiceTestHeard = false,
+    this.firstRunChecklistDismissed = false,
   });
 
   final ProviderSettings provider;
@@ -111,6 +115,19 @@ class PersistedSettings {
   /// granted; losing the permission removes it at once.
   final bool floatingCompanion;
 
+  /// First-run checklist flags (v1.3.0). Only "the user did this"
+  /// facts are persisted; accessibility/overlay/routine steps are
+  /// derived live from real state, so they can never claim done
+  /// after a permission is revoked or a routine deleted.
+  final bool firstRunDemoTried;
+  final bool firstRunProviderSetupDone;
+  final bool firstRunVoiceTestHeard;
+
+  /// The welcome/checklist card was dismissed. The status
+  /// dashboard can bring it back; dismissing never marks steps
+  /// done.
+  final bool firstRunChecklistDismissed;
+
   PersistedSettings copyWith({
     ProviderSettings? provider,
     bool? sendScreenToModel,
@@ -129,6 +146,10 @@ class PersistedSettings {
     List<Routine>? routines,
     bool? autoMinimizeInBackground,
     bool? floatingCompanion,
+    bool? firstRunDemoTried,
+    bool? firstRunProviderSetupDone,
+    bool? firstRunVoiceTestHeard,
+    bool? firstRunChecklistDismissed,
   }) => PersistedSettings(
     provider: provider ?? this.provider,
     sendScreenToModel: sendScreenToModel ?? this.sendScreenToModel,
@@ -150,6 +171,13 @@ class PersistedSettings {
     autoMinimizeInBackground:
         autoMinimizeInBackground ?? this.autoMinimizeInBackground,
     floatingCompanion: floatingCompanion ?? this.floatingCompanion,
+    firstRunDemoTried: firstRunDemoTried ?? this.firstRunDemoTried,
+    firstRunProviderSetupDone:
+        firstRunProviderSetupDone ?? this.firstRunProviderSetupDone,
+    firstRunVoiceTestHeard:
+        firstRunVoiceTestHeard ?? this.firstRunVoiceTestHeard,
+    firstRunChecklistDismissed:
+        firstRunChecklistDismissed ?? this.firstRunChecklistDismissed,
   );
 }
 
@@ -201,6 +229,10 @@ class SecureSettingsStore implements SettingsStore {
   static const _kRoutines = 'routines';
   static const _kAutoMinimize = 'auto_minimize_in_background';
   static const _kFloatingCompanion = 'floating_companion';
+  static const _kFirstRunDemoTried = 'first_run_demo_tried';
+  static const _kFirstRunProviderSetupDone = 'first_run_provider_setup_done';
+  static const _kFirstRunVoiceTestHeard = 'first_run_voice_test_heard';
+  static const _kFirstRunChecklistDismissed = 'first_run_checklist_dismissed';
 
   /// Pure encode step (unit-tested): settings -> key/value map.
   static Map<String, String> encode(PersistedSettings settings) => {
@@ -226,6 +258,11 @@ class SecureSettingsStore implements SettingsStore {
     _kRoutines: Routines.encodeList(settings.routines),
     _kAutoMinimize: settings.autoMinimizeInBackground.toString(),
     _kFloatingCompanion: settings.floatingCompanion.toString(),
+    _kFirstRunDemoTried: settings.firstRunDemoTried.toString(),
+    _kFirstRunProviderSetupDone: settings.firstRunProviderSetupDone.toString(),
+    _kFirstRunVoiceTestHeard: settings.firstRunVoiceTestHeard.toString(),
+    _kFirstRunChecklistDismissed: settings.firstRunChecklistDismissed
+        .toString(),
   };
 
   /// Pure decode step (unit-tested). Returns null when nothing was saved;
@@ -263,6 +300,11 @@ class SecureSettingsStore implements SettingsStore {
       routines: Routines.decodeList(values[_kRoutines]),
       autoMinimizeInBackground: values[_kAutoMinimize] == 'true',
       floatingCompanion: values[_kFloatingCompanion] == 'true',
+      firstRunDemoTried: values[_kFirstRunDemoTried] == 'true',
+      firstRunProviderSetupDone: values[_kFirstRunProviderSetupDone] == 'true',
+      firstRunVoiceTestHeard: values[_kFirstRunVoiceTestHeard] == 'true',
+      firstRunChecklistDismissed:
+          values[_kFirstRunChecklistDismissed] == 'true',
     );
   }
 
