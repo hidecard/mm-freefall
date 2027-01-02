@@ -338,6 +338,36 @@ Known limits of v0.1.0 (stated plainly, not hidden):
   permission; denied/unknown is in-app only. Builds remain
   unsigned; real-machine verification still owed as before.
 
+### Phase 13 — Bundled zepa 2.15.0 on Windows/Linux/macOS (v1.3.0)
+
+- [x] Pin raised 2.14.0 → 2.15.0: zepa v2.15.0 ships a macOS
+  ARM64 asset (`zepa-2.15.0-macos-arm64.tar.gz`), so the release
+  workflow now bundles the pinned binary + `policy-decision.zp`
+  on Windows, Linux **and macOS** (macOS pair under
+  `Contents/Resources/zepa` beside the brain). Each bundle is
+  SHA-256 verified against its release `.sha256` file before
+  use and smoke-tested (`--version` + confirm/refuse verdicts);
+  CI runs every pack under pinned zepa 2.15.0 (`zepa run` stays
+  the gate — the v2.14.0 `zepa check` Burmese panic is not
+  assumed fixed).
+- [x] Brain discovery: shipped macOS layout (brain itself in
+  `Contents/Resources`, pair in `Resources/zepa/`) covered by a
+  Go test beside the existing `../Resources` layout. Source
+  precedence unchanged: `MM_FREEFALL_ZEPA=off` > env pair >
+  bundled > off; bridge stays escalate-only.
+- [x] Policy mirrors updated: Go bridge hint, Rust `bundled`
+  (`PINNED_ZEPA_VERSION`), Zepa `bundled-zepa.zp` +
+  `policy-decision.zp`, app bridge line EN+MM.
+- [x] Version/docs sweep: 1.3.0 in pubspec (+15), Go, Rust,
+  README EN+MM, docs site EN+MM, ROADMAP, PLAN, PLATFORMS,
+  SAFETY, brain/core/zepa READMEs. Historical phase entries
+  keep their shipped version numbers (v0.9.0 bundled 2.14.0 on
+  Windows/Linux only, stated as history).
+- Honest limits: the upstream macOS asset is ARM64 only, so
+  Intel Macs get no bundled pair and run the built-in gate
+  alone unless the env pair is set. Builds remain unsigned;
+  real-machine verification still owed as before.
+
 ## Repository layout
 
 ```

@@ -3,9 +3,12 @@
 ## macOS
 
 - App: Flutter macOS build (`Mm Freefall.app` in the release zip).
-  No bundled zepa on macOS: zepa 2.14.0 has no macOS binary, so
-  the brain's built-in gate runs alone unless you set
-  `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK` yourself.
+  Since v1.3.0 the app bundles pinned zepa 2.15.0 (macOS ARM64)
+  + `policy-decision.zp` under `Contents/Resources/zepa` beside
+  the brain; the escalate-only Zepa bridge is on by default
+  (`MM_FREEFALL_ZEPA=off` disables it). Intel Macs have no
+  bundled pair — the built-in gate runs alone there unless you
+  set `MM_FREEFALL_ZEPA_BIN` + `MM_FREEFALL_ZEPA_PACK` yourself.
   Unsigned — first open: right-click → Open, or
   System Settings → Privacy & Security → Open Anyway.
 - Executor: Go brain drives System Events. Grant **Accessibility** to
@@ -21,7 +24,7 @@
 ## Windows
 
 - App: Flutter Windows build (zip; run `mm_freefall.exe`). The
-  zip includes the Go brain plus bundled zepa 2.14.0
+  zip includes the Go brain plus bundled zepa 2.15.0
   (`zepa/zepa.exe` + `zepa/policy-decision.zp`) beside it; the
   escalate-only Zepa bridge is on by default
   (`MM_FREEFALL_ZEPA=off` disables it).
@@ -58,7 +61,7 @@
 ## Linux
 
 - App: Linux bundle in the release tarball, with the Go brain +
-  bundled zepa 2.14.0 beside it (bridge on by default;
+  bundled zepa 2.15.0 beside it (bridge on by default;
   `MM_FREEFALL_ZEPA=off` disables).
 - Executor/screen: through the brain — `xdotool` for input,
   first available of `scrot`/`import`/`gnome-screenshot`/`grim`

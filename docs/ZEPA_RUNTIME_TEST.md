@@ -31,6 +31,20 @@ the Go bridge below is a design prototype only.
 > so it ships without bundled zepa and the built-in gate runs
 > alone there by default. A 12th pack, `bundled-zepa.zp`, mirrors
 > the precedence + split-APK rules.
+>
+> **Update (Phase 13, v1.3.0): pinned zepa 2.15.0 on
+> Windows/Linux/macOS.** Zepa v2.15.0 ships a macOS ARM64 asset
+> (`zepa-2.15.0-macos-arm64.tar.gz`), so the release workflow
+> bundles the pinned binary + `policy-decision.zp` on all three
+> desktop OSes (macOS under `Contents/Resources/zepa` beside
+> the brain), SHA-256 verified against each asset's release
+> `.sha256` file and smoke-tested per OS; CI runs every pack
+> under pinned zepa 2.15.0. No literal 2.15.0 digests are
+> recorded here — none were obtained from the release, and
+> none are invented; verification is against the release
+> checksum files. The v2.14.0 test record below is kept as
+> written, including the `zepa check` Burmese panic, which is
+> not assumed fixed in 2.15.0 (`zepa run` stays the gate).
 
 ## Verdict
 
