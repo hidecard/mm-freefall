@@ -18,7 +18,7 @@ risky word changes, change it in every surface in the same pass.
 | `update-voice.zp` | Phase 7 update check + voice wav rules: version-triple compare (prerelease older than release, never offered), asset per platform (never SHA256SUMS, none for iOS/other), wav verdict (16 kHz mono 16-bit whisper-ideal, 8-48 kHz accepted with warnings, bad header/rate/channels/bits refused), duration maths, doctor whisper statuses |
 | `history-packs.zp` | Phase 8 history policy + seed pack catalogue: opt-in only (off by default, memory only, redacted before storage, last 20, 500-char cap), save decision per kind, redaction verdict, six seed packs / 163 entries matching `registry/index.json` |
 | `policy-decision.zp` | Phase 8 brain-Zepa bridge probe pack (native zepa only): reads one step wording from `FREEFALL_WORDING`, answers `VERDICT=safe\|confirm\|refuse` as the last line; word lists identical to `safety-policy.zp` (pinned by a Go test); escalate-only, never weakens the built-in gate |
-| `bundled-zepa.zp` | Phase 9 bundled-Zepa + split-APK rules: source precedence (off > env > bundled > off, half-env misconfigured), bundled layouts beside the brain, pinned zepa 2.14.0, Android split-per-ABI assets (arm64-v8a first, no universal) |
+| `bundled-zepa.zp` | Phase 9 bundled-Zepa + split-APK rules: source precedence (off > env > bundled > off, half-env misconfigured), bundled layouts beside the brain, pinned zepa 2.15.0 (Windows/Linux/macOS since v1.3.0), Android split-per-ABI assets (arm64-v8a first, no universal) |
 | `diagnostics.zp` | Phase 10 v1.0 doctor checklist: ten rows (version/planner/listen/executor/screen/whisper/Zepa/gate/history/update), statuses ready/action_needed/optional/not_available, loopback + optional-means-supported rules, EN + MM |
 | `routines.zp` | Phase 11 routines (+ Phase 12 import): explicit-save only, memory only, 20 routines × 20 steps, full book/duplicate name conflict (never evict/replace), secrets + gate-refused steps refuse the whole save, confirm steps mark needs_confirmation, saving is not consent (run via execute path, fresh confirmation), JSON/text export data-only, import re-validates atomically (exported risks/marks recomputed), EN + MM |
 | `overlay-schedule.zp` | Phase 12 overlay + schedule policy: overlay opt-in display/control only (denied/unknown permission = in-app only, visibility/timeout never confirms), schedule reminder-only (never auto-run, never catch-up, creating one is not consent), running needs fresh confirmation + mode + gate, EN + MM |
@@ -94,6 +94,8 @@ so a broken edit fails loudly instead of printing wrong rules.
   `VERDICT=safe`). Note `zepa check` panics on 4 of the original
   9 packs in v2.14.0 (UTF-8 char-boundary bug with Burmese
   strings); `zepa run` is unaffected and is the gate to use.
+  CI now runs every pack under pinned zepa 2.15.0; the check
+  panic is not assumed fixed there.
 - The packs were also run through the Zepa Studio WASM build
   (`zepa-studio/wasm/pkg`, reporting `zepa-wasm 0.1.0
   (zepa-native 2.12.0)`) under Node: all packs through Phase 7

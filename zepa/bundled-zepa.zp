@@ -3,12 +3,12 @@
 # The readable mirror of the Go brain's bridge resolution
 # (brain/go/internal/brain/zepa_bridge.go + config.go) and the
 # Rust core's bundled module (core/rust/src/bundled.rs). Zepa is
-# primary by default in Windows/Linux desktop packages: pinned
-# zepa 2.14.0 + policy-decision.zp ship beside the brain and the
-# brain auto-detects them. The bridge stays escalate-only — the
+# primary by default in Windows/Linux/macOS desktop packages:
+# pinned zepa 2.15.0 + policy-decision.zp ship beside the brain
+# (macOS: Contents/Resources/zepa, v1.3.0) and the brain
+# auto-detects them. The bridge stays escalate-only — the
 # built-in gate runs first and Zepa can only make a step stricter.
-# macOS ships no bundled zepa, honestly: zepa 2.14.0 has no macOS
-# binary asset. Android ships split-per-ABI APKs instead of one
+# Android ships split-per-ABI APKs instead of one
 # universal APK, so each download is smaller.
 #
 # Run:  zepa run bundled-zepa.zp
@@ -63,7 +63,7 @@ fn bundled_layouts():
     ]
 
 fn pinned_zepa_version():
-    return "2.14.0"
+    return "2.15.0"
 
 # --- Android split-per-ABI assets --------------------------------
 # Best first: arm64-v8a for most phones, armeabi-v7a for older
@@ -87,12 +87,12 @@ fn android_asset_for_abi(abi):
 
 fn bundled_rules():
     return [
-        {"en": "Windows/Linux packages bundle pinned zepa 2.14.0 (SHA-256 verified) beside the brain; the escalate-only bridge is on by default, source bundled.",
-         "mm": "Windows/Linux package တွေမှာ zepa 2.14.0 (SHA-256 စစ်ပြီး) ကို brain ဘေး ထည့်ပေးထားပြီး escalate-only bridge က ပုံမှန် ဖွင့်ထားပါတယ်၊ source က bundled ပါ။"},
+        {"en": "Windows/Linux/macOS packages bundle pinned zepa 2.15.0 (SHA-256 verified) beside the brain, macOS in Contents/Resources/zepa; the escalate-only bridge is on by default, source bundled.",
+         "mm": "Windows/Linux/macOS package တွေမှာ zepa 2.15.0 (SHA-256 စစ်ပြီး) ကို brain ဘေး ထည့်ပေးထားပြီး macOS မှာ Contents/Resources/zepa ထဲ ရှိပါတယ်၊ escalate-only bridge က ပုံမှန် ဖွင့်ထားပါတယ်၊ source က bundled ပါ။"},
         {"en": "MM_FREEFALL_ZEPA=off disables the bridge outright; explicit MM_FREEFALL_ZEPA_BIN/PACK paths win over the bundle, source env.",
          "mm": "MM_FREEFALL_ZEPA=off က bridge ကို လုံးဝ ပိတ်ပါတယ်၊ MM_FREEFALL_ZEPA_BIN/PACK ကိုယ်တိုင် သတ်မှတ်ရင် ပါလာတာထက် ဦးစားပေးပါတယ်၊ source က env ပါ။"},
-        {"en": "macOS has no bundled zepa because zepa 2.14.0 has no macOS binary; the built-in gate runs alone there unless you set the env pair yourself.",
-         "mm": "zepa 2.14.0 အတွက် macOS binary မရှိလို့ macOS မှာ zepa ပါမလာပါ၊ env အတွဲ ကိုယ်တိုင် မသတ်မှတ်ရင် built-in gate တစ်ခုတည်း run ပါတယ်။"},
+        {"en": "macOS bundles the zepa 2.15.0 macOS ARM64 binary; Intel Macs have no bundled pair and run the built-in gate alone unless you set the env pair yourself.",
+         "mm": "macOS မှာ zepa 2.15.0 macOS ARM64 binary ပါပါတယ်၊ Intel Mac မှာ ပါလာတဲ့ အတွဲ မရှိလို့ env အတွဲ ကိုယ်တိုင် မသတ်မှတ်ရင် built-in gate တစ်ခုတည်း run ပါတယ်။"},
         {"en": "Android split-per-ABI APKs replace the universal APK: try arm64-v8a first, then armeabi-v7a for older 32-bit phones, x86_64 for emulators.",
          "mm": "Android split-per-ABI APK တွေက universal APK အစား ဖြစ်ပါတယ်၊ arm64-v8a အရင် စမ်းပါ၊ ဖုန်းအဟောင်း 32-bit အတွက် armeabi-v7a၊ emulator အတွက် x86_64 ပါ။"}
     ]
@@ -105,7 +105,7 @@ fn render():
     lines = append(lines, "MM_FREEFALL_ZEPA=off -> source " + resolve_source(true, false, false, true) + ", status " + resolve_status(true, false, false, true))
     lines = append(lines, "env pair set -> source " + resolve_source(false, true, true, true) + ", status " + resolve_status(false, true, true, true))
     lines = append(lines, "half env pair -> source " + resolve_source(false, true, false, true) + ", status " + resolve_status(false, true, false, true))
-    lines = append(lines, "macOS, nothing bundled -> source " + resolve_source(false, false, false, false) + ", status " + resolve_status(false, false, false, false))
+    lines = append(lines, "nothing bundled (e.g. Intel Mac) -> source " + resolve_source(false, false, false, false) + ", status " + resolve_status(false, false, false, false))
     lines = append(lines, "off values: " + join(explicit_off_values(), ", "))
     lines = append(lines, "bundled layouts beside the brain:")
     for layout in bundled_layouts():
@@ -130,7 +130,7 @@ assert(resolve_status(false, true, false, true) == "misconfigured", "half env mi
 assert(resolve_status(false, false, true, true) == "misconfigured", "pack-only misconfigured")
 assert(resolve_source(false, false, false, false) == "off", "nothing found is off")
 assert(resolve_status(false, false, false, false) == "disabled", "nothing found disabled")
-assert(pinned_zepa_version() == "2.14.0", "pinned zepa version")
+assert(pinned_zepa_version() == "2.15.0", "pinned zepa version")
 assert(len(explicit_off_values()) == 5, "five off spellings")
 assert(len(bundled_layouts()) == 4, "four bundled layouts")
 assert(android_asset_for_abi("arm64-v8a") == "mm-freefall-android-arm64-v8a.apk", "arm64 asset")
