@@ -80,7 +80,7 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
-## Features in v1.3.0
+## Features in v1.3.1
 
 - **Bundled zepa 2.15.0 on Windows, Linux and macOS (v1.3.0)** —
   zepa v2.15.0 ships a macOS ARM64 binary, so the macOS package
@@ -269,7 +269,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v1.3.0)
+## Honest limits (v1.3.1)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows/Linux record
@@ -289,8 +289,8 @@ Run anyway; macOS — right-click → Open.
   before storing anything). A schedule is a reminder only — there
   is no trigger/auto-run anywhere — and the overlay needs its OS
   permission; denied/unknown means in-app companion only.
-- Bundled zepa 2.15.0 ships on Windows/Linux/macOS (macOS
-  ARM64 asset; Intel Macs get no bundled pair and run the
+- Bundled zepa 2.15.0 ships on Windows/Linux only (macOS asset pending; macOS
+  ARM64 asset pending; Macs get no bundled pair and run the
   built-in gate alone by default, env pair opt-in still works). The bridge's substring matching
   can add false-positive confirmations; it can never weaken the
   built-in gate, and `MM_FREEFALL_ZEPA=off` turns it off.
