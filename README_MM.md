@@ -72,6 +72,24 @@ macOS: right-click → Open။
 | **Background** | Consent ပေးပြီးရင် executor နဲ့ လုပ်တယ်။ Risky step မေးတုန်းပဲ။ |
 | **Drive** | ရှေ့မှာတင် step တစ်ခုချင်း လုပ်တယ်၊ Stop အမြဲရှိတယ်။ |
 
+## v1.3.0 မှာ ပါတာ
+
+- **zepa 2.15.0 ကို Windows, Linux, macOS သုံးခုလုံးမှာ ထည့်ပေးထားပါတယ် (v1.3.0)** —
+  zepa v2.15.0 မှာ macOS ARM64 binary ပါလာလို့ macOS package
+  မှာလည်း pinned binary + `policy-decision.zp` ကို
+  `Contents/Resources/zepa` ထဲ brain ဘေး ထည့်ပေးထားပါတယ်
+  (pin ကို 2.14.0 → 2.15.0 အကုန် မြှင့်ထားတယ်)။ Bundle
+  တိုင်းကို release workflow မှာ release `.sha256` နဲ့ SHA-256
+  စစ်ပြီးမှ သုံးပြီး OS တိုင်းမှာ smoke test (version +
+  confirm/refuse verdict) လုပ်ပါတယ်။ Brain က အတွဲကို
+  အလိုအလျောက် တွေ့တယ် (source: bundled)၊
+  `MM_FREEFALL_ZEPA_BIN`/`PACK` ကိုယ်တိုင် သတ်မှတ်ရင်
+  ဦးစားပေးတယ် (source: env)၊ `MM_FREEFALL_ZEPA=off` နဲ့
+  ပိတ်နိုင်ဆဲ၊ bridge က ပိုတင်းကျပ်အောင်ပဲ လုပ်နိုင်ဆဲ —
+  လုပ်ဆောင်ခွင့် အသစ် မရှိပါ။ Intel Mac မှာ ပါလာတဲ့ အတွဲ
+  မရှိပါ (upstream macOS asset က ARM64)၊ env အတွဲ
+  မသတ်မှတ်ရင် built-in gate တစ်ခုတည်း run ပါတယ်။
+
 ## v1.2.0 မှာ ပါတာ
 
 - **Overlay + schedule စည်းမျဉ်း၊ routine import (v1.2.0)** —
@@ -175,9 +193,10 @@ macOS: right-click → Open။
   bundled)။ `MM_FREEFALL_ZEPA_BIN`/`PACK` ကိုယ်တိုင် သတ်မှတ်ရင်
   အဲဒါ ဦးစားပေးတယ် (source: env)၊ `MM_FREEFALL_ZEPA=off` နဲ့
   ပိတ်နိုင်တယ် (source: off)။ Doctor, `/health`, app brain card
-  မှာ status + source ပြတယ်။ macOS မှာ zepa ပါမလာပါ — zepa
-  2.14.0 အတွက် macOS binary မရှိလို့ built-in gate တစ်ခုတည်း
-  run ပါတယ် (env အတွဲ ကိုယ်တိုင် သတ်မှတ်လို့ ရတယ်)။ Android က
+  မှာ status + source ပြတယ်။ (v0.9 တုန်းက macOS မှာ zepa
+  ပါမလာပါ — zepa 2.14.0 အတွက် macOS binary မရှိခဲ့ပါ၊
+  v1.3.0 ကစပြီး zepa 2.15.0 ကို Windows/Linux/macOS
+  သုံးခုလုံးမှာ ထည့်ပေးထားပါတယ်၊ အပေါ်မှာ ကြည့်ပါ။) Android က
   split-per-ABI APK (arm64-v8a / armeabi-v7a / x86_64) ဖြစ်လို့
   download ပိုသေးတယ်။ ဖုန်း 390px မှာ mode "Background" စာလုံး
   မကွဲတော့ပါ။
@@ -205,7 +224,7 @@ macOS: right-click → Open။
 - **Linux execution + Android နာမည်နဲ့နှိပ်/ရိုက် + TTS (v0.5)**
 - **Linux + iOS guide-only + pack registry (v0.4)**
 
-## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.2.0)
+## အမှန်အတိုင်း ကန့်သတ်ချက် (v1.3.0)
 
 - Voice က Android + macOS native recognizer (မြန်မာ ရမရက
   စက်ပေါ်မူတည်)၊ Windows/Linux က မိုက်ခရိုဖုန်းကို စက်ထဲမှာ
@@ -222,7 +241,8 @@ macOS: right-click → Open။
   trigger/auto-run ဘယ်မှာမှ မရှိပါ — overlay အတွက် OS
   permission လိုပြီး ငြင်းထားရင်/မသိရင် app ထဲက အဖော်ပဲ
   ရှိမယ်။
-- Bundled zepa က Windows/Linux ပဲ ရတယ်၊ macOS binary မရှိသေးပါ။
+- Bundled zepa 2.15.0 က Windows/Linux/macOS သုံးခုလုံး ရတယ်
+  (macOS ARM64 asset၊ Intel Mac မှာ ပါလာတဲ့ အတွဲ မရှိပါ)။
   `MM_FREEFALL_ZEPA=off` နဲ့ ပိတ်နိုင်ပြီး bridge က gate ကို
   အားနည်းအောင် ဘယ်တော့မှ မလုပ်ပါ။
 

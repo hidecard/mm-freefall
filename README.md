@@ -80,6 +80,23 @@ Run anyway; macOS — right-click → Open.
 | **Background** | Acts through the executor after consent; risky steps still confirm. |
 | **Drive** | Acts step by step in front of you, Stop always available. |
 
+## Features in v1.3.0
+
+- **Bundled zepa 2.15.0 on Windows, Linux and macOS (v1.3.0)** —
+  zepa v2.15.0 ships a macOS ARM64 binary, so the macOS package
+  now bundles the pinned binary + `policy-decision.zp` under
+  `Contents/Resources/zepa` beside the brain, like Windows/Linux
+  already did (pin raised 2.14.0 → 2.15.0 everywhere). Every
+  bundle is SHA-256 verified against its release `.sha256` file
+  in the release workflow before use, and the bundled pair is
+  smoke-tested (version + confirm/refuse verdicts) on each OS.
+  The brain auto-detects the pair (source `bundled`), explicit
+  `MM_FREEFALL_ZEPA_BIN`/`MM_FREEFALL_ZEPA_PACK` still win
+  (source `env`), `MM_FREEFALL_ZEPA=off` still disables it, and
+  the bridge stays escalate-only — no new acting power. Intel
+  Macs have no bundled pair (the upstream macOS asset is ARM64)
+  and run the built-in gate alone unless the env pair is set.
+
 ## Features in v1.2.0
 
 - **Overlay + schedule policy, routine import (v1.2.0)** — the
@@ -183,10 +200,10 @@ Run anyway; macOS — right-click → Open.
   `MM_FREEFALL_ZEPA_BIN`/`MM_FREEFALL_ZEPA_PACK` paths win
   (source `env`), and `MM_FREEFALL_ZEPA=off` disables it
   (source `off`). `doctor`, `GET /health` and the app's brain
-  status card all show the bridge status + source. macOS ships
-  **no bundled zepa** — zepa 2.14.0 has no macOS binary — so the
-  built-in gate runs alone there unless you set the env pair
-  yourself. Android now ships **split-per-ABI APKs**
+  status card all show the bridge status + source. (At v0.9
+  macOS shipped no bundled zepa — zepa 2.14.0 had no macOS
+  binary; since v1.3.0 pinned zepa 2.15.0 is bundled on
+  Windows/Linux/macOS, see above.) Android now ships **split-per-ABI APKs**
   (`arm64-v8a` / `armeabi-v7a` / `x86_64`) instead of one
   universal APK, so each download is smaller. Same rules in Rust
   (`bundled`, `bundled-demo`) and Zepa (`bundled-zepa.zp`).
@@ -252,7 +269,7 @@ Run anyway; macOS — right-click → Open.
 - **MCP server (v0.3)** — `mm-freefall-brain mcp`: other agents plan,
   decide, execute and capture through the same single safety gate.
 
-## Honest limits (v1.2.0)
+## Honest limits (v1.3.0)
 
 - Voice: Android + macOS native recognizers (Burmese availability
   depends on the device/OS speech service); Windows/Linux record
@@ -272,9 +289,9 @@ Run anyway; macOS — right-click → Open.
   before storing anything). A schedule is a reminder only — there
   is no trigger/auto-run anywhere — and the overlay needs its OS
   permission; denied/unknown means in-app companion only.
-- Bundled zepa is Windows/Linux only: zepa 2.14.0 has no macOS
-  binary asset, so macOS runs the built-in gate alone by default
-  (env pair opt-in still works). The bridge's substring matching
+- Bundled zepa 2.15.0 ships on Windows/Linux/macOS (macOS
+  ARM64 asset; Intel Macs get no bundled pair and run the
+  built-in gate alone by default, env pair opt-in still works). The bridge's substring matching
   can add false-positive confirmations; it can never weaken the
   built-in gate, and `MM_FREEFALL_ZEPA=off` turns it off.
 
