@@ -666,10 +666,10 @@ void main() {
   });
 
   group('v1.1.0 version', () {
-    test('app version is 1.2.0 and pubspec build is +14', () {
-      expect(UpdateChecker.currentAppVersion, '1.2.0');
+    test('app version is 1.3.0 and pubspec build is +15', () {
+      expect(UpdateChecker.currentAppVersion, '1.3.0');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.2.0+14'));
+      expect(pubspec, contains('version: 1.3.0+15'));
     });
 
     test('android native companion routes exist, no new dep', () {

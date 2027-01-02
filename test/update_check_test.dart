@@ -133,7 +133,7 @@ void main() {
       ).firstMatch(pubspec);
       expect(match, isNotNull);
       expect(match!.group(1), UpdateChecker.currentAppVersion);
-      expect(UpdateChecker.currentAppVersion, '1.2.0');
+      expect(UpdateChecker.currentAppVersion, '1.3.0');
     });
   });
 
@@ -188,7 +188,7 @@ void main() {
         ),
       );
       expect(find.text('Check for updates on start'), findsOneWidget);
-      expect(find.textContaining('This version: 1.2.0'), findsOneWidget);
+      expect(find.textContaining('This version: 1.3.0'), findsOneWidget);
       await tester.tap(find.text('Check for updates'));
       await tester.pumpAndSettle();
       expect(find.text('Update available: 1.3.0'), findsOneWidget);

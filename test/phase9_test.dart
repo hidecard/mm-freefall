@@ -83,7 +83,7 @@ void main() {
       );
       expect(
         en.brainZepaBridge('disabled', 'off'),
-        contains('macOS has no zepa 2.14.0 binary yet'),
+        contains('Windows/Linux/macOS packages bundle pinned zepa'),
       );
       for (final text in [
         mm.brainZepaBridge('ready', 'bundled'),
@@ -244,10 +244,10 @@ void main() {
   });
 
   group('app version + split APK assets', () {
-    test('app version is 1.2.0 and pubspec build is +14', () {
-      expect(UpdateChecker.currentAppVersion, '1.2.0');
+    test('app version is 1.3.0 and pubspec build is +15', () {
+      expect(UpdateChecker.currentAppVersion, '1.3.0');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.2.0+14'));
+      expect(pubspec, contains('version: 1.3.0+15'));
     });
 
     test('release + CI workflows ship split APKs, no universal', () {
@@ -267,18 +267,19 @@ void main() {
       expect(release, contains('no universal APK'));
     });
 
-    test('release workflow bundles pinned zepa, macOS skips honestly', () {
+    test('release workflow bundles pinned zepa 2.15.0 on all desktop', () {
       final release = File('.github/workflows/release.yml').readAsStringSync();
-      expect(release, contains('zepa-2.14.0-linux-x86_64.tar.gz'));
-      expect(release, contains('zepa-2.14.0-windows-x86_64.zip'));
-      expect(
-        release,
-        contains(
-          '3f6421a94efdc61f2b2a7a41afe8d3a7efa71ee03df0ea13b9a2e6298d3790b2',
-        ),
-      );
+      expect(release, contains('zepa-2.15.0-linux-x86_64.tar.gz'));
+      expect(release, contains('zepa-2.15.0-windows-x86_64.zip'));
+      expect(release, contains('zepa-2.15.0-macos-arm64.tar.gz'));
+      // Every bundle is SHA-256 verified against its release
+      // .sha256 file before use (no invented literal digests).
+      expect(release, contains('zepa-2.15.0-linux-x86_64.tar.gz.sha256'));
+      expect(release, contains('zepa-2.15.0-windows-x86_64.zip.sha256'));
+      expect(release, contains('zepa-2.15.0-macos-arm64.tar.gz.sha256'));
       expect(release, contains('policy-decision.zp'));
-      expect(release, contains('no macOS asset in zepa v2.14.0'));
+      expect(release, contains('Contents/Resources/zepa'));
+      expect(release, isNot(contains('no macOS asset')));
       expect(release, contains('MM_FREEFALL_ZEPA=off'));
     });
   });
