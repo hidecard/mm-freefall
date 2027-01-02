@@ -313,7 +313,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "1.3.0",
+{"ok": true, "service": "mm-freefall-brain", "version": "1.3.1",
  "zepa_bridge_status": "ready", "zepa_bridge_source": "bundled"}
 ```
 
