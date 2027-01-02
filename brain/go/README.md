@@ -33,6 +33,13 @@ consent-gated screenshot (`POST /v1/screen`), vision planning when a
 screenshot is attached to `POST /v1/plan`, and transcription through
 a whisper server on this same machine only (`POST /v1/transcribe`).
 
+Phase 13 (1.3.0) bundles **pinned zepa 2.15.0 on Windows,
+Linux and macOS** (upstream v2.15.0 ships a macOS ARM64 asset;
+macOS pair under `Contents/Resources/zepa` beside the brain,
+SHA-256 verified against each release `.sha256` in the release
+workflow). Discovery, source precedence and the escalate-only
+gate are unchanged; Intel Macs have no bundled pair.
+
 Phase 12 (1.2.0) adds the **overlay + schedule policy** and
 **routine import**. The overlay is opt-in display/control only
 and needs the OS overlay permission (denied/unknown = in-app
@@ -80,7 +87,8 @@ and statuses in Rust (`diagnostics`) and `zepa/diagnostics.zp`.
 No new acting power in 1.0.0.
 
 Phase 9 (0.9.0) makes **Zepa primary by default in desktop
-packages**: Windows/Linux releases bundle pinned zepa 2.14.0
+packages**: Windows/Linux releases bundle pinned zepa (2.14.0
+at 0.9.0; 2.15.0 on Windows/Linux/macOS since 1.3.0)
 (SHA-256 verified in the release workflow) as `zepa/zepa[.exe]` +
 `zepa/policy-decision.zp` beside the brain, and the brain
 auto-detects that pair (also flat beside the brain, or under
@@ -88,8 +96,8 @@ auto-detects that pair (also flat beside the brain, or under
 `MM_FREEFALL_ZEPA_BIN`/`MM_FREEFALL_ZEPA_PACK` paths win (source
 `env`; a half-set pair is misconfigured, never bundle-filled),
 and `MM_FREEFALL_ZEPA=off` disables the bridge outright (source
-`off`). macOS has no bundled zepa (zepa 2.14.0 has no macOS
-binary), so the built-in gate runs alone there by default.
+`off`). (At 0.9.0 macOS had no bundled zepa; since 1.3.0 it
+bundles zepa 2.15.0 in `Contents/Resources/zepa`.)
 `doctor` and `GET /health` report `zepa_bridge_status` +
 `zepa_bridge_source`; the app's brain card shows both. Android
 releases are split-per-ABI APKs (arm64-v8a first) with no
@@ -305,7 +313,7 @@ path, and status only — never request text, image data, or audio.
 ### `GET /health`
 
 ```json
-{"ok": true, "service": "mm-freefall-brain", "version": "1.2.0",
+{"ok": true, "service": "mm-freefall-brain", "version": "1.3.0",
  "zepa_bridge_status": "ready", "zepa_bridge_source": "bundled"}
 ```
 
