@@ -1,6 +1,6 @@
 [package]
 name = "mm-freefall-core"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 description = "Mm Freefall core: action protocol, instant-command grammar, safety gate, decider heuristics, timing log, frame change-gate, transcript logic, live-session state machine, structured decider, bench log, per-app notes policy, community pack validation, platform capability matrix, TTS speak policy, stream session + privacy policy, coordinate rescaling, update-check semver/asset rules, WAV voice validation and opt-in redacted history policy/ring, bundled-Zepa source precedence, Android split-APK asset rules the v1.0 diagnostics checklist and Phase 11 routines (explicit-save, memory-only, gated at save time, secrets rejected). Pure std, no network, never executes input."
 license = "MIT"

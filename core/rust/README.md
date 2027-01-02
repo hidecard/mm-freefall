@@ -346,9 +346,10 @@ entries; nothing real is recorded.
 bundled_found)` mirrors the Go brain's precedence exactly:
 `MM_FREEFALL_ZEPA=off` > explicit env pair (half-set =
 misconfigured, never bundle-filled) > bundled pair beside the
-brain (source `bundled`, the Windows/Linux desktop default) >
-off. macOS ships no bundled zepa (no macOS binary in zepa
-2.14.0). `bundled::bundled_pair_layouts` lists the searched
+brain (source `bundled`, the Windows/Linux/macOS desktop
+default since v1.3.0, pinned zepa 2.15.0 —
+`bundled::PINNED_ZEPA_VERSION`; macOS pair in
+`Contents/Resources/zepa`) > off. `bundled::bundled_pair_layouts` lists the searched
 layouts (`zepa/zepa` + `zepa/policy-decision.zp` first, flat,
 then `../Resources`); `android_asset_for_abi` names the
 split-per-ABI APKs (arm64-v8a first, unknown ABI = none).
