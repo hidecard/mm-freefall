@@ -266,7 +266,7 @@ fn doctor() -> ExitCode {
         HISTORY_CAP
     );
     println!(
-        "bundled zepa: Windows/Linux packages bundle pinned zepa 2.14.0 beside the brain (on by default, source bundled); MM_FREEFALL_ZEPA=off disables, env pair wins; macOS has no bundled zepa yet; Android split-per-ABI APKs, arm64-v8a first (bundled-demo)"
+        "bundled zepa: Windows/Linux/macOS packages bundle pinned zepa 2.15.0 beside the brain (macOS Contents/Resources/zepa; on by default, source bundled); MM_FREEFALL_ZEPA=off disables, env pair wins; Android split-per-ABI APKs, arm64-v8a first (bundled-demo)"
     );
     println!(
         "diagnostics: v1.0 checklist (version/planner/listen/executor/screen/whisper/zepa/gate/history/update; ready/action_needed/optional/not_available) mirrors the Go doctor v1_checklist (diagnostics-demo)"

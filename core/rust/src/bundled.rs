@@ -12,9 +12,9 @@
 //!    source `env`; a half-set pair is misconfigured and the
 //!    bundle never silently fills the other half.
 //! 3. A bundled pair auto-detected beside the brain (or in
-//!    `../Resources`) — source `bundled`, the Windows/Linux
-//!    desktop-package default. macOS ships no bundled zepa:
-//!    zepa 2.14.0 has no macOS binary asset, stated plainly.
+//!    `../Resources`) — source `bundled`, the desktop-package
+//!    default on Windows/Linux/macOS (pinned zepa 2.15.0 since
+//!    v1.3.0; macOS pair under `Contents/Resources/zepa`).
 //! 4. Nothing found — source `off`, built-in gate only.
 //!
 //! The bridge itself stays escalate-only in every case: the
@@ -156,20 +156,23 @@ pub fn android_asset_for_abi(abi: &str) -> Option<&'static str> {
     }
 }
 
+/// Pinned bundled zepa version (v1.3.0; Windows/Linux/macOS).
+pub const PINNED_ZEPA_VERSION: &str = "2.15.0";
+
 /// Policy lines (EN, MM) every surface states the same way.
 pub fn bundled_policy_lines() -> Vec<(&'static str, &'static str)> {
     vec![
         (
-            "Windows/Linux desktop packages bundle pinned zepa 2.14.0 beside the brain; the escalate-only bridge is on by default (source: bundled).",
-            "Windows/Linux desktop package တွေမှာ zepa 2.14.0 ကို brain ဘေး ထည့်ပေးထားပြီး escalate-only bridge က ပုံမှန် ဖွင့်ထားပါတယ် (source: bundled)။",
+            "Windows/Linux/macOS desktop packages bundle pinned zepa 2.15.0 beside the brain (macOS: Contents/Resources/zepa); the escalate-only bridge is on by default (source: bundled).",
+            "Windows/Linux/macOS desktop package တွေမှာ zepa 2.15.0 ကို brain ဘေး ထည့်ပေးထားပြီး (macOS: Contents/Resources/zepa) escalate-only bridge က ပုံမှန် ဖွင့်ထားပါတယ် (source: bundled)။",
         ),
         (
             "MM_FREEFALL_ZEPA=off disables the bridge outright; explicit MM_FREEFALL_ZEPA_BIN/PACK paths win over the bundle (source: env).",
             "MM_FREEFALL_ZEPA=off က bridge ကို လုံးဝ ပိတ်ပါတယ်၊ MM_FREEFALL_ZEPA_BIN/PACK ကိုယ်တိုင် သတ်မှတ်ရင် ပါလာတာထက် ဦးစားပေးပါတယ် (source: env)။",
         ),
         (
-            "macOS has no bundled zepa (zepa 2.14.0 has no macOS binary), so the built-in gate runs alone there unless you set the env pair yourself.",
-            "macOS မှာ zepa ပါမလာပါ (zepa 2.14.0 အတွက် macOS binary မရှိပါ)၊ env အတွဲ ကိုယ်တိုင် မသတ်မှတ်ရင် built-in gate တစ်ခုတည်း run ပါတယ်။",
+            "macOS bundles zepa 2.15.0 (macOS ARM64) in Contents/Resources/zepa beside the brain; Intel Macs have no bundled pair and run the built-in gate alone unless you set the env pair yourself.",
+            "macOS မှာ zepa 2.15.0 (macOS ARM64) ကို Contents/Resources/zepa မှာ brain ဘေး ထည့်ပေးထားပါတယ်၊ Intel Mac မှာ ပါလာတဲ့ အတွဲ မရှိလို့ env အတွဲ ကိုယ်တိုင် မသတ်မှတ်ရင် built-in gate တစ်ခုတည်း run ပါတယ်။",
         ),
         (
             "Android ships split-per-ABI APKs (arm64-v8a first) instead of one universal APK, so each download is smaller.",
@@ -265,6 +268,9 @@ mod tests {
         );
         assert_eq!(android_asset_for_abi("x86"), None);
         assert_eq!(android_asset_for_abi(""), None);
+        assert_eq!(PINNED_ZEPA_VERSION, "2.15.0");
+        assert!(bundled_policy_lines()[0].0.contains("Windows/Linux/macOS"));
+        assert!(bundled_policy_lines()[2].0.contains("Contents/Resources/zepa"));
         for (en, mm) in bundled_policy_lines() {
             assert!(!en.is_empty());
             assert!(mm.chars().any(|c| ('\u{1000}'..='\u{109f}').contains(&c)));
