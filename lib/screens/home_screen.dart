@@ -13,6 +13,7 @@ import '../engine/coordinate_scaler.dart';
 import '../engine/decider.dart';
 import '../engine/diagnostics.dart';
 import '../engine/executor.dart';
+import '../engine/first_run_checklist.dart';
 import '../engine/frame_signature.dart';
 import '../engine/live_session.dart';
 import '../engine/packs.dart';
@@ -34,6 +35,7 @@ import '../models/screen_frame.dart';
 import '../models/strings.dart';
 import '../widgets/accessibility_card.dart';
 import '../widgets/companion_overlay.dart';
+import '../widgets/status_dashboard.dart';
 import '../widgets/update_dialog.dart';
 import 'history_screen.dart';
 import 'provider_wizard_screen.dart';
@@ -143,6 +145,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // Native voice diagnostics line (v1.0.1), refreshed before a
   // diagnostics copy/view; null off Android / when unavailable.
   String? _voiceDiagnosticsLine;
+  VoiceDiagnostics? _voiceDiagnostics;
 
   // Screen attach (one-shot, opt-in send, preview before send).
   final _screen = ScreenAttachState();
@@ -183,7 +186,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // when a real provider is saved (v0.9.1).
   bool _seeItWorkDemo = false;
   DateTime? _frameCapturedAt;
-  bool _showOnboarding = true;
+  // First-run checklist (v1.3.0): persisted "did it" flags;
+  // accessibility/overlay/routine steps derive from live state.
+  bool _firstRunDemoTried = false;
+  bool _firstRunProviderSetupDone = false;
+  bool _firstRunVoiceTestHeard = false;
+  bool _checklistDismissed = false;
+  bool _hadSavedSettings = false;
+  final _routinesKey = GlobalKey();
 
   // v0.6.0: continuous screen in Live, private mode, exclusions.
   bool _continuousEnabled = false;
@@ -432,6 +442,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         return;
       }
       setState(() {
+        _hadSavedSettings = true;
+        _firstRunDemoTried = saved.firstRunDemoTried;
+        _firstRunProviderSetupDone = saved.firstRunProviderSetupDone;
+        _firstRunVoiceTestHeard = saved.firstRunVoiceTestHeard;
+        _checklistDismissed = saved.firstRunChecklistDismissed;
         _settings = saved.provider;
         _screen.sendEnabled = saved.sendScreenToModel;
         _screen.consentGiven = saved.screenConsentGiven;
@@ -506,6 +521,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           routines: _routines,
           autoMinimizeInBackground: _autoMinimizeInBackground,
           floatingCompanion: _floatingCompanion,
+          firstRunDemoTried: _firstRunDemoTried,
+          firstRunProviderSetupDone: _firstRunProviderSetupDone,
+          firstRunVoiceTestHeard: _firstRunVoiceTestHeard,
+          firstRunChecklistDismissed: _checklistDismissed,
         ),
       );
     } on SettingsStoreException catch (e) {
@@ -691,6 +710,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _overlayState = state);
     await _syncFloatingOverlay();
+  }
+
+  /// First-run checklist (v1.3.0) from persisted flags + live
+  /// state, so revoking a permission un-checks its step.
+  FirstRunChecklist get _checklist => FirstRunChecklist.build(
+    demoTried: _firstRunDemoTried,
+    providerReady: _firstRunProviderSetupDone || _hadSavedSettings,
+    isAndroid: _isAndroid,
+    accessibilityEnabled: _accessibilityStatus.isEnabled,
+    voiceSupported: _voice.supported,
+    voiceTestHeard: _firstRunVoiceTestHeard,
+    overlayGranted: _overlayState == OverlayPermissionState.granted,
+    hasRoutine: _routines.isNotEmpty,
+  );
+
+  /// Status-dashboard refresh (v1.3.0): re-check accessibility,
+  /// overlay and voice diagnostics. Read-only; grants nothing.
+  Future<void> _refreshStatusDashboard() async {
+    await Future.wait([
+      _checkAccessibility(),
+      _checkOverlay(),
+      _refreshVoiceDiagnostics(),
+    ]);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openAccessibilitySettingsFromDashboard() async {
+    final opened = await _accessibilityChecker.openSettings();
+    if (!mounted) return;
+    if (!opened) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_s.accessibilityOpenFailed)));
+    }
   }
 
   String get _overlayStatusText {
@@ -918,6 +971,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _runRoutine(updated);
   }
 
+  /// Adds a routine template (v1.3.0) in the UI language.
+  /// Saving only — nothing runs, no reminder is set.
+  Future<void> _addRoutineTemplate(RoutineTemplate template) async {
+    if (_routines.length >= Routines.maxRoutines) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_s.routinesFull)));
+      return;
+    }
+    final routine = template.toRoutine(
+      burmese: _burmese,
+      existingNames: _routines.map((r) => r.name),
+    );
+    await _saveRoutines([..._routines, routine]);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_s.routineTemplateAdded(routine.name))),
+    );
+  }
+
   /// Create/edit dialog: name + one command per line. Validation
   /// errors stay in the dialog; nothing is saved until valid.
   Future<void> _editRoutine([Routine? existing]) async {
@@ -1069,7 +1142,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
     if (chosen == null || !mounted) return;
-    setState(() => _settings = chosen);
+    setState(() {
+      _settings = chosen;
+      _firstRunProviderSetupDone = true;
+    });
     await _persistSettings();
     if (!mounted) return;
     _addLog(
@@ -1121,7 +1197,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _refreshVoiceDiagnostics() async {
     if (!_isAndroid) return;
     final diag = await _voice.diagnostics();
+    _voiceDiagnostics = diag;
     _voiceDiagnosticsLine = diag?.summaryLine;
+    if (mounted) setState(() {});
   }
 
   String? get _voiceStatusForDiagnostics {
@@ -1369,6 +1447,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final diagnostics = await _voice.diagnostics();
     if (!mounted) return;
     _voiceTestDiagnostics = diagnostics;
+    _voiceDiagnostics = diagnostics;
     if (diagnostics != null) {
       _voiceDiagnosticsLine = diagnostics.summaryLine;
     }
@@ -1489,7 +1568,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _transcribing = false;
       _voiceTestResult = report.summary(burmese: _burmese);
       _voiceTestExportLine = report.exportLine;
+      if (report.heard) _firstRunVoiceTestHeard = true;
     });
+    if (report.heard) unawaited(_persistSettings());
   }
 
   Future<void> _cancelVoiceTest() async {
@@ -1847,6 +1928,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _askController.text = 'open Chrome and search for weather in Yangon';
     });
     _seeItWorkDemo = true;
+    if (!_firstRunDemoTried) {
+      setState(() => _firstRunDemoTried = true);
+      unawaited(_persistSettings());
+    }
     try {
       await _run();
     } finally {
@@ -3244,10 +3329,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 16),
         ],
-        if (_showOnboarding) ...[
+        if (!_checklistDismissed) ...[
           _onboardingCard(s),
           const SizedBox(height: 16),
         ],
+        _statusDashboard(s),
+        const SizedBox(height: 16),
         if (_isAndroid) ...[
           AccessibilityCard(
             strings: s,
@@ -3437,7 +3524,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         const SizedBox(height: 16),
         _liveCard(s),
         const SizedBox(height: 16),
-        _routinesCard(s),
+        KeyedSubtree(key: _routinesKey, child: _routinesCard(s)),
         if (_running && !_live.active) ...[
           const SizedBox(height: 12),
           FilledButton.icon(
@@ -3873,6 +3960,149 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _statusDashboard(AppStrings s) {
+    return StatusDashboard(
+      strings: s,
+      checklist: _checklist,
+      checklistDismissed: _checklistDismissed,
+      isAndroid: _isAndroid,
+      accessibilityStatus: _accessibilityStatus,
+      accessibilityChecking: _accessibilityChecking,
+      voiceSupported: _voice.supported,
+      voiceListening: _listening || _voiceTestActive,
+      voiceTestHeard: _firstRunVoiceTestHeard,
+      voiceDiagnosticsLine: _voiceDiagnostics?.summaryLine,
+      overlayState: _overlayState,
+      overlayChecking: _overlayChecking,
+      overlayShowing: _overlayShowing,
+      onRefresh: () => unawaited(_refreshStatusDashboard()),
+      onShowChecklist: () {
+        setState(() => _checklistDismissed = false);
+        unawaited(_persistSettings());
+      },
+      onOpenAccessibilitySettings: _isAndroid
+          ? () => unawaited(_openAccessibilitySettingsFromDashboard())
+          : null,
+      onTestVoice: (_running || _live.active)
+          ? null
+          : () => unawaited(_toggleVoiceTest()),
+      onOpenOverlaySettings: _isAndroid
+          ? () => unawaited(_openOverlaySettings())
+          : null,
+    );
+  }
+
+  /// First-run checklist (v1.3.0): progress bar + one row per
+  /// applicable step. Only the next unfinished step carries a
+  /// Go button, so the card points at one thing at a time.
+  Widget _firstRunChecklist(AppStrings s) {
+    final checklist = _checklist;
+    final theme = Theme.of(context);
+    String label(FirstRunStep step) => switch (step) {
+      FirstRunStep.tryDemo => s.firstRunStepDemo,
+      FirstRunStep.provider => s.firstRunStepProvider,
+      FirstRunStep.accessibility => s.firstRunStepAccessibility,
+      FirstRunStep.voice => s.firstRunStepVoice,
+      FirstRunStep.overlay => s.firstRunStepOverlay,
+      FirstRunStep.routine => s.firstRunStepRoutine,
+    };
+    VoidCallback? action(FirstRunStep step) => switch (step) {
+      FirstRunStep.tryDemo =>
+        (_running || _live.active) ? null : () => unawaited(_runDemo()),
+      FirstRunStep.provider => () => unawaited(_openProviderWizard()),
+      FirstRunStep.accessibility => () => unawaited(
+        _openAccessibilitySettingsFromDashboard(),
+      ),
+      FirstRunStep.voice =>
+        (_running || _live.active) ? null : () => unawaited(_toggleVoiceTest()),
+      FirstRunStep.overlay => () => unawaited(_openOverlaySettings()),
+      FirstRunStep.routine => () {
+        final ctx = _routinesKey.currentContext;
+        if (ctx != null) {
+          unawaited(
+            Scrollable.ensureVisible(
+              ctx,
+              duration: const Duration(milliseconds: 350),
+              alignment: 0.05,
+            ),
+          );
+        }
+      },
+    };
+    return Column(
+      key: const ValueKey('first-run-checklist'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Wrap: MM title + progress text overflow a Row at
+        // phone width; the count drops below instead.
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Icon(Icons.checklist_outlined, size: 20),
+            Text(s.firstRunTitle, style: theme.textTheme.titleSmall),
+            Text(
+              s.firstRunProgress(checklist.completed, checklist.total),
+              key: const ValueKey('first-run-progress-text'),
+              style: theme.textTheme.bodyMedium,
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(
+          key: const ValueKey('first-run-progress'),
+          value: checklist.fraction,
+          minHeight: 8,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        const SizedBox(height: 8),
+        for (final item in checklist.items)
+          Padding(
+            key: ValueKey('first-run-step-${item.step.name}'),
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Icon(
+                  item.done
+                      ? Icons.check_circle_outline
+                      : Icons.radio_button_unchecked,
+                  size: 20,
+                  color: item.done ? Colors.green : null,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    item.optional
+                        ? '${label(item.step)} (${s.firstRunOptional})'
+                        : label(item.step),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      decoration: item.done ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                ),
+                if (!item.done && item.step == checklist.nextStep)
+                  TextButton(
+                    key: ValueKey('first-run-go-${item.step.name}'),
+                    onPressed: action(item.step),
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                    child: Text(s.firstRunGo),
+                  ),
+              ],
+            ),
+          ),
+        if (checklist.isComplete) ...[
+          const SizedBox(height: 4),
+          Text(
+            s.firstRunComplete,
+            key: const ValueKey('first-run-complete'),
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _onboardingCard(AppStrings s) {
     return Card(
       child: Padding(
@@ -3896,7 +4126,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 IconButton(
                   tooltip: s.pick('Dismiss', 'ပိတ်ပါ'),
                   icon: const Icon(Icons.close),
-                  onPressed: () => setState(() => _showOnboarding = false),
+                  key: const ValueKey('first-run-dismiss'),
+                  onPressed: () {
+                    setState(() => _checklistDismissed = true);
+                    unawaited(_persistSettings());
+                  },
                 ),
               ],
             ),
@@ -3924,6 +4158,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ],
             ),
             const SizedBox(height: 12),
+            _firstRunChecklist(s),
+            const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: (_running || _live.active) ? null : _runDemo,
               icon: const Icon(Icons.play_circle_outline, size: 24),
@@ -3942,84 +4178,92 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 minimumSize: const Size.fromHeight(52),
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              s.pick(
-                'Say or type what you want done. Mm Freefall plans the '
-                    'on-screen steps and shows them to you first. In Dry-run '
-                    'and Guide it never touches your device; in Drive and '
-                    'Background it acts only after you consent, and risky '
-                    'steps still ask.\n\n'
-                    'What leaves the device: nothing in Demo. With a '
-                    'provider chosen, your request text goes to that '
-                    'provider. A screen image goes only if you tap "Attach '
-                    'screen", turn on "Send screen to model" in settings '
-                    '(off by default), and tap Run — one still image, '
-                    'previewed first. Continuous capture exists only '
-                    'with the separate "Continuous screen in Live" '
-                    'opt-in (off by default): a frame every 3/5/10 '
-                    'seconds during a live session, unchanged frames '
-                    'skipped, a changed frame attached to your next '
-                    'turn and never sent alone, paused in private '
-                    'mode or while backgrounded, stopped with the '
-                    'session. Private mode and a never-attach app '
-                    'list block screen attaching. Instant commands '
-                    'never capture or send the screen.\n\n'
-                    'Voice: hold Talk on Android/macOS (English UI listens '
-                    'in English, မြန်မာ UI in Burmese); the system speech '
-                    'service may process the audio. On Windows and Linux, Talk '
-                    'records the microphone (Linux: arecord or parecord) and a '
-                    'local whisper server transcribes it through the Go brain '
-                    'on this machine (no partials; the brain and whisper must '
-                    'be running — the Desktop brain card shows whether the '
-                    'brain is up). On iOS voice is not available yet — typing '
-                    'always works. Heard words fill '
-                    'the box; you check them and tap Run. Nothing runs by itself.\n\n'
-                    'Settings and your API key are saved in this device\'s '
-                    'secure storage. Permissions: microphone for Talk, '
-                    'screen-capture consent for Attach screen, the Mm '
-                    'Freefall accessibility service for Android '
-                    'Drive/Background (Settings > Accessibility), and the '
-                    'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
-                    'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
-                    'New in v1.2.0: Android floating companion — an optional small parachute/status window over other apps (off by default, only with the overlay permission; tap opens the app, Stop stops the run and removes it, revoking the permission removes it). Routines can have a daily reminder time: an Android notification and an in-app due banner ask you to tap Run — nothing ever runs by itself. Diagnostics has a one-tap Test voice button (checks recognizer, microphone and language, listens once, shows what it heard; nothing runs). Earlier (v1.1.0): Routines — save a named list of instant/Demo commands (English or Burmese, one per line), run it with one tap under the current mode rules with the safety gate on every step (risky steps still ask, password steps are rejected and never saved), kept in secure storage, import/export as plain text; routines never call a provider or send a screen. Android Background mode can auto-minimize (off by default, consent first; it stays in front when a step needs your confirmation, and a note greets you when you return), and the overlay (draw over other apps) permission status is shown with a button to its system settings; the in-app companion flags risky steps. Earlier (v1.0.1): Android voice error 5 root fix — standard recognizer extras only, and if the speech service still fails, the system voice dialog opens automatically with the same language and its text fills the box; diagnostics now show the recognizer/dialog component and microphone permission. Earlier (v1.0.0): a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
-                'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
-                    'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
-                    'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
-                    'အန္တရာယ်ရှိတဲ့ အဆင့်က ထပ် မေးပါတယ်။\n\n'
-                    'စက်က ထွက်တာ: Demo မှာ ဘာမှ မထွက်ပါ။ Provider '
-                    'ရွေးထားရင် တောင်းဆိုစာသား အဲဒီ provider ဆီ '
-                    'သွားပါတယ်။ မျက်နှာပြင်ပုံက "မျက်နှာပြင် တွဲပါ" နှိပ်၊ '
-                    'ဆက်တင်မှာ "မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ဖွင့် '
-                    '(ပုံမှန် ပိတ်ထားပါတယ်)၊ Run နှိပ်မှသာ သွားပါတယ် — '
-                    'ပုံတစ်ပုံပဲ၊ အရင် အကြိုမြင်ရပါတယ်။ ဆက်တိုက်ဖမ်းတာက '
-                    '"Live မှာ မျက်နှာပြင် ဆက်တိုက်ဖမ်းပါ" သီးသန့် '
-                    'ရွေးချယ်မှုနဲ့ပဲ ရှိပါတယ် (ပုံမှန် ပိတ်): live '
-                    'session အတွင်း 3/5/10 စက္ကန့်တိုင်း ပုံတစ်ပုံ၊ '
-                    'မပြောင်းတဲ့ပုံ ကျော်၊ ပြောင်းတဲ့ပုံကို နောက် '
-                    'အလှည့်နဲ့ တွဲ၊ သီးသန့် မပို့၊ private mode / '
-                    'နောက်ကွယ်မှာ ရပ်ထား၊ session နဲ့ ရပ်။ Private '
-                    'mode နဲ့ မတွဲရမယ့် app စာရင်းက တွဲတာကို '
-                    'ပိတ်ပါတယ်။ အမြန်အမိန့်တွေက မျက်နှာပြင်ကို '
-                    'မဖမ်းပါ၊ မပို့ပါ။\n\n'
-                    'အသံ: Android/macOS မှာ Talk ကို ဖိပြီး ပြောပါ (မြန်မာ UI က '
-                    'မြန်မာလို နားထောင်ပါတယ်)။ စနစ် အသံဝန်ဆောင်မှုက အသံကို '
-                    'စီမံနိုင်ပါတယ်။ Windows မှာ Talk က မိုက်ခရိုဖုန်းကို '
-                    'မှတ်တမ်းတင်ပြီး ဒီစက်ထဲက whisper server က Go brain ကနေ '
-                    'စာသားပြောင်းပါတယ် (ကြားစာ မပြပါ၊ brain နဲ့ whisper '
-                    'run ထားရပါမယ်)။ Linux မှာလည်း arecord သို့မဟုတ် '
-                    'parecord နဲ့ မှတ်တမ်းတင်ပြီး အဲဒီလိုပဲ စာသားပြောင်းပါတယ် '
-                    '(Desktop brain ကတ်က brain run နေလား ပြပါတယ်)။ '
-                    'iOS မှာ အသံ မရသေးပါ — ရိုက်တာက '
-                    'အမြဲ ရပါတယ်။ ကြားတဲ့စာက ကွက်ထဲ ဝင်ပြီး စစ်ပြီး Run '
-                    'နှိပ်ရပါတယ်။ အလိုအလျောက် မလုပ်ပါ။\n\n'
-                    'ဆက်တင်နဲ့ API key ကို စက်ရဲ့ လုံခြုံသိမ်းဆည်းမှုမှာ '
-                    'သိမ်းပါတယ်။ ခွင့်ပြုချက်: Talk အတွက် မိုက်ခရိုဖုန်း၊ '
-                    'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
-                    'Drive/Background အတွက် accessibility service '
-                    '(Settings > Accessibility)၊ desktop မှာ local Go brain '
-                    '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.2.0 အသစ်: Android floating companion — တခြား app ပေါ်မှာ parachute/အခြေအနေ window သေးသေးလေး (ပုံမှန် ပိတ်၊ overlay ခွင့်ပြုချက် ရမှ ပြပါတယ်၊ နှိပ်ရင် app ပွင့်ပြီး Stop က run ရပ်ပြီး ဖယ်ပါတယ်၊ ခွင့်ပြုချက် ရုပ်သိမ်းရင် ပျောက်ပါတယ်)။ Routine မှာ နေ့တိုင်း သတိပေးချိန် ထားနိုင်ပါတယ်: Android notification နဲ့ app ထဲ due banner က Run နှိပ်ဖို့ မေးပါတယ် — အလိုအလျောက် ဘာမှ မလုပ်ပါ။ Diagnostics မှာ အသံ စမ်းပါ ခလုတ် တစ်ချက်နှိပ်ရုံနဲ့ recognizer၊ မိုက်ခရိုဖုန်းနဲ့ ဘာသာကို စစ်ပြီး တစ်ခါ နားထောင်၊ ကြားတာ ပြပါတယ်၊ ဘာမှ မလုပ်ပါ။ အရင်က (v1.1.0): Routine များ — အမြန်/Demo အမိန့်စာရင်းကို နာမည်ပေးပြီး သိမ်းပါ (အင်္ဂလိပ် သို့မဟုတ် မြန်မာ၊ တစ်ကြောင်းတစ်ခု)၊ လက်ရှိပုံစံ စည်းမျဉ်းနဲ့ အဆင့်တိုင်း လုံခြုံရေး စစ်ဆေးမှုဖြတ်ပြီး တစ်ချက်နှိပ် လုပ်ပါ (အန္တရာယ်ရှိတဲ့ အဆင့် မေးဆဲ၊ စကားဝှက် အဆင့် ငြင်းပြီး မသိမ်းပါ)၊ လုံခြုံသိမ်းဆည်းမှုမှာ ထားပြီး စာသားအဖြစ် ထည့်/ထုတ် ရပါတယ်၊ routine က provider မခေါ်ပါ၊ မျက်နှာပြင် မပို့ပါ။ Android Background ပုံစံက အလိုအလျောက် ချုံ့နိုင်ပါတယ် (ပုံမှန် ပိတ်၊ အရင် ခွင့်ပြုရပါတယ်၊ အတည်ပြုချက် လိုတဲ့ အဆင့်ပါရင် ရှေ့မှာပဲ နေပြီး ပြန်လာရင် မှတ်ချက် ပြပါတယ်)၊ overlay (တခြား app ပေါ် ဆွဲပါ) ခွင့်ပြုချက် အခြေအနေကို စနစ် settings ခလုတ်နဲ့ ပြပါတယ်၊ app ထဲက အဖော်က အန္တရာယ်ရှိတဲ့ အဆင့်ကို အမှတ်အသား ပြပါတယ်။ အရင်က (v1.0.1): Android အသံ error 5 အမြစ်ပြင်ဆင်မှု — standard recognizer extras ပဲ ပို့ပြီး speech service က ထပ်ပျက်ရင် system voice dialog က အဲဒီဘာသာနဲ့ပဲ အလိုအလျောက် ပွင့်ကာ စာသားက box ထဲ ဝင်ပါတယ်၊ diagnostics မှာ recognizer/dialog component နဲ့ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပြပါတယ်။ အရင်က (v1.0.0): Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
-              ),
+            const SizedBox(height: 4),
+            ExpansionTile(
+              key: const ValueKey('first-run-details'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              title: Text(s.firstRunDetails),
+              children: [
+                Text(
+                  s.pick(
+                    'Say or type what you want done. Mm Freefall plans the '
+                        'on-screen steps and shows them to you first. In Dry-run '
+                        'and Guide it never touches your device; in Drive and '
+                        'Background it acts only after you consent, and risky '
+                        'steps still ask.\n\n'
+                        'What leaves the device: nothing in Demo. With a '
+                        'provider chosen, your request text goes to that '
+                        'provider. A screen image goes only if you tap "Attach '
+                        'screen", turn on "Send screen to model" in settings '
+                        '(off by default), and tap Run — one still image, '
+                        'previewed first. Continuous capture exists only '
+                        'with the separate "Continuous screen in Live" '
+                        'opt-in (off by default): a frame every 3/5/10 '
+                        'seconds during a live session, unchanged frames '
+                        'skipped, a changed frame attached to your next '
+                        'turn and never sent alone, paused in private '
+                        'mode or while backgrounded, stopped with the '
+                        'session. Private mode and a never-attach app '
+                        'list block screen attaching. Instant commands '
+                        'never capture or send the screen.\n\n'
+                        'Voice: hold Talk on Android/macOS (English UI listens '
+                        'in English, မြန်မာ UI in Burmese); the system speech '
+                        'service may process the audio. On Windows and Linux, Talk '
+                        'records the microphone (Linux: arecord or parecord) and a '
+                        'local whisper server transcribes it through the Go brain '
+                        'on this machine (no partials; the brain and whisper must '
+                        'be running — the Desktop brain card shows whether the '
+                        'brain is up). On iOS voice is not available yet — typing '
+                        'always works. Heard words fill '
+                        'the box; you check them and tap Run. Nothing runs by itself.\n\n'
+                        'Settings and your API key are saved in this device\'s '
+                        'secure storage. Permissions: microphone for Talk, '
+                        'screen-capture consent for Attach screen, the Mm '
+                        'Freefall accessibility service for Android '
+                        'Drive/Background (Settings > Accessibility), and the '
+                        'local Go brain at 127.0.0.1:8765 on desktop (on Linux the brain uses scrot for screen capture and xdotool for actions).\n\n'
+                        'Android accessibility: to click a button you named and to type into the focused field, it reads the visible labels on screen on this device only, just to find that target. Screen content is never sent anywhere, and typing into a password field is always refused.\n\n'
+                        'New in v1.3.0: a first-run checklist with progress (demo, provider, accessibility, voice, overlay, first routine — dismiss it and bring it back from the status dashboard), an accessibility/voice/overlay status dashboard with refresh, routine templates in English and Burmese (tap to save, nothing runs), and the floating companion remembers where you dragged it. Earlier (v1.2.0): Android floating companion — an optional small parachute/status window over other apps (off by default, only with the overlay permission; tap opens the app, Stop stops the run and removes it, revoking the permission removes it). Routines can have a daily reminder time: an Android notification and an in-app due banner ask you to tap Run — nothing ever runs by itself. Diagnostics has a one-tap Test voice button (checks recognizer, microphone and language, listens once, shows what it heard; nothing runs). Earlier (v1.1.0): Routines — save a named list of instant/Demo commands (English or Burmese, one per line), run it with one tap under the current mode rules with the safety gate on every step (risky steps still ask, password steps are rejected and never saved), kept in secure storage, import/export as plain text; routines never call a provider or send a screen. Android Background mode can auto-minimize (off by default, consent first; it stays in front when a step needs your confirmation, and a note greets you when you return), and the overlay (draw over other apps) permission status is shown with a button to its system settings; the in-app companion flags risky steps. Earlier (v1.0.1): Android voice error 5 root fix — standard recognizer extras only, and if the speech service still fails, the system voice dialog opens automatically with the same language and its text fills the box; diagnostics now show the recognizer/dialog component and microphone permission. Earlier (v1.0.0): a provider setup wizard (choose Demo, Ollama local or OpenAI-compatible, model suggestions, a Test connection button with plain errors, key kept in secure storage), Android accessibility onboarding (live on/off status, step guide and a button to the system settings, with a warning if you pick Drive/Background while it is off), and copyable diagnostics for bug reports (version, platform, mode, provider without the key, brain/accessibility status, last error, redacted log tail). Earlier (v0.9.1): Demo live sessions work fully offline (no API key — instant commands + scripted Demo planner, typed or voice turns, attached screen preview-only), Android voice error 5 is retried once with a plain cause message, and a Burmese phone starts in Burmese. Earlier: Linux voice (arecord/parecord + local whisper via the brain), a Desktop brain status card that checks /health on start with plain start instructions and an opt-in auto-start for a bundled brain (off by default), and opt-in run history (off by default, last 20 runs, redacted, no screen image or API key). Earlier: Windows voice, a manual/opt-in update check that never downloads by itself, and a real app icon. Earlier: continuous screen in Live (opt-in, change-gated, never sent alone), private mode, never-attach app list, and vision coordinate rescaling. Earlier: Android named-target click and typing, optional Speak results (off by default, final summary only, Esc stops it), and Linux screen/execution through the Go brain. Earlier: per-app notes, an optional model decider per step (off by default), a turn-based live session (not realtime streaming; Demo live is offline), Esc pauses and Esc twice stops, and a bench table for the last run.',
+                    'လုပ်ချင်တာကို ပြောပါ သို့မဟုတ် ရိုက်ပါ။ Mm Freefall က '
+                        'အဆင့်တွေကို အရင် ပြပါတယ်။ Dry-run နဲ့ Guide မှာ စက်ကို '
+                        'မထိပါ။ Drive နဲ့ Background မှာ ခွင့်ပြုပြီးမှသာ လုပ်ပြီး '
+                        'အန္တရာယ်ရှိတဲ့ အဆင့်က ထပ် မေးပါတယ်။\n\n'
+                        'စက်က ထွက်တာ: Demo မှာ ဘာမှ မထွက်ပါ။ Provider '
+                        'ရွေးထားရင် တောင်းဆိုစာသား အဲဒီ provider ဆီ '
+                        'သွားပါတယ်။ မျက်နှာပြင်ပုံက "မျက်နှာပြင် တွဲပါ" နှိပ်၊ '
+                        'ဆက်တင်မှာ "မျက်နှာပြင်ကို model ဆီ ပို့ပါ" ဖွင့် '
+                        '(ပုံမှန် ပိတ်ထားပါတယ်)၊ Run နှိပ်မှသာ သွားပါတယ် — '
+                        'ပုံတစ်ပုံပဲ၊ အရင် အကြိုမြင်ရပါတယ်။ ဆက်တိုက်ဖမ်းတာက '
+                        '"Live မှာ မျက်နှာပြင် ဆက်တိုက်ဖမ်းပါ" သီးသန့် '
+                        'ရွေးချယ်မှုနဲ့ပဲ ရှိပါတယ် (ပုံမှန် ပိတ်): live '
+                        'session အတွင်း 3/5/10 စက္ကန့်တိုင်း ပုံတစ်ပုံ၊ '
+                        'မပြောင်းတဲ့ပုံ ကျော်၊ ပြောင်းတဲ့ပုံကို နောက် '
+                        'အလှည့်နဲ့ တွဲ၊ သီးသန့် မပို့၊ private mode / '
+                        'နောက်ကွယ်မှာ ရပ်ထား၊ session နဲ့ ရပ်။ Private '
+                        'mode နဲ့ မတွဲရမယ့် app စာရင်းက တွဲတာကို '
+                        'ပိတ်ပါတယ်။ အမြန်အမိန့်တွေက မျက်နှာပြင်ကို '
+                        'မဖမ်းပါ၊ မပို့ပါ။\n\n'
+                        'အသံ: Android/macOS မှာ Talk ကို ဖိပြီး ပြောပါ (မြန်မာ UI က '
+                        'မြန်မာလို နားထောင်ပါတယ်)။ စနစ် အသံဝန်ဆောင်မှုက အသံကို '
+                        'စီမံနိုင်ပါတယ်။ Windows မှာ Talk က မိုက်ခရိုဖုန်းကို '
+                        'မှတ်တမ်းတင်ပြီး ဒီစက်ထဲက whisper server က Go brain ကနေ '
+                        'စာသားပြောင်းပါတယ် (ကြားစာ မပြပါ၊ brain နဲ့ whisper '
+                        'run ထားရပါမယ်)။ Linux မှာလည်း arecord သို့မဟုတ် '
+                        'parecord နဲ့ မှတ်တမ်းတင်ပြီး အဲဒီလိုပဲ စာသားပြောင်းပါတယ် '
+                        '(Desktop brain ကတ်က brain run နေလား ပြပါတယ်)။ '
+                        'iOS မှာ အသံ မရသေးပါ — ရိုက်တာက '
+                        'အမြဲ ရပါတယ်။ ကြားတဲ့စာက ကွက်ထဲ ဝင်ပြီး စစ်ပြီး Run '
+                        'နှိပ်ရပါတယ်။ အလိုအလျောက် မလုပ်ပါ။\n\n'
+                        'ဆက်တင်နဲ့ API key ကို စက်ရဲ့ လုံခြုံသိမ်းဆည်းမှုမှာ '
+                        'သိမ်းပါတယ်။ ခွင့်ပြုချက်: Talk အတွက် မိုက်ခရိုဖုန်း၊ '
+                        'မျက်နှာပြင် တွဲဖို့ မျက်နှာပြင်ဖမ်း ခွင့်ပြုချက်၊ Android '
+                        'Drive/Background အတွက် accessibility service '
+                        '(Settings > Accessibility)၊ desktop မှာ local Go brain '
+                        '127.0.0.1:8765။\n\nAndroid accessibility: သင်ပြောတဲ့ ခလုတ်ကို နှိပ်ဖို့နဲ့ ရွေးထားတဲ့ကွက်ထဲ ရိုက်ဖို့ မျက်နှာပြင်ပေါ်က မြင်ရတဲ့ အညွှန်းတွေကို ဒီစက်ထဲမှာပဲ ဖတ်ပါတယ်။ မျက်နှာပြင် အကြောင်းအရာကို ဘယ်ကိုမှ မပို့ပါ၊ စကားဝှက်ကွက်ထဲ ရိုက်တာကို အမြဲ ငြင်းပါတယ်။\n\nv1.3.0 အသစ်: တိုးတက်မှု ပြတဲ့ ပထမဆုံး စတင်ရန် စာရင်း (demo၊ provider၊ accessibility၊ အသံ၊ overlay၊ ပထမ routine — ပိတ်ပြီး status dashboard ကနေ ပြန်ဖွင့်နိုင်ပါတယ်)၊ ပြန်စစ်နိုင်တဲ့ accessibility/အသံ/overlay status dashboard၊ အင်္ဂလိပ်နဲ့ မြန်မာ routine template များ (နှိပ်ပြီး သိမ်းပါ၊ ဘာမှ မလုပ်ပါ)၊ floating companion က ဆွဲထားတဲ့နေရာကို မှတ်ထားပါတယ်။ အရင်က (v1.2.0): Android floating companion — တခြား app ပေါ်မှာ parachute/အခြေအနေ window သေးသေးလေး (ပုံမှန် ပိတ်၊ overlay ခွင့်ပြုချက် ရမှ ပြပါတယ်၊ နှိပ်ရင် app ပွင့်ပြီး Stop က run ရပ်ပြီး ဖယ်ပါတယ်၊ ခွင့်ပြုချက် ရုပ်သိမ်းရင် ပျောက်ပါတယ်)။ Routine မှာ နေ့တိုင်း သတိပေးချိန် ထားနိုင်ပါတယ်: Android notification နဲ့ app ထဲ due banner က Run နှိပ်ဖို့ မေးပါတယ် — အလိုအလျောက် ဘာမှ မလုပ်ပါ။ Diagnostics မှာ အသံ စမ်းပါ ခလုတ် တစ်ချက်နှိပ်ရုံနဲ့ recognizer၊ မိုက်ခရိုဖုန်းနဲ့ ဘာသာကို စစ်ပြီး တစ်ခါ နားထောင်၊ ကြားတာ ပြပါတယ်၊ ဘာမှ မလုပ်ပါ။ အရင်က (v1.1.0): Routine များ — အမြန်/Demo အမိန့်စာရင်းကို နာမည်ပေးပြီး သိမ်းပါ (အင်္ဂလိပ် သို့မဟုတ် မြန်မာ၊ တစ်ကြောင်းတစ်ခု)၊ လက်ရှိပုံစံ စည်းမျဉ်းနဲ့ အဆင့်တိုင်း လုံခြုံရေး စစ်ဆေးမှုဖြတ်ပြီး တစ်ချက်နှိပ် လုပ်ပါ (အန္တရာယ်ရှိတဲ့ အဆင့် မေးဆဲ၊ စကားဝှက် အဆင့် ငြင်းပြီး မသိမ်းပါ)၊ လုံခြုံသိမ်းဆည်းမှုမှာ ထားပြီး စာသားအဖြစ် ထည့်/ထုတ် ရပါတယ်၊ routine က provider မခေါ်ပါ၊ မျက်နှာပြင် မပို့ပါ။ Android Background ပုံစံက အလိုအလျောက် ချုံ့နိုင်ပါတယ် (ပုံမှန် ပိတ်၊ အရင် ခွင့်ပြုရပါတယ်၊ အတည်ပြုချက် လိုတဲ့ အဆင့်ပါရင် ရှေ့မှာပဲ နေပြီး ပြန်လာရင် မှတ်ချက် ပြပါတယ်)၊ overlay (တခြား app ပေါ် ဆွဲပါ) ခွင့်ပြုချက် အခြေအနေကို စနစ် settings ခလုတ်နဲ့ ပြပါတယ်၊ app ထဲက အဖော်က အန္တရာယ်ရှိတဲ့ အဆင့်ကို အမှတ်အသား ပြပါတယ်။ အရင်က (v1.0.1): Android အသံ error 5 အမြစ်ပြင်ဆင်မှု — standard recognizer extras ပဲ ပို့ပြီး speech service က ထပ်ပျက်ရင် system voice dialog က အဲဒီဘာသာနဲ့ပဲ အလိုအလျောက် ပွင့်ကာ စာသားက box ထဲ ဝင်ပါတယ်၊ diagnostics မှာ recognizer/dialog component နဲ့ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပြပါတယ်။ အရင်က (v1.0.0): Provider တပ်ဆင်တဲ့ wizard (Demo၊ ဒီစက်က Ollama၊ သို့မဟုတ် OpenAI-compatible ရွေးပါ၊ model အကြံပြုချက်များ၊ ရှင်းရှင်းလင်းလင်း အမှားပြတဲ့ ချိတ်ဆက်မှု စမ်းတဲ့ ခလုတ်၊ key ကို လုံခြုံသိမ်းဆည်းမှုမှာ ထားပါတယ်)၊ Android accessibility onboarding (ဖွင့်/ပိတ် အခြေအနေ တိုက်ရိုက်၊ အဆင့်လမ်းညွှန်နဲ့ စနစ် settings ခလုတ်၊ ပိတ်ထားချိန် Drive/Background ရွေးရင် သတိပေးပါတယ်)၊ bug report အတွက် ကူးနိုင်တဲ့ diagnostics (ဗားရှင်း၊ platform၊ ပုံစံ၊ key မပါတဲ့ provider၊ brain/accessibility အခြေအနေ၊ နောက်ဆုံး အမှား၊ [redacted] မှတ်တမ်း)။ အရင်က (v0.9.1): Demo live session က offline အပြည့်အဝ အလုပ်လုပ်ပါတယ် (API key မလို — အမြန်အမိန့်နဲ့ Demo planner၊ ရိုက်/ပြော အလှည့်၊ တွဲထားတဲ့ မျက်နှာပြင် အကြိုမြင်ဖို့ပဲ)၊ Android အသံ error 5 ကို တစ်ခါ ပြန်စမ်းပြီး အကြောင်းရင်း ရှင်းရှင်း ပြောပါတယ်၊ မြန်မာဖုန်းက မြန်မာလို စပါတယ်။ အရင်က: Linux အသံ (arecord/parecord + brain ကနေ local whisper)၊ စတင်ချိန် /health စစ်တဲ့ Desktop brain ကတ် (စဖို့ ရှင်းရှင်း ညွှန်ကြားချက်နဲ့၊ ပါလာတဲ့ brain အလိုအလျောက် စတာ ရွေးချယ်နိုင်၊ ပုံမှန် ပိတ်)၊ run မှတ်တမ်း ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး ၂၀ ခု၊ [redacted] လုပ်ထား၊ မျက်နှာပြင်ပုံ/API key မပါ)။ အရင်က: Android မှာ နာမည်ပြော ခလုတ်နှိပ်တာနဲ့ ရိုက်တာ၊ ရလဒ် ဖတ်ပြတာ ရွေးချယ်နိုင် (ပုံမှန် ပိတ်၊ နောက်ဆုံး အကျဉ်းချုပ်ပဲ၊ Esc က ရပ်ပါတယ်)၊ Linux မှာ Go brain ကနေ မျက်နှာပြင်နဲ့ လုပ်ဆောင်တာ။ အရင်က: app အလိုက် မှတ်စု၊ အဆင့်တိုင်း model ဆုံးဖြတ်ချက် (ပုံမှန် ပိတ်)၊ အလှည့်ကျ live session (realtime streaming မဟုတ်၊ Demo live က offline)၊ Esc ခဏရပ် Esc နှစ်ခါ ရပ်၊ နောက်ဆုံး run bench ဇယား။',
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -4162,6 +4406,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 8),
             Text(s.routinesHint, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 12),
+            Text(
+              s.routineTemplates,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              s.routineTemplatesHint,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final template in Routines.templates)
+                  ActionChip(
+                    key: ValueKey('routine-template-${template.id}'),
+                    avatar: const Icon(Icons.add, size: 18),
+                    label: Text(
+                      '${template.name(burmese: _burmese)} — '
+                      '${template.description(burmese: _burmese)}',
+                    ),
+                    onPressed: busy
+                        ? null
+                        : () => unawaited(_addRoutineTemplate(template)),
+                  ),
+              ],
+            ),
             for (final due in Routines.dueRoutines(
               _routines,
               DateTime.now(),
