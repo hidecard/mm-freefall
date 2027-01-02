@@ -5,7 +5,7 @@ checkbox-level plan is [PLAN.md](PLAN.md); this page is the short
 version for users and contributors. No dates are promised — a phase
 ships when it is built, tested, and its limits are written down.
 
-Current version: **v1.3.0**. Builds are unsigned; real-machine
+Current version: **v1.3.1**. Builds are unsigned; real-machine
 verification of the desktop executors is still in progress.
 
 ## Principles (they do not change between phases)
