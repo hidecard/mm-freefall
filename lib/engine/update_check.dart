@@ -145,7 +145,7 @@ class UpdateChecker {
 
   /// This build's version. Keep in step with pubspec.yaml
   /// (a test asserts they match).
-  static const currentAppVersion = '1.3.0';
+  static const currentAppVersion = '1.3.1';
 
   static final latestReleaseUri = Uri.parse(
     'https://api.github.com/repos/hidecard/mm-freefall/releases/latest',

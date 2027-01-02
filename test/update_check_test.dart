@@ -63,14 +63,14 @@ void main() {
     test('newer release -> updateAvailable with release link', () async {
       final result = await checkerReturning(
         200,
-        '{"tag_name":"v1.3.0","name":"Mm Freefall 1.3.0",'
-        '"html_url":"https://github.com/hidecard/mm-freefall/releases/tag/v1.3.0"}',
+        '{"tag_name":"v1.4.0","name":"Mm Freefall 1.4.0",'
+        '"html_url":"https://github.com/hidecard/mm-freefall/releases/tag/v1.4.0"}',
       ).check();
       expect(result.status, UpdateStatus.updateAvailable);
-      expect(result.latestVersion, '1.3.0');
+      expect(result.latestVersion, '1.4.0');
       expect(result.currentVersion, UpdateChecker.currentAppVersion);
-      expect(result.releaseUrl, contains('/releases/tag/v1.3.0'));
-      expect(result.releaseName, 'Mm Freefall 1.3.0');
+      expect(result.releaseUrl, contains('/releases/tag/v1.4.0'));
+      expect(result.releaseName, 'Mm Freefall 1.4.0');
     });
 
     test(
@@ -133,7 +133,7 @@ void main() {
       ).firstMatch(pubspec);
       expect(match, isNotNull);
       expect(match!.group(1), UpdateChecker.currentAppVersion);
-      expect(UpdateChecker.currentAppVersion, '1.3.0');
+      expect(UpdateChecker.currentAppVersion, '1.3.1');
     });
   });
 
@@ -182,16 +182,16 @@ void main() {
         checker: UpdateChecker(
           fetch: (_) async => (
             200,
-            '{"tag_name":"v1.3.0","html_url":'
-                '"https://github.com/hidecard/mm-freefall/releases/tag/v1.3.0"}',
+            '{"tag_name":"v1.4.0","html_url":'
+                '"https://github.com/hidecard/mm-freefall/releases/tag/v1.4.0"}',
           ),
         ),
       );
       expect(find.text('Check for updates on start'), findsOneWidget);
-      expect(find.textContaining('This version: 1.3.0'), findsOneWidget);
+      expect(find.textContaining('This version: 1.3.1'), findsOneWidget);
       await tester.tap(find.text('Check for updates'));
       await tester.pumpAndSettle();
-      expect(find.text('Update available: 1.3.0'), findsOneWidget);
+      expect(find.text('Update available: 1.4.0'), findsOneWidget);
       expect(
         find.textContaining('Nothing is downloaded or installed'),
         findsOneWidget,
