@@ -20,11 +20,11 @@ import (
 // that keep it from ever weakening safety:
 //
 //   - Bundled by default on desktop, explicit off always wins.
-//     Linux/Windows packages ship a pinned zepa 2.14.0 binary +
-//     zepa/policy-decision.zp beside the brain, and the brain
-//     auto-detects that pair (source "bundled"). macOS has no
-//     zepa 2.14.0 binary asset, so nothing is bundled there and
-//     the bridge stays off unless the owner sets both
+//     Windows/Linux/macOS packages ship a pinned zepa 2.15.0
+//     binary + zepa/policy-decision.zp beside the brain (macOS:
+//     both under Contents/Resources, where the brain itself
+//     sits), and the brain auto-detects that pair (source
+//     "bundled"). The bridge stays off only when the owner sets
 //     MM_FREEFALL_ZEPA_BIN and MM_FREEFALL_ZEPA_PACK (source
 //     "env"). MM_FREEFALL_ZEPA=off disables the bridge outright
 //     (source "off"); with no pair at all the built-in gate
@@ -137,9 +137,9 @@ func bundledZepaBinaryName() string {
 
 // DiscoverBundledZepa looks for a bundled zepa binary + decision
 // pack pair starting at dir (empty means the brain executable's
-// own directory). Two bases are searched: dir itself and
-// dir/../Resources (the macOS app-bundle layout, where the brain
-// may sit in Contents/MacOS and resources in Contents/Resources).
+// own directory). Two bases are searched: dir itself (the shipped
+// macOS layout: brain and zepa/ both in Contents/Resources) and
+// dir/../Resources (brain in Contents/MacOS, pair in Resources).
 // At each base two layouts are accepted, in order:
 //
 //	<base>/zepa/zepa[.exe] + <base>/zepa/policy-decision.zp
@@ -190,8 +190,8 @@ func ZepaBridgeStatus(cfg Config) (string, string) {
 	case bin == "" && pack == "":
 		return "disabled",
 			"Zepa bridge: off (source: off; built-in gate only). " +
-				"Linux/Windows desktop packages bundle zepa beside the brain and enable it by default; " +
-				"this brain found no bundled pair (macOS has no zepa 2.14.0 binary yet), or " +
+				"Windows/Linux/macOS desktop packages bundle pinned zepa 2.15.0 beside the brain (macOS: Contents/Resources/zepa) and enable it by default; " +
+				"this brain found no bundled pair, or " +
 				ZepaEnv + "=off disabled it. To opt in by hand, set " +
 				ZepaBinEnv + " to a trusted zepa binary and " +
 				ZepaPackEnv + " to a trusted decision pack such as zepa/policy-decision.zp; it can only escalate the built-in gate, never weaken it."

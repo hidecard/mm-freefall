@@ -82,6 +82,15 @@ func TestDiscoverBundledZepaLayouts(t *testing.T) {
 		t.Errorf("Resources layout: %q %q %v", bin, pack, ok)
 	}
 
+	// Shipped macOS layout (v1.3.0): the brain itself sits in
+	// Contents/Resources, so the pair is Resources/zepa/* and
+	// discovery starts at Resources.
+	resDir := filepath.Join(contents, "Resources")
+	if bin, pack, ok = DiscoverBundledZepa(resDir); !ok ||
+		bin != resBin || pack != resPack {
+		t.Errorf("brain-in-Resources layout: %q %q %v", bin, pack, ok)
+	}
+
 	// Beside-the-brain wins over ../Resources when both exist.
 	nearBin, _ := writeFakeBundledPair(t, macosDir)
 	if bin, _, ok = DiscoverBundledZepa(macosDir); !ok || bin != nearBin {
