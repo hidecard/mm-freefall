@@ -97,7 +97,11 @@ import java.util.Locale
  *    it); and routine-reminder sync (AlarmManager +
  *    notification, see RoutineReminders). The floating window
  *    reads no screen content and cannot tap anything; tap opens
- *    this app, Stop calls back to Dart to stop the run.
+ *    this app, Stop calls back to Dart to stop the run. Drag
+ *    position persists (v1.3.0): where the user leaves the
+ *    window is saved in SharedPreferences and restored —
+ *    clamped to the current display, so rotation or a smaller
+ *    screen can never strand it off-screen — next time it shows.
  */
 class MainActivity : FlutterActivity() {
 
@@ -455,6 +459,37 @@ class MainActivity : FlutterActivity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
+    // Floating-companion drag position (v1.3.0): persisted in
+    // SharedPreferences (x = distance from the end edge, y =
+    // distance from the top, matching Gravity.TOP|END), restored
+    // on show and clamped into the display on restore, on every
+    // drag move, and once the real view size is known.
+    private fun overlayPrefs() =
+        getSharedPreferences("mm_freefall_companion", Context.MODE_PRIVATE)
+
+    private fun clampOverlayPosition(
+        params: WindowManager.LayoutParams,
+        viewWidth: Int,
+        viewHeight: Int,
+    ) {
+        val metrics = resources.displayMetrics
+        val maxX = maxOf(0, metrics.widthPixels - maxOf(viewWidth, dp(48)))
+        val maxY = maxOf(0, metrics.heightPixels - maxOf(viewHeight, dp(48)))
+        params.x = params.x.coerceIn(0, maxX)
+        params.y = params.y.coerceIn(0, maxY)
+    }
+
+    private fun saveOverlayPosition(params: WindowManager.LayoutParams) {
+        try {
+            overlayPrefs().edit()
+                .putInt("overlay_x", params.x)
+                .putInt("overlay_y", params.y)
+                .apply()
+        } catch (e: Exception) {
+            // Position memory is a nicety; never fail the drag.
+        }
+    }
+
     /**
      * Shows/updates the small floating companion window
      * (v1.2.0): parachute + status + Stop, draggable, tap opens
@@ -528,8 +563,13 @@ class MainActivity : FlutterActivity() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = dp(12)
-            y = dp(72)
+            // Restore the remembered drag position (v1.3.0),
+            // defaulting to the top-end corner; clamped with an
+            // estimated size now and the real size after layout.
+            val prefs = overlayPrefs()
+            x = prefs.getInt("overlay_x", dp(12))
+            y = prefs.getInt("overlay_y", dp(72))
+            clampOverlayPosition(this, dp(280), dp(56))
         }
 
         // Drag to move; a tap (barely moved) opens the app. The
@@ -551,8 +591,11 @@ class MainActivity : FlutterActivity() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     // Gravity is TOP|END: moving right shrinks x.
+                    // Clamped so the window can never be dragged
+                    // (and lost) off-screen.
                     params.x = startX - (event.rawX - downRawX).toInt()
                     params.y = startY + (event.rawY - downRawY).toInt()
+                    clampOverlayPosition(params, view.width, view.height)
                     try {
                         windowManager.updateViewLayout(view, params)
                     } catch (e: Exception) {
@@ -566,7 +609,16 @@ class MainActivity : FlutterActivity() {
                     if (moved < dp(10)) {
                         view.performClick()
                         openAppFromOverlay()
+                    } else {
+                        // Remember where it was left (v1.3.0).
+                        clampOverlayPosition(params, view.width, view.height)
+                        saveOverlayPosition(params)
                     }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    clampOverlayPosition(params, view.width, view.height)
+                    saveOverlayPosition(params)
                     true
                 }
                 else -> false
@@ -577,6 +629,18 @@ class MainActivity : FlutterActivity() {
             val windowManager =
                 getSystemService(Context.WINDOW_SERVICE) as WindowManager
             windowManager.addView(container, params)
+            // Re-clamp with the real measured size (rotation or a
+            // remembered position from a larger display).
+            container.post {
+                if (overlayView === container) {
+                    clampOverlayPosition(params, container.width, container.height)
+                    try {
+                        windowManager.updateViewLayout(container, params)
+                    } catch (e: Exception) {
+                        // View already removed; nothing to move.
+                    }
+                }
+            }
             overlayView = container
             overlayStatusText = statusText
             overlayStopButton = stopButton
