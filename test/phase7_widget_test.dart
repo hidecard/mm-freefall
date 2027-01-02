@@ -107,8 +107,8 @@ void main() {
         fetches++;
         return (
           200,
-          '{"tag_name":"v1.3.0","html_url":'
-              '"https://github.com/hidecard/mm-freefall/releases/tag/v1.3.0"}',
+          '{"tag_name":"v1.4.0","html_url":'
+              '"https://github.com/hidecard/mm-freefall/releases/tag/v1.4.0"}',
         );
       },
     );
@@ -150,7 +150,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(fetches, 1);
-    expect(find.text('Update available: 1.3.0'), findsOneWidget);
+    expect(find.text('Update available: 1.4.0'), findsOneWidget);
     expect(find.text('Copy link'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
