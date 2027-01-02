@@ -545,8 +545,8 @@ class AppStrings {
         'မြင်ဖို့ အောက်က command ကို terminal မှာ စမ်းပါ။',
   );
   // Zepa policy bridge line in the brain card (v0.9.0): status +
-  // source from the brain's /health. Bundled is the Windows/Linux
-  // desktop default; macOS has no zepa 2.14.0 binary yet.
+  // source from the brain's /health. Bundled is the desktop
+  // default on Windows/Linux/macOS (pinned zepa 2.15.0, v1.3.0).
   String brainZepaBridge(String? status, String? source) {
     if (status == 'ready' && source == 'bundled') {
       return pick(
@@ -581,13 +581,13 @@ class AppStrings {
     }
     return pick(
       'Zepa policy bridge: off — the built-in safety gate runs '
-          'alone. Windows/Linux packages bundle zepa beside the '
-          'brain; macOS has no zepa 2.14.0 binary yet. '
+          'alone. Windows/Linux/macOS packages bundle pinned zepa '
+          '2.15.0 beside the brain (macOS: in app Resources). '
           'MM_FREEFALL_ZEPA=off also turns it off.',
       'Zepa policy bridge: ပိတ်ထားပါတယ် — built-in safety gate '
-          'တစ်ခုတည်း run ပါတယ်။ Windows/Linux package တွေမှာ zepa '
-          'brain ဘေး ပါပါတယ်၊ macOS အတွက် zepa 2.14.0 binary '
-          'မရှိသေးပါ။ MM_FREEFALL_ZEPA=off ကလည်း ပိတ်ပါတယ်။',
+          'တစ်ခုတည်း run ပါတယ်။ Windows/Linux/macOS package တွေမှာ '
+          'zepa 2.15.0 ကို brain ဘေး ထည့်ပေးထားပါတယ် (macOS: app '
+          'Resources ထဲ)။ MM_FREEFALL_ZEPA=off ကလည်း ပိတ်ပါတယ်။',
     );
   }
 
@@ -1074,14 +1074,16 @@ class AppStrings {
     'Off by default, Android only. When on and the overlay '
         'permission above is allowed, a small parachute window '
         'with the current status floats over other apps. Tap '
-        'it to open Mm Freefall; its Stop button stops the run '
-        'and removes the window. It reads no screen content '
+        'it to open Mm Freefall; drag it where you like and its '
+        'position is remembered next time; its Stop button '
+        'stops the run and removes the window. It reads no screen content '
         'and cannot tap anything. Turning this off, or '
         'revoking the permission, removes it at once.',
     'ပုံမှန် ပိတ်ထားပါတယ်၊ Android ပဲ။ ဖွင့်ထားပြီး အပေါ်က '
         'overlay ခွင့်ပြုချက် ရထားရင် လက်ရှိအခြေအနေပြတဲ့ '
         'parachute window သေးသေးလေးက တခြား app ပေါ်မှာ '
-        'ပေါ်နေပါမယ်။ Mm Freefall ဖွင့်ဖို့ နှိပ်ပါ၊ Stop '
+        'ပေါ်နေပါမယ်။ Mm Freefall ဖွင့်ဖို့ နှိပ်ပါ၊ ကြိုက်တဲ့နေရာ '
+        'ဆွဲထားရင် နောက်တစ်ခါ အဲဒီနေရာမှာ ပြန်ပေါ်ပါမယ်၊ Stop '
         'ခလုတ်က run ကို ရပ်ပြီး window ကို ဖယ်ပါတယ်။ '
         'မျက်နှာပြင် အကြောင်းအရာ မဖတ်ပါ၊ ဘာမှ မနှိပ်နိုင်ပါ။ '
         'ဒါကို ပိတ်ရင် သို့မဟုတ် ခွင့်ပြုချက် ရုပ်သိမ်းရင် '
@@ -1133,6 +1135,152 @@ class AppStrings {
         'ပြပါတယ်။ Android မှာ ရွေးချယ်နိုင်တဲ့ floating '
         'companion (ပုံမှန် ပိတ်) က အခြေအနေကို တခြား app '
         'ပေါ်မှာ ပြပါတယ်။',
+  );
+
+  // First-run checklist + status dashboard + routine templates
+  // (v1.3.0).
+  String get firstRunTitle =>
+      pick('First-run checklist', 'ပထမဆုံး စတင်ရန် စာရင်း');
+  String firstRunProgress(int done, int total) =>
+      pick('$done of $total done', '$total ခုထဲက $done ခု ပြီးပါပြီ');
+  String get firstRunComplete => pick(
+    'All set — every checklist step is done. You can dismiss '
+        'this card; the status dashboard below keeps showing '
+        'accessibility, voice and overlay.',
+    'အကုန် အဆင်ပြေပါပြီ — စာရင်းအဆင့်တိုင်း ပြီးပါပြီ။ ဒီကတ်ကို '
+        'ပိတ်နိုင်ပါတယ်၊ အောက်က အခြေအနေ dashboard က '
+        'accessibility၊ အသံနဲ့ overlay ကို ဆက်ပြနေပါမယ်။',
+  );
+  String get firstRunOptional => pick('optional', 'ရွေးချယ်နိုင်');
+  String get firstRunStepDemo => pick(
+    'Try the dry-run demo (nothing on your device is touched)',
+    'Dry-run demo စမ်းပါ (စက်မှာ ဘာမှ မထိပါ)',
+  );
+  String get firstRunStepProvider =>
+      pick('Choose Demo or a provider', 'Demo သို့မဟုတ် provider ရွေးပါ');
+  String get firstRunStepAccessibility => pick(
+    'Turn on the accessibility service (Drive/Background)',
+    'Accessibility service ဖွင့်ပါ (Drive/Background)',
+  );
+  String get firstRunStepVoice => pick('Test voice once', 'အသံ တစ်ခါ စမ်းပါ');
+  String get firstRunStepOverlay => pick(
+    'Allow the overlay permission (floating companion)',
+    'Overlay ခွင့်ပြုချက် ပေးပါ (floating companion)',
+  );
+  String get firstRunStepRoutine => pick(
+    'Save a routine (a template below is enough)',
+    'Routine တစ်ခု သိမ်းပါ (အောက်က template ဆိုရင် ရပါပြီ)',
+  );
+  String get firstRunGo => pick('Go', 'သွားပါ');
+  String get firstRunShowChecklist => pick('Show checklist', 'စာရင်း ပြပါ');
+  String get firstRunDetails => pick(
+    'What leaves the device, voice, permissions and version notes',
+    'စက်က ဘာထွက်လဲ၊ အသံ၊ ခွင့်ပြုချက်နဲ့ ဗားရှင်း မှတ်ချက်များ',
+  );
+
+  String get statusDashboard => pick('Status dashboard', 'အခြေအနေ dashboard');
+  String get statusDashboardHint => pick(
+    'Accessibility, voice and overlay at a glance. Refresh '
+        're-checks them; nothing here grants a permission — '
+        'each button only opens the place where you decide.',
+    'Accessibility၊ အသံနဲ့ overlay ကို တစ်ချက်ကြည့်ရုံနဲ့ '
+        'မြင်ရပါတယ်။ ပြန်စစ်ပါ က ထပ်စစ်ပေးပါတယ်၊ ဒီမှာ '
+        'ခွင့်ပြုချက် ပေးတာ မရှိပါ — ခလုတ်တိုင်းက သင် '
+        'ဆုံးဖြတ်ရမယ့်နေရာကိုပဲ ဖွင့်ပေးပါတယ်။',
+  );
+  String get statusRefresh => pick('Refresh status', 'အခြေအနေ ပြန်စစ်ပါ');
+  String get statusVoice => pick('Voice', 'အသံ');
+  String get statusOverlay => pick('Overlay', 'Overlay');
+  String get statusOn => pick('On', 'ဖွင့်');
+  String get statusOff => pick('Off', 'ပိတ်');
+  String get statusReady => pick('Ready', 'အဆင်သင့်');
+  String get statusChecking => pick('Checking…', 'စစ်နေပါတယ်…');
+  String get statusUnknown => pick('Unknown', 'မသိပါ');
+  String get statusNotApplicable =>
+      pick('Not on this platform', 'ဒီ platform မှာ မပါ');
+  String get statusAccessibilityOnDetail => pick(
+    'Enabled — Drive/Background can act after you consent.',
+    'ဖွင့်ထားပါတယ် — ခွင့်ပြုပြီးရင် Drive/Background '
+        'လုပ်ပေးနိုင်ပါတယ်။',
+  );
+  String get statusAccessibilityNotBoundDetail => pick(
+    'On in Settings, not started yet. If steps fail, toggle '
+        'it off and on, then refresh.',
+    'Settings မှာ ဖွင့်ထားပေမယ့် မစရသေးပါ။ အဆင့်တွေ '
+        'မအောင်မြင်ရင် ပိတ်ပြီး ပြန်ဖွင့်ကာ ပြန်စစ်ပါ။',
+  );
+  String get statusAccessibilityOffDetail => pick(
+    'Off — Dry-run/Guide still work; Drive/Background need it.',
+    'ပိတ်ထားပါတယ် — Dry-run/Guide ရဆဲပါ၊ '
+        'Drive/Background အတွက် လိုပါတယ်။',
+  );
+  String get statusAccessibilityNaDetail => pick(
+    'Android only. This platform uses its own route — see the '
+        'platform note and brain card.',
+    'Android ပဲ။ ဒီ platform က ကိုယ်ပိုင်လမ်းကြောင်း '
+        'သုံးပါတယ် — platform မှတ်ချက်နဲ့ brain ကတ်ကို ကြည့်ပါ။',
+  );
+  String statusVoiceReadyDetail(bool tested) => pick(
+    tested
+        ? 'Voice test heard you — Talk is ready. Words fill '
+              'the box; you check them and tap Run.'
+        : 'Talk can listen here. Test voice once to check the '
+              'recognizer and microphone.',
+    tested
+        ? 'အသံစမ်းမှာ ကြားပြီးပါပြီ — Talk အဆင်သင့်ပါ။ '
+              'စာက ကွက်ထဲ ဝင်ပြီး စစ်ပြီး Run နှိပ်ရပါတယ်။'
+        : 'Talk နားထောင်နိုင်ပါတယ်။ Recognizer နဲ့ '
+              'မိုက်ခရိုဖုန်း စစ်ဖို့ အသံ တစ်ခါ စမ်းပါ။',
+  );
+  String get statusVoiceListeningDetail =>
+      pick('Listening now…', 'အခု နားထောင်နေပါတယ်…');
+  String get statusVoiceNaDetail => pick(
+    'No voice route on this platform yet — typing always works.',
+    'ဒီ platform မှာ အသံလမ်းကြောင်း မရသေးပါ — '
+        'ရိုက်တာက အမြဲ ရပါတယ်။',
+  );
+  String statusOverlayDetail({required bool granted, required bool showing}) =>
+      pick(
+        showing
+            ? 'Floating companion is showing. Drag it where you '
+                  'like — its position is remembered.'
+            : granted
+            ? 'Allowed. Turn on the floating companion in the '
+                  'background card to show it; drag position is '
+                  'remembered.'
+            : 'Not allowed — no floating window. The in-app '
+                  'companion still works.',
+        showing
+            ? 'Floating companion ပြနေပါတယ်။ ကြိုက်တဲ့နေရာ '
+                  'ဆွဲထားပါ — နေရာကို မှတ်ထားပါမယ်။'
+            : granted
+            ? 'ခွင့်ပြုထားပါတယ်။ ပြဖို့ background ကတ်မှာ '
+                  'floating companion ဖွင့်ပါ၊ ဆွဲထားတဲ့နေရာကို '
+                  'မှတ်ထားပါမယ်။'
+            : 'ခွင့်မပြုပါ — floating window မပြပါ။ App ထဲက '
+                  'အဖော်က အလုပ်လုပ်ဆဲပါ။',
+      );
+  String get statusOverlayNaDetail => pick(
+    'Android only. The in-app companion preview still shows '
+        'where each step would act.',
+    'Android ပဲ။ App ထဲက အဖော်မြင်ကွင်းက အဆင့်တိုင်း '
+        'ဘယ်မှာ လုပ်မလဲ ပြဆဲပါ။',
+  );
+
+  String get routineTemplates =>
+      pick('Routine templates', 'Routine template များ');
+  String get routineTemplatesHint => pick(
+    'Tap one to save it as a routine in this language. '
+        'Nothing runs when you add it — edit it, add a daily '
+        'reminder, or run it when you are ready.',
+    'ဒီဘာသာနဲ့ routine အဖြစ် သိမ်းဖို့ တစ်ခုကို နှိပ်ပါ။ '
+        'ထည့်ရုံနဲ့ ဘာမှ မလုပ်ပါ — ပြင်ပါ၊ နေ့တိုင်း '
+        'သတိပေးချိန် ထည့်ပါ၊ သို့မဟုတ် အဆင်သင့်ဖြစ်မှ လုပ်ပါ။',
+  );
+  String routineTemplateAdded(String name) => pick(
+    'Template saved as routine "$name". Nothing was run.',
+    'Template ကို "$name" routine အဖြစ် သိမ်းပြီးပါပြီ။ '
+        'ဘာမှ မလုပ်ပါ။',
   );
 
   String modeExplanation(String modeName) => switch (modeName) {
